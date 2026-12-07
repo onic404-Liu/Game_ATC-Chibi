@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ATC-Chibi 飛機精靈圖預覽</title>
+    <style>
+      body { margin: 0; padding: 24px; background: #8fd3f5; font-family: system-ui, 'Noto Sans TC', sans-serif; color: #15254a; }
+      h1, h2 { margin: 0 0 12px; }
+      section { background: #ffffffcc; border-radius: 16px; padding: 16px; margin-bottom: 20px; }
+      #sheet { width: 100%; max-width: 900px; image-rendering: auto; background: repeating-conic-gradient(#e9f3fb 0 25%, #fff 0 50%) 0 0/24px 24px; border-radius: 8px; }
+      #live { background: #59c7f2; border-radius: 8px; }
+      button { font: inherit; padding: 6px 14px; border-radius: 999px; border: 2px solid #15254a; background: #fff; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <section>
+      <h2>動畫預覽</h2>
+      <canvas id="live" width="900" height="320"></canvas>
+    </section>
+    <section>
+      <h2>精靈圖表（每列：航空公司 × 機型 × 起落架；最後一列：表情）</h2>
+      <p><button id="download">下載 PNG</button></p>
+      <canvas id="sheet"></canvas>
+    </section>
+    <script type="module" src="/src/spritePreview.ts"></script>
+  </body>
+</html>
