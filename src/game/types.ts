@@ -1,0 +1,189 @@
+export type AirlineCode = 'CRN' | 'BLU' | 'GRN' | 'RBW';
+export type AircraftModel = 'DH8B' | 'B737' | 'B777';
+export type SpecialTag = 'NONE' | 'VIP' | 'SOS';
+export type RunwayId = '09' | '27';
+export type GateId = 'G1' | 'G2' | 'G3' | 'G4';
+export type SpeedMode = 'SLOW' | 'NORMAL' | 'FAST';
+export type CatMood = 'normal' | 'happy' | 'alert';
+
+export type FlightPhase =
+  | 'RADAR_INBOUND'
+  | 'HOLDING'
+  | 'APPROACH'
+  | 'FINAL'
+  | 'GO_AROUND'
+  | 'LANDING_ROLL'
+  | 'TAXI_IN'
+  | 'TURNAROUND'
+  | 'READY_DEP'
+  | 'PUSHBACK'
+  | 'TAXI_OUT'
+  | 'HOLD_SHORT'
+  | 'TAKEOFF_ROLL'
+  | 'CLIMB_OUT'
+  | 'COMPLETED';
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface AirlineInfo {
+  code: AirlineCode;
+  nameZh: string;
+  color: string;
+  lightBg: string;
+  darkBorder: string;
+  homeGate: GateId;
+}
+
+export interface ModelSpec {
+  code: AircraftModel;
+  nameZh: string;
+  speedMult: number;
+  rollDuration: number;
+  turnaroundDuration: number;
+  scoreBonus: number;
+  scale: number;
+}
+
+export interface GateState {
+  id: GateId;
+  airline: AirlineCode;
+  color: string;
+  label: string;
+  pos: Vec2;
+  taxiNode: string;
+  occupiedBy: string | null;
+  reservedBy: string | null;
+}
+
+export interface Flight {
+  id: string;
+  callsign: string;
+  airline: AirlineCode;
+  model: AircraftModel;
+  special: SpecialTag;
+  phase: FlightPhase;
+  isArrival: boolean;
+
+  // World position & visuals
+  pos: Vec2;
+  heading: number; // radians, 0 = right (East/090)
+  altitude: number; // 0 (ground) .. 1 (cruise)
+  bankAngle: number; // visual roll tilt
+  speedMode: SpeedMode;
+  blinkTimer: number;
+  moodTimer: number;
+  visualMood: 'normal' | 'happy' | 'sweat';
+
+  // Path & routing
+  assignedRunway: RunwayId;
+  assignedGate: GateId | null;
+  waypoints: Vec2[];
+  taxiPath: string[];
+  taxiTargetNode: string | null;
+  currentTaxiNode: string | null;
+  holdingAngle: number; // parameter along holding racetrack [0..1]
+  radarTimer: number; // seconds left before entering main canvas
+  radarAngle: number; // polar angle on Sector Radar
+
+  // Timers & state
+  phaseTimer: number;
+  phaseDuration: number;
+  waitTimer: number;
+  turnaroundTotal: number;
+  isColorMatched: boolean;
+  isHoldingGround: boolean;
+  statusText: string;
+  hasRequestedAlert: boolean;
+}
+
+export interface FloatingPopup {
+  id: number;
+  pos: Vec2;
+  text: string;
+  color: string;
+  age: number;
+  duration: number;
+}
+
+export interface SmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  age: number;
+  duration: number;
+  color: string;
+}
+
+export interface RadioMessage {
+  id: number;
+  sender: string;
+  text: string;
+  spokenText: string;
+  tone: 'info' | 'success' | 'warn';
+}
+
+export interface ThundercloudState {
+  active: boolean;
+  pos: Vec2;
+  radius: number;
+  affectedRunway: RunwayId;
+  timer: number;
+  flashTimer: number;
+}
+
+export interface WindState {
+  directionDeg: number; // 90 = blowing from East (so land/takeoff heading East 090 -> RWY 09 is headwind!)
+  speedKt: number;
+  recommendedRunway: RunwayId;
+  targetDeg: number;
+}
+
+export interface GameStats {
+  landings: number;
+  takeoffs: number;
+  goArounds: number;
+  colorMatches: number;
+  headwindOps: number;
+  maxCombo: number;
+}
+
+export interface GameState {
+  stageTimeRemaining: number; // counts down from 210
+  elapsedTime: number;
+  score: number;
+  targetScore: number;
+  combo: number;
+  stress: number; // 0..100
+  isPaused: boolean;
+  simSpeed: 1 | 2 | 3;
+  isGameOver: boolean;
+  isVictory: boolean;
+  selectedFlightId: string | null;
+  wind: WindState;
+  gates: Record<GateId, GateState>;
+  flights: Flight[];
+  popups: FloatingPopup[];
+  smokes: SmokePuff[];
+  thundercloud: ThundercloudState;
+  radioLog: RadioMessage[];
+  catMood: CatMood;
+  catMessage: string;
+  catMessageTimer: number;
+  stats: GameStats;
+  triggeredEvents: Record<string, boolean>;
+}
+
+export interface CommandAction {
+  slot: 0 | 1 | 2 | 3;
+  label: string;
+  subLabel: string;
+  variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';
+  enabled: boolean;
+  badge?: string;
+  onExecute: () => void;
+}

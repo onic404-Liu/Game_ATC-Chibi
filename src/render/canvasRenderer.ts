@@ -1,0 +1,977 @@
+import {
+  AIRLINES,
+  buildApproachWaypoints,
+  distance,
+  GATE_ORDER,
+  getHoldingPreviewPoints,
+  GROUND_NODES,
+  islandToWorld,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../game/map';
+import { Flight, GameState, Vec2 } from '../game/types';
+
+const HOLDING_PREVIEW = getHoldingPreviewPoints(52);
+const OUTLINE = '#2a221d';
+
+export class IslandCanvasRenderer {
+  public zoomMode: 'NORMAL' | 'ZOOM_ISLAND' = 'NORMAL';
+
+  public toggleZoom(): 'NORMAL' | 'ZOOM_ISLAND' {
+    this.zoomMode = this.zoomMode === 'NORMAL' ? 'ZOOM_ISLAND' : 'NORMAL';
+    return this.zoomMode;
+  }
+
+  public hitTestFlight(canvas: HTMLCanvasElement, clientX: number, clientY: number, state: GameState): Flight | null {
+    const rect = canvas.getBoundingClientRect();
+    const sx = ((clientX - rect.left) / rect.width) * WORLD_WIDTH;
+    const sy = ((clientY - rect.top) / rect.height) * WORLD_HEIGHT;
+    const worldPt = this.screenToWorld(sx, sy);
+
+    let best: Flight | null = null;
+    let bestDist = 42;
+    for (const f of state.flights) {
+      if (f.phase === 'RADAR_INBOUND' || f.phase === 'COMPLETED') continue;
+      const hitPos = { x: f.pos.x, y: f.pos.y - f.altitude * 16 };
+      const d = distance(worldPt, hitPos);
+      if (d < bestDist) {
+        bestDist = d;
+        best = f;
+      }
+    }
+    return best;
+  }
+
+  private screenToWorld(sx: number, sy: number): Vec2 {
+    if (this.zoomMode === 'NORMAL') return { x: sx, y: sy };
+    const cx = 590;
+    const cy = 445;
+    const z = 1.26;
+    return {
+      x: cx + (sx - cx) / z,
+      y: cy + (sy - cy) / z,
+    };
+  }
+
+  public render(canvas: HTMLCanvasElement, state: GameState, nowSec: number): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const targetW = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const targetH = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.save();
+    ctx.scale(targetW / WORLD_WIDTH, targetH / WORLD_HEIGHT);
+
+    // 1. Sky + Horizon + Ocean + Clouds + Boats (background)
+    this.drawSkyAndOcean(ctx, nowSec);
+
+    // Apply subtle zoom-in toward island if toggled
+    if (this.zoomMode === 'ZOOM_ISLAND') {
+      ctx.save();
+      ctx.translate(590, 445);
+      ctx.scale(1.26, 1.26);
+      ctx.translate(-590, -445);
+    }
+
+    // 2. Kawaii 2.5D Isometric Island, Runway, Taxiways, Gates, Terminal, Towers
+    this.drawIslandBase(ctx, state, nowSec);
+    this.drawRunwayAndTaxiways(ctx, state, nowSec);
+    this.drawTerminalAndGates(ctx, state);
+    this.drawTowersAndFlora(ctx, nowSec);
+
+    // 3. Holding Racetrack & Selected Flight Preview Path
+    this.drawHoldingPattern(ctx, nowSec);
+    this.drawSelectedFlightGuides(ctx, state, nowSec);
+
+    // 4. Smoke puffs
+    this.drawSmokes(ctx, state);
+
+    // 5. Aircraft sorted by altitude/y so airborne fly cleanly over ground
+    const visibleFlights = state.flights
+      .filter((f) => f.phase !== 'RADAR_INBOUND' && f.phase !== 'COMPLETED')
+      .sort((a, b) => a.altitude - b.altitude || a.pos.y - b.pos.y);
+
+    for (const f of visibleFlights) {
+      this.drawFlight(ctx, f, f.id === state.selectedFlightId, nowSec);
+    }
+
+    // 6. Wave 3 Thundercloud (if active)
+    if (state.thundercloud.active) {
+      this.drawThundercloud(ctx, state, nowSec);
+    }
+
+    // 7. Floating score & alert popups
+    this.drawPopups(ctx, state);
+
+    if (this.zoomMode === 'ZOOM_ISLAND') {
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawSkyAndOcean(ctx: CanvasRenderingContext2D, nowSec: number): void {
+    // Sunny sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 260);
+    skyGrad.addColorStop(0, '#a8e4ff');
+    skyGrad.addColorStop(1, '#dcf4ff');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, WORLD_WIDTH, 280);
+
+    // Fluffy horizon clouds
+    const drawCloud = (cx: number, cy: number, s: number, alpha = 0.94) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#99c9e8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx - 28 * s, cy + 6 * s, 18 * s, 0, Math.PI * 2);
+      ctx.arc(cx - 6 * s, cy - 6 * s, 25 * s, 0, Math.PI * 2);
+      ctx.arc(cx + 22 * s, cy + 2 * s, 20 * s, 0, Math.PI * 2);
+      ctx.arc(cx + 40 * s, cy + 10 * s, 14 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const drift1 = (nowSec * 7) % 1350;
+    const drift2 = (nowSec * 4.5 + 520) % 1350;
+    drawCloud(drift1 - 80, 178, 1.15);
+    drawCloud(drift2 - 80, 152, 0.9);
+    drawCloud(1020 - ((nowSec * 3) % 1100), 192, 0.85);
+
+    // Curved Ocean Horizon
+    const seaGrad = ctx.createLinearGradient(0, 200, 0, WORLD_HEIGHT);
+    seaGrad.addColorStop(0, '#3ca9e8');
+    seaGrad.addColorStop(0.45, '#59c7f2');
+    seaGrad.addColorStop(1, '#79def7');
+    ctx.fillStyle = seaGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 246);
+    ctx.quadraticCurveTo(WORLD_WIDTH * 0.5, 198, WORLD_WIDTH, 246);
+    ctx.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
+    ctx.lineTo(0, WORLD_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute white water ripples
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    const ripples = [
+      [120, 310],
+      [980, 355],
+      [140, 560],
+      [1050, 530],
+      [510, 680],
+      [830, 650],
+    ];
+    for (let i = 0; i < ripples.length; i++) {
+      const [rx, ry] = ripples[i];
+      const shift = Math.sin(nowSec * 1.4 + i) * 10;
+      ctx.beginPath();
+      ctx.moveTo(rx + shift, ry);
+      ctx.quadraticCurveTo(rx + 12 + shift, ry - 4, rx + 24 + shift, ry);
+      ctx.quadraticCurveTo(rx + 36 + shift, ry + 4, rx + 48 + shift, ry);
+      ctx.stroke();
+    }
+
+    // Two cute chibi tugboats on ocean
+    this.drawTugboat(ctx, 132 + Math.sin(nowSec * 0.6) * 16, 462 + Math.cos(nowSec * 0.9) * 3, 1);
+    this.drawTugboat(ctx, 845 - Math.sin(nowSec * 0.5) * 18, 635 + Math.sin(nowSec * 1.1) * 3, -1);
+  }
+
+  private drawTugboat(ctx: CanvasRenderingContext2D, x: number, y: number, dir: 1 | -1): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(dir, 1);
+
+    // Water wake ring
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 26, 7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cabin
+    ctx.fillStyle = '#fff5e4';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-10, -14, 19, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cabin window
+    ctx.fillStyle = '#6ec8ff';
+    ctx.fillRect(-6, -10, 10, 6);
+
+    // Smoke stack
+    ctx.fillStyle = '#f26b6b';
+    ctx.beginPath();
+    ctx.roundRect(-14, -19, 6, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hull
+    ctx.fillStyle = '#ef7e52';
+    ctx.beginPath();
+    ctx.moveTo(-22, 0);
+    ctx.lineTo(22, 0);
+    ctx.lineTo(16, 11);
+    ctx.lineTo(-17, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawIslandBase(ctx: CanvasRenderingContext2D, _state: GameState, nowSec: number): void {
+    const corners = [
+      islandToWorld(-0.02, -0.02),
+      islandToWorld(1.02, -0.02),
+      islandToWorld(1.02, 1.04),
+      islandToWorld(-0.02, 1.04),
+    ];
+
+    const traceRoundedPoly = (pts: Vec2[], offsetY = 0) => {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const curr = pts[i];
+        const next = pts[(i + 1) % pts.length];
+        const prev = pts[(i - 1 + pts.length) % pts.length];
+        const p1 = { x: curr.x + (prev.x - curr.x) * 0.08, y: curr.y + (prev.y - curr.y) * 0.08 + offsetY };
+        const p2 = { x: curr.x + (next.x - curr.x) * 0.08, y: curr.y + (next.y - curr.y) * 0.08 + offsetY };
+        if (i === 0) ctx.moveTo(p1.x, p1.y);
+        else ctx.lineTo(p1.x, p1.y);
+        ctx.quadraticCurveTo(curr.x, curr.y + offsetY, p2.x, p2.y);
+      }
+      ctx.closePath();
+    };
+
+    // Shallow water foam halo around island
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.42 + Math.sin(nowSec * 2) * 0.1})`;
+    ctx.lineWidth = 14;
+    traceRoundedPoly(corners, 18);
+    ctx.stroke();
+    ctx.restore();
+
+    // Rocky/sandy island side wall (3D thickness)
+    ctx.fillStyle = '#c89b62';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 4;
+    traceRoundedPoly(corners, 15);
+    ctx.fill();
+    ctx.stroke();
+
+    // Lush chibi island grass top
+    const grassGrad = ctx.createLinearGradient(250, 340, 900, 560);
+    grassGrad.addColorStop(0, '#96de64');
+    grassGrad.addColorStop(1, '#73c649');
+    ctx.fillStyle = grassGrad;
+    traceRoundedPoly(corners, 0);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  private drawRunwayAndTaxiways(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+    // Apron concrete slab for Gates G1-G4
+    const apron = [
+      islandToWorld(0.16, 0.56),
+      islandToWorld(0.84, 0.56),
+      islandToWorld(0.84, 0.85),
+      islandToWorld(0.16, 0.85),
+    ];
+    ctx.fillStyle = '#9aa8b8';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    apron.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Helper to draw asphalt path segments
+    const drawAsphaltLine = (pts: Vec2[], width: number, color = '#4c5563') => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = width + 5;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // Connectors & parallel taxiway
+    drawAsphaltLine([GROUND_NODES.C1.pos, GROUND_NODES.C4.pos], 16, '#596373');
+    drawAsphaltLine([GROUND_NODES.RWY_C1.pos, GROUND_NODES.C1.pos], 14, '#596373');
+    drawAsphaltLine([GROUND_NODES.RWY_C2.pos, GROUND_NODES.C2.pos], 14, '#596373');
+    drawAsphaltLine([GROUND_NODES.RWY_C3.pos, GROUND_NODES.C3.pos], 14, '#596373');
+    drawAsphaltLine([GROUND_NODES.RWY_C4.pos, GROUND_NODES.C4.pos], 14, '#596373');
+
+    // Yellow taxiway centerlines
+    ctx.save();
+    ctx.strokeStyle = '#ffd659';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(GROUND_NODES.C1.pos.x, GROUND_NODES.C1.pos.y);
+    ctx.lineTo(GROUND_NODES.C4.pos.x, GROUND_NODES.C4.pos.y);
+    for (const [a, b] of [
+      ['RWY_C1', 'C1'],
+      ['RWY_C2', 'C2'],
+      ['RWY_C3', 'C3'],
+      ['RWY_C4', 'C4'],
+      ['TX_G1', 'G1'],
+      ['TX_G2', 'G2'],
+      ['TX_G3', 'G3'],
+      ['TX_G4', 'G4'],
+    ]) {
+      ctx.moveTo(GROUND_NODES[a].pos.x, GROUND_NODES[a].pos.y);
+      ctx.lineTo(GROUND_NODES[b].pos.x, GROUND_NODES[b].pos.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Main Runway 09 / 27
+    const rwyStart = islandToWorld(0.05, 0.27);
+    const rwyEnd = islandToWorld(0.95, 0.27);
+    drawAsphaltLine([rwyStart, rwyEnd], 32, '#444c59');
+
+    // Runway white dashed centerline
+    ctx.save();
+    ctx.strokeStyle = '#f8fbff';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    const cStart = islandToWorld(0.14, 0.27);
+    const cEnd = islandToWorld(0.86, 0.27);
+    ctx.moveTo(cStart.x, cStart.y);
+    ctx.lineTo(cEnd.x, cEnd.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // Threshold labels 09 & 27 (glowing softly when active headwind!)
+    const rec = state.wind.recommendedRunway;
+    const drawRwyNum = (u: number, text: string, active: boolean) => {
+      const p = islandToWorld(u, 0.27);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate((-4.5 * Math.PI) / 180);
+      ctx.fillStyle = active ? '#ffe875' : '#ffffff';
+      ctx.font = 'bold 14px "Fredoka", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 0, 1);
+      ctx.restore();
+    };
+    drawRwyNum(0.09, '09', rec === '09');
+    drawRwyNum(0.91, '27', rec === '27');
+
+    // Hold-short yellow bars
+    for (const hId of ['HOLD_09', 'HOLD_27'] as const) {
+      const hp = GROUND_NODES[hId].pos;
+      ctx.strokeStyle = '#ffcf40';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(hp.x - 10, hp.y);
+      ctx.lineTo(hp.x + 10, hp.y);
+      ctx.stroke();
+    }
+
+    // Animated Windsock near RWY 09
+    this.drawWindsock(ctx, islandToWorld(0.11, 0.42), state.wind.directionDeg, nowSec);
+  }
+
+  private drawWindsock(ctx: CanvasRenderingContext2D, pos: Vec2, windDirDeg: number, nowSec: number): void {
+    // Wind 090° blows from East to West -> sock points Left (-1); 270° -> points Right (+1)
+    const dir = Math.cos(((windDirDeg - 90) * Math.PI) / 180) >= 0 ? -1 : 1;
+    const flutter = Math.sin(nowSec * 7) * 2.5;
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -24);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff5b5b';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(dir * 18, -21 + flutter);
+    ctx.lineTo(dir * 18, -15 + flutter);
+    ctx.lineTo(0, -17);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // White stripe on sock
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(dir * 6, -23 + flutter * 0.3);
+    ctx.lineTo(dir * 11, -22 + flutter * 0.6);
+    ctx.lineTo(dir * 11, -16 + flutter * 0.6);
+    ctx.lineTo(dir * 6, -16.5 + flutter * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawTerminalAndGates(ctx: CanvasRenderingContext2D, state: GameState): void {
+    // Color-coded Gate parking spots G1-G4
+    for (const gid of GATE_ORDER) {
+      const gate = state.gates[gid];
+      const info = AIRLINES[gate.airline];
+      const p = gate.pos;
+
+      // Colored bay ring
+      ctx.save();
+      ctx.fillStyle = gate.occupiedBy ? `${info.color}44` : `${info.color}28`;
+      ctx.strokeStyle = info.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 25, 13, (-4.5 * Math.PI) / 180, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Turnaround circular progress arc around Gate when plane is servicing
+      if (gate.occupiedBy) {
+        const plane = state.flights.find((f) => f.id === gate.occupiedBy);
+        if (plane && plane.phase === 'TURNAROUND') {
+          const pct = Math.min(1, plane.phaseTimer / plane.phaseDuration);
+          ctx.strokeStyle = '#ffe96b';
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - 6, 28, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Terminal building along bottom apron (v = 0.80 .. 0.94)
+    const tl = islandToWorld(0.18, 0.82);
+    const tr = islandToWorld(0.82, 0.82);
+    const br = islandToWorld(0.82, 0.94);
+    const bl = islandToWorld(0.18, 0.94);
+
+    // Front wall
+    ctx.fillStyle = '#dce7f3';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bl.x, bl.y);
+    ctx.lineTo(br.x, br.y);
+    ctx.lineTo(tr.x, tr.y - 16);
+    ctx.lineTo(tl.x, tl.y - 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Terminal roof
+    ctx.fillStyle = '#c2d3e6';
+    ctx.beginPath();
+    ctx.moveTo(tl.x - 4, tl.y - 16);
+    ctx.lineTo(tr.x + 4, tr.y - 16);
+    ctx.lineTo(br.x + 2, br.y - 18);
+    ctx.lineTo(bl.x - 2, bl.y - 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Color-coded Gate badges G1-G4 right on the terminal roof!
+    for (const gid of GATE_ORDER) {
+      const gate = state.gates[gid];
+      const uMap: Record<string, number> = { G1: 0.24, G2: 0.42, G3: 0.58, G4: 0.75 };
+      const bp = islandToWorld(uMap[gid], 0.88);
+      ctx.save();
+      ctx.translate(bp.x, bp.y - 15);
+      ctx.fillStyle = gate.color;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-18, -10, 36, 19, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1f1b18';
+      ctx.font = 'bold 11px "Fredoka", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(gid, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  private drawTowersAndFlora(ctx: CanvasRenderingContext2D, nowSec: number): void {
+    // Cute Trees & Flowers
+    const trees = [
+      islandToWorld(0.06, 0.72),
+      islandToWorld(0.09, 0.80),
+      islandToWorld(0.13, 0.78),
+      islandToWorld(0.32, 0.11),
+      islandToWorld(0.37, 0.13),
+      islandToWorld(0.92, 0.65),
+      islandToWorld(0.96, 0.58),
+    ];
+    for (const tp of trees) {
+      ctx.save();
+      ctx.translate(tp.x, tp.y);
+      ctx.fillStyle = '#8b5a2b';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(-3, -6, 6, 10);
+      ctx.strokeRect(-3, -6, 6, 10);
+
+      ctx.fillStyle = '#4cb852';
+      ctx.beginPath();
+      ctx.arc(0, -14, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#75db73';
+      ctx.beginPath();
+      ctx.arc(-4, -18, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Main Control Tower (upper-right of island)
+    const mt = islandToWorld(0.76, 0.11);
+    ctx.save();
+    ctx.translate(mt.x, mt.y);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3;
+    // Side red-roof building
+    ctx.fillStyle = '#fff3df';
+    ctx.beginPath();
+    ctx.roundRect(-34, -22, 26, 22, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e85d56';
+    ctx.beginPath();
+    ctx.moveTo(-38, -21);
+    ctx.lineTo(-21, -33);
+    ctx.lineTo(-4, -21);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tower shaft
+    ctx.fillStyle = '#fff6e8';
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(7, -46);
+    ctx.lineTo(-7, -46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tower cab
+    ctx.fillStyle = '#78d3ff';
+    ctx.beginPath();
+    ctx.roundRect(-14, -62, 28, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof & Beacon
+    ctx.fillStyle = '#e85d56';
+    ctx.beginPath();
+    ctx.moveTo(-17, -62);
+    ctx.lineTo(17, -62);
+    ctx.lineTo(0, -76);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const pulse = 0.5 + 0.5 * Math.sin(nowSec * 5);
+    ctx.fillStyle = `rgba(255, 240, 120, ${0.5 + pulse * 0.5})`;
+    ctx.beginPath();
+    ctx.arc(0, -80, 4 + pulse * 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Sub-tower (right apron)
+    const st = islandToWorld(0.89, 0.52);
+    ctx.save();
+    ctx.translate(st.x, st.y);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.8;
+    ctx.fillStyle = '#fff5e4';
+    ctx.fillRect(-7, -34, 14, 34);
+    ctx.strokeRect(-7, -34, 14, 34);
+    ctx.fillStyle = '#e85d56';
+    ctx.fillRect(-7, -24, 14, 10);
+    ctx.strokeRect(-7, -24, 14, 10);
+    ctx.fillStyle = '#78d3ff';
+    ctx.beginPath();
+    ctx.roundRect(-10, -45, 20, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawHoldingPattern(ctx: CanvasRenderingContext2D, nowSec: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -nowSec * 22;
+    ctx.beginPath();
+    HOLDING_PREVIEW.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+    const sel = state.flights.find((f) => f.id === state.selectedFlightId);
+    if (!sel || sel.phase === 'RADAR_INBOUND' || sel.phase === 'COMPLETED') return;
+
+    ctx.save();
+    if (sel.phase === 'HOLDING') {
+      // Show subtle dotted guide line toward recommended headwind runway!
+      const preview = buildApproachWaypoints(sel.pos, state.wind.recommendedRunway);
+      ctx.strokeStyle = 'rgba(125, 255, 175, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -nowSec * 20;
+      ctx.beginPath();
+      ctx.moveTo(sel.pos.x, sel.pos.y - sel.altitude * 16);
+      for (const wp of [...preview.approach, preview.touchdown]) {
+        ctx.lineTo(wp.x, wp.y);
+      }
+      ctx.stroke();
+    } else if ((sel.phase === 'APPROACH' || sel.phase === 'FINAL') && sel.waypoints.length > 0) {
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([7, 6]);
+      ctx.lineDashOffset = -nowSec * 26;
+      ctx.beginPath();
+      ctx.moveTo(sel.pos.x, sel.pos.y - sel.altitude * 16);
+      for (const wp of sel.waypoints) {
+        ctx.lineTo(wp.x, wp.y);
+      }
+      ctx.stroke();
+    } else if ((sel.phase === 'TAXI_IN' || sel.phase === 'TAXI_OUT') && sel.taxiPath.length > 0) {
+      ctx.strokeStyle = '#8ef5ff';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(sel.pos.x, sel.pos.y);
+      for (const nid of sel.taxiPath) {
+        const node = GROUND_NODES[nid];
+        if (node) ctx.lineTo(node.pos.x, node.pos.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawFlight(ctx: CanvasRenderingContext2D, f: Flight, isSelected: boolean, nowSec: number): void {
+    const info = AIRLINES[f.airline];
+    const elevation = f.altitude * 16;
+    const drawX = f.pos.x;
+    const drawY = f.pos.y - elevation;
+    const modelScale = f.model === 'DH8B' ? 0.88 : f.model === 'B777' ? 1.18 : 1.0;
+
+    // Ground drop shadow when airborne
+    if (f.altitude > 0.04) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 45, 74, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(f.pos.x, f.pos.y + 8, 18 * modelScale, 7 * modelScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Golden selection star ring
+    if (isSelected) {
+      ctx.save();
+      ctx.strokeStyle = '#ffe552';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, 27 * modelScale + Math.sin(nowSec * 6) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // SOS blinking red aura
+    if (f.special === 'SOS') {
+      ctx.save();
+      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(nowSec * 6));
+      ctx.strokeStyle = `rgba(255, 72, 72, ${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(drawX, drawY, 24 * modelScale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Chibi Plane Body (flips horizontally depending on heading)
+    const facingLeft = Math.cos(f.heading) < -0.15;
+    ctx.save();
+    ctx.translate(drawX, drawY);
+    ctx.scale(modelScale, modelScale);
+    if (facingLeft) ctx.scale(-1, 1);
+    ctx.rotate(Math.max(-0.26, Math.min(0.26, Math.sin(f.heading) * 0.22 + f.bankAngle * 0.4)));
+
+    // Far wing
+    ctx.fillStyle = info.color;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(2, -13, 10, 5, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tail fin
+    ctx.fillStyle = f.special === 'VIP' ? '#ffd24d' : info.color;
+    ctx.beginPath();
+    ctx.moveTo(-17, -2);
+    ctx.lineTo(-24, -15);
+    ctx.lineTo(-13, -13);
+    ctx.lineTo(-9, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Chibi round fuselage
+    ctx.fillStyle = f.special === 'VIP' ? '#fff7d1' : '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 21, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Airline belly stripe
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 20, 12, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = info.color;
+    ctx.fillRect(-24, 3, 48, 12);
+    ctx.restore();
+    ctx.stroke();
+
+    // Near wing
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(-2, 9, 12, 6, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Turboprop spinning disc if DH8B
+    if (f.model === 'DH8B') {
+      ctx.strokeStyle = 'rgba(50, 60, 75, 0.75)';
+      ctx.lineWidth = 2.2;
+      const propR = 7 + Math.sin(nowSec * 36) * 2;
+      ctx.beginPath();
+      ctx.moveTo(2, 9 - propR);
+      ctx.lineTo(2, 9 + propR);
+      ctx.stroke();
+    }
+
+    // Cute Big Kawaii Eyes!
+    if (f.visualMood === 'happy') {
+      // ^_^ eyes
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.arc(8, -2, 3, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(15, -2, 3, Math.PI, 0);
+      ctx.stroke();
+    } else if (f.blinkTimer < 0) {
+      // Blink
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(6, -2);
+      ctx.lineTo(10, -2);
+      ctx.moveTo(13, -2);
+      ctx.lineTo(17, -2);
+      ctx.stroke();
+    } else {
+      // Big expressive eyes
+      for (const ex of [8, 15]) {
+        ctx.fillStyle = '#1e1b18';
+        ctx.beginPath();
+        ctx.arc(ex, -2, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - 0.8, -3, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(255, 130, 145, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(6, 2, 2.5, 1.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(17, 2, 2.5, 1.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // VIP little crown
+    if (f.special === 'VIP') {
+      ctx.fillStyle = '#ffd24d';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-4, -13);
+      ctx.lineTo(-5, -21);
+      ctx.lineTo(0, -17);
+      ctx.lineTo(4, -22);
+      ctx.lineTo(8, -13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Sweat drop if stressed / Go-Around
+    if (f.visualMood === 'sweat') {
+      ctx.fillStyle = '#6bd4ff';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(drawX + 14, drawY - 18);
+      ctx.quadraticCurveTo(drawX + 18, drawY - 10, drawX + 14, drawY - 8);
+      ctx.quadraticCurveTo(drawX + 10, drawY - 10, drawX + 14, drawY - 18);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Callsign badge pill above plane
+    const tag = f.special === 'VIP' ? '★' : f.special === 'SOS' ? '⚠' : '';
+    const label = `${tag}${f.callsign}`;
+    ctx.save();
+    ctx.font = 'bold 11px "Fredoka", "Noto Sans TC", sans-serif';
+    const w = ctx.measureText(label).width + 18;
+    const bx = drawX - w / 2;
+    const by = drawY - 33 * modelScale;
+
+    ctx.fillStyle = isSelected ? '#ffe76b' : 'rgba(22, 33, 56, 0.85)';
+    ctx.strokeStyle = isSelected ? '#9b6409' : info.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, 17, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Status dot
+    const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT';
+    ctx.fillStyle = f.special === 'SOS' ? '#ff4d4d' : needsAction ? '#5cff8d' : info.color;
+    ctx.beginPath();
+    ctx.arc(bx + 7, by + 8.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isSelected ? '#231b0e' : '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + 13, by + 9);
+    ctx.restore();
+  }
+
+  private drawThundercloud(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+    const tc = state.thundercloud;
+    ctx.save();
+    ctx.translate(tc.pos.x, tc.pos.y);
+
+    // Hazard circle
+    ctx.fillStyle = 'rgba(72, 82, 128, 0.25)';
+    ctx.strokeStyle = 'rgba(255, 224, 90, 0.65)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 12, tc.radius * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cute puffy storm cloud
+    ctx.fillStyle = '#535e7a';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(-28, 6, 22, 0, Math.PI * 2);
+    ctx.arc(-4, -8, 28, 0, Math.PI * 2);
+    ctx.arc(24, 0, 24, 0, Math.PI * 2);
+    ctx.arc(42, 12, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cute lightning bolt
+    if (Math.sin(nowSec * 9) > 0.2) {
+      ctx.fillStyle = '#ffe54d';
+      ctx.beginPath();
+      ctx.moveTo(0, 18);
+      ctx.lineTo(-9, 34);
+      ctx.lineTo(1, 34);
+      ctx.lineTo(-6, 52);
+      ctx.lineTo(11, 29);
+      ctx.lineTo(2, 29);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#ffe87a';
+    ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`⚡雷雨雲 (${Math.ceil(tc.timer)}s)`, 0, -40);
+    ctx.restore();
+  }
+
+  private drawSmokes(ctx: CanvasRenderingContext2D, state: GameState): void {
+    for (const s of state.smokes) {
+      const alpha = Math.max(0, 1 - s.age / s.duration);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.75;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawPopups(ctx: CanvasRenderingContext2D, state: GameState): void {
+    for (const p of state.popups) {
+      const alpha = Math.max(0, 1 - Math.pow(p.age / p.duration, 2));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = 'bold 16px "Fredoka", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#1f1812';
+      ctx.lineWidth = 4;
+      ctx.strokeText(p.text, p.pos.x, p.pos.y);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.pos.x, p.pos.y);
+      ctx.restore();
+    }
+  }
+}
