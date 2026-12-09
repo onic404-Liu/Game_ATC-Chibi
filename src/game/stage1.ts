@@ -24,10 +24,18 @@ export interface StageScriptEvent {
   recommendedRunway?: RunwayId;
 }
 
-export const STAGE_1_DURATION = 210; // 3:30
-export const STAGE_1_TARGETS: [number, number, number] = [600, 1400, 2200];
+export interface StageDef {
+  title: string;
+  duration: number;
+  targets: [number, number, number]; // 1 / 2 / 3 star score thresholds
+  spawns: SpawnSpec[];
+  events: StageScriptEvent[];
+}
 
-export const STAGE_1_SPAWNS: SpawnSpec[] = [
+const STAGE_1_DURATION = 210; // 3:30
+const STAGE_1_TARGETS: [number, number, number] = [600, 1400, 2200];
+
+const STAGE_1_SPAWNS: SpawnSpec[] = [
   // Wave 1 (0:00 - 1:10): Steady learning & gate color-matching
   {
     id: 'w1_grn408',
@@ -143,7 +151,7 @@ export const STAGE_1_SPAWNS: SpawnSpec[] = [
   },
 ];
 
-export const STAGE_1_EVENTS: StageScriptEvent[] = [
+const STAGE_1_EVENTS: StageScriptEvent[] = [
   {
     id: 'ev_wave1_start',
     atElapsedSec: 0,
@@ -216,3 +224,11 @@ export const STAGE_1_EVENTS: StageScriptEvent[] = [
     spokenText: 'Weather clear, runway 27 approach reopened.',
   },
 ];
+
+export const STAGE_1: StageDef = {
+  title: 'Stage 1',
+  duration: STAGE_1_DURATION,
+  targets: STAGE_1_TARGETS,
+  spawns: STAGE_1_SPAWNS,
+  events: STAGE_1_EVENTS,
+};

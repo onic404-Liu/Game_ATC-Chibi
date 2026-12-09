@@ -3,6 +3,8 @@ import { SoundEngine } from './audio/sound';
 import { AIRLINES, GATE_ORDER } from './game/map';
 import { AtcSimulation } from './game/simulation';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { buildReview } from './game/review';
+import { STAGE_1 } from './game/stage1';
 import { CatMood, Flight, GateId } from './game/types';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
@@ -21,6 +23,7 @@ const renderer = new IslandCanvasRenderer();
 renderer.tuning = { ...initialTuning };
 
 const sim = new AtcSimulation(
+  STAGE_1,
   {
     onSound: (cue) => sound.play(cue),
     onRadioSpeak: (text) => sound.speakRadio(text),
@@ -594,8 +597,8 @@ function renderCommandDeck(): void {
 function showResultModal(): void {
   const st = sim.state;
   const t3 = sim.tuning.targetScore3Star;
-  const t2 = Math.round(t3 * (1400 / 2200));
-  const t1 = Math.round(t3 * (600 / 2200));
+  const t2 = Math.round((t3 * sim.stage.targets[1]) / sim.stage.targets[2]);
+  const t1 = Math.round((t3 * sim.stage.targets[0]) / sim.stage.targets[2]);
   const stars =
     st.isGameOver
       ? 0
@@ -605,11 +608,11 @@ function showResultModal(): void {
       ? 2
       : st.score >= t1
       ? 1
-      : 1;
+      : 0;
 
   attachCatFallback(resultCat);
   resultCat.src = catImgs[st.isVictory ? 'victory' : 'alert'].src;
-  resultTitle.textContent = st.isVictory ? '🎉 Stage 1 執勤圓滿達成！' : '💦 塔台壓力過高';
+  resultTitle.textContent = st.isVictory ? `🎉 ${sim.stage.title} 執勤圓滿達成！` : '💦 塔台壓力過高';
   resultStars.textContent = '';
   for (let i = 0; i < 3; i++) {
     const star = document.createElement('span');
@@ -630,6 +633,13 @@ function showResultModal(): void {
     <div>★逆風操作：<strong>${st.stats.headwindOps} 次</strong></div>
     <div>最高連段：<strong>x${st.stats.maxCombo}</strong></div>
     <div>自動重飛：<strong>${st.stats.goArounds} 次</strong></div>
+  `;
+
+  const review = buildReview(st);
+  resultStats.innerHTML += `
+    <h2 class="result-review-title">本局回顧</h2>
+    ${review.rows.map((r) => `<div>${r.label}：<strong>${r.value}</strong></div>`).join('')}
+    <p class="result-advice">💡 ${review.advice}</p>
   `;
   resultDialog.showModal();
 }

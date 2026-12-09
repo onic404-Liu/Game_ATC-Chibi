@@ -1492,3 +1492,14 @@ dialog::backdrop {
 .result-badge-img { height: 64px; width: auto; align-self: center; }
 .result-badge-img[hidden] { display: none; }
 .result-seal { height: 56px; }
+.result-review-title {
+  grid-column: 1 / -1;
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.result-advice {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
