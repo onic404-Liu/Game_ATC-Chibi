@@ -759,3 +759,15 @@ dialog::backdrop {
   background: linear-gradient(180deg, #52d883 0%, #2da259 100%);
   color: #ffffff;
 }
+
+.result-review-title {
+  grid-column: 1 / -1;
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.result-advice {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 13px;
+}

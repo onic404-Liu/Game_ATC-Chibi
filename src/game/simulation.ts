@@ -14,7 +14,7 @@ import {
   RUNWAY_HEADING_27,
   sampleHoldingRacetrack,
 } from './map';
-import { STAGE_1_DURATION, STAGE_1_EVENTS, STAGE_1_SPAWNS, STAGE_1_TARGETS, SpawnSpec } from './stage1';
+import { SpawnSpec, StageDef } from './stage1';
 import {
   CatMood,
   CommandAction,
@@ -24,6 +24,7 @@ import {
   GameState,
   RunwayId,
   SpeedMode,
+  StressSource,
   Vec2,
 } from './types';
 
@@ -103,9 +104,11 @@ function incrementCallsign(callsign: string): string {
 
 export class AtcSimulation {
   public state: GameState;
+  public readonly stage: StageDef;
   private callbacks: SimCallbacks;
 
-  constructor(callbacks: SimCallbacks = {}) {
+  constructor(stage: StageDef, callbacks: SimCallbacks = {}) {
+    this.stage = stage;
     this.callbacks = callbacks;
     this.state = this.createFreshState();
   }
@@ -229,10 +232,10 @@ export class AtcSimulation {
     };
 
     return {
-      stageTimeRemaining: STAGE_1_DURATION,
+      stageTimeRemaining: this.stage.duration,
       elapsedTime: 0,
       score: 0,
-      targetScore: STAGE_1_TARGETS[2],
+      targetScore: this.stage.targets[2],
       combo: 1,
       stress: 0,
       isPaused: false,
@@ -279,6 +282,20 @@ export class AtcSimulation {
         maxCombo: 1,
       },
       triggeredEvents: {},
+      report: {
+        stressAdded: {
+          FORCED_GO_AROUND: 0,
+          VOLUNTARY_GO_AROUND: 0,
+          WAIT_HOLDING: 0,
+          WAIT_READY_DEP: 0,
+          WAIT_HOLD_SHORT: 0,
+        },
+        stressRelieved: 0,
+        peakStress: 0,
+        peakStressAt: 0,
+        forcedGoAroundReasons: {},
+        tailwindOps: 0,
+      },
     };
   }
 
@@ -682,11 +699,13 @@ export class AtcSimulation {
     f.statusText = '重飛拉起中！';
 
     if (voluntary) {
-      this.addStress(8);
+      this.addStress(8, 'VOLUNTARY_GO_AROUND');
     } else {
       this.state.combo = 1;
-      this.addStress(20);
+      this.addStress(20, 'FORCED_GO_AROUND');
       this.state.stats.goArounds++;
+      const reasons = this.state.report.forcedGoAroundReasons;
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
       this.setCat('alert', `哎呀！${f.callsign} ${reason}，已自動安全重飛！注意跑道淨空與間距喔！`, 6);
     }
 
@@ -745,7 +764,7 @@ export class AtcSimulation {
   }
 
   private processStageScript(dt: number): void {
-    for (const ev of STAGE_1_EVENTS) {
+    for (const ev of this.stage.events) {
       if (this.state.triggeredEvents[ev.id]) continue;
       if (this.state.elapsedTime >= ev.atElapsedSec) {
         this.state.triggeredEvents[ev.id] = true;
@@ -781,7 +800,7 @@ export class AtcSimulation {
       }
     }
 
-    for (const sp of STAGE_1_SPAWNS) {
+    for (const sp of this.stage.spawns) {
       if (this.state.triggeredEvents[sp.id]) continue;
       if (this.state.elapsedTime >= sp.atElapsedSec) {
         this.state.triggeredEvents[sp.id] = true;
@@ -881,7 +900,7 @@ export class AtcSimulation {
         const patience = f.special === 'SOS' ? 18 : 30;
         if (f.waitTimer > patience) {
           f.visualMood = 'sweat';
-          this.addStress((f.special === 'SOS' ? 1.5 : 0.75) * dt);
+          this.addStress((f.special === 'SOS' ? 1.5 : 0.75) * dt, 'WAIT_HOLDING');
         }
         break;
       }
@@ -1028,7 +1047,7 @@ export class AtcSimulation {
         f.waitTimer += dt;
         if (f.waitTimer > 30) {
           f.visualMood = 'sweat';
-          this.addStress(0.65 * dt);
+          this.addStress(0.65 * dt, 'WAIT_READY_DEP');
         }
         break;
       }
@@ -1078,7 +1097,7 @@ export class AtcSimulation {
         f.waitTimer += dt;
         if (f.waitTimer > 28) {
           f.visualMood = 'sweat';
-          this.addStress(0.7 * dt);
+          this.addStress(0.7 * dt, 'WAIT_HOLD_SHORT');
         }
         break;
       }
@@ -1253,6 +1272,7 @@ export class AtcSimulation {
 
     this.addScore(pts);
     this.state.stats.landings++;
+    if (!isHeadwind) this.state.report.tailwindOps++;
 
     if (isHeadwind) {
       this.state.combo = Math.min(8, this.state.combo + 1);
@@ -1284,6 +1304,7 @@ export class AtcSimulation {
 
     this.addScore(pts);
     this.state.stats.takeoffs++;
+    if (!isHeadwind) this.state.report.tailwindOps++;
 
     if (isHeadwind) {
       this.state.combo = Math.min(8, this.state.combo + 1);
@@ -1356,8 +1377,15 @@ export class AtcSimulation {
     this.state.score += pts;
   }
 
-  private addStress(delta: number): void {
+  private addStress(delta: number, source?: StressSource): void {
+    const report = this.state.report;
+    if (delta > 0 && source) report.stressAdded[source] += delta;
+    else if (delta < 0) report.stressRelieved -= delta;
     this.state.stress = Math.max(0, Math.min(100, this.state.stress + delta));
+    if (this.state.stress > report.peakStress) {
+      report.peakStress = this.state.stress;
+      report.peakStressAt = this.state.elapsedTime;
+    }
   }
 
   private addPopup(pos: Vec2, text: string, color: string): void {

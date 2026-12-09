@@ -2,14 +2,15 @@ import './style.css';
 import { SoundEngine } from './audio/sound';
 import { AIRLINES, GATE_ORDER } from './game/map';
 import { AtcSimulation } from './game/simulation';
-import { STAGE_1_TARGETS } from './game/stage1';
+import { buildReview } from './game/review';
+import { STAGE_1 } from './game/stage1';
 import { CatMood, Flight, GateId } from './game/types';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
 
 const sound = new SoundEngine();
 const renderer = new IslandCanvasRenderer();
-const sim = new AtcSimulation({
+const sim = new AtcSimulation(STAGE_1, {
   onSound: (cue) => sound.play(cue),
   onRadioSpeak: (text) => sound.speakRadio(text),
 });
@@ -412,15 +413,15 @@ function showResultModal(): void {
   const stars =
     st.isGameOver
       ? 0
-      : st.score >= STAGE_1_TARGETS[2]
+      : st.score >= sim.stage.targets[2]
       ? 3
-      : st.score >= STAGE_1_TARGETS[1]
+      : st.score >= sim.stage.targets[1]
       ? 2
-      : st.score >= STAGE_1_TARGETS[0]
+      : st.score >= sim.stage.targets[0]
       ? 1
-      : 1;
+      : 0;
 
-  resultTitle.textContent = st.isVictory ? '🎉 Stage 1 執勤圓滿達成！' : '💦 塔台壓力過高';
+  resultTitle.textContent = st.isVictory ? `🎉 ${sim.stage.title} 執勤圓滿達成！` : '💦 塔台壓力過高';
   resultStars.textContent = stars === 3 ? '★★★' : stars === 2 ? '★★☆' : stars === 1 ? '★☆☆' : '☆☆☆';
   resultSubtitle.textContent = st.isVictory
     ? `最終得分 ${st.score.toLocaleString()} 分！海島機場在你的指揮下順暢無比！`
@@ -433,6 +434,13 @@ function showResultModal(): void {
     <div>★逆風操作：<strong>${st.stats.headwindOps} 次</strong></div>
     <div>最高連段：<strong>x${st.stats.maxCombo}</strong></div>
     <div>自動重飛：<strong>${st.stats.goArounds} 次</strong></div>
+  `;
+
+  const review = buildReview(st);
+  resultStats.innerHTML += `
+    <h2 class="result-review-title">本局回顧</h2>
+    ${review.rows.map((r) => `<div>${r.label}：<strong>${r.value}</strong></div>`).join('')}
+    <p class="result-advice">💡 ${review.advice}</p>
   `;
   resultDialog.showModal();
 }
