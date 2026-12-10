@@ -1,12 +1,47 @@
 import { AIRLINES, WORLD_HEIGHT, WORLD_WIDTH } from '../game/map';
-import { GameState } from '../game/types';
+import { Flight, GameState } from '../game/types';
+
+const RADAR_CSS_SIZE = 112;
+
+/** 光點在雷達畫布內的位置（CSS 像素，畫面與點擊判定共用）。 */
+function blipPosition(f: Flight): { x: number; y: number } {
+  const cx = RADAR_CSS_SIZE / 2;
+  const cy = RADAR_CSS_SIZE / 2;
+  const r = RADAR_CSS_SIZE / 2 - 4;
+  if (f.phase === 'RADAR_INBOUND') {
+    const distFrac = 0.55 + (f.radarTimer / 5.5) * 0.38;
+    return { x: cx + Math.cos(f.radarAngle) * r * distFrac, y: cy + Math.sin(f.radarAngle) * r * distFrac };
+  }
+  const nx = (f.pos.x - WORLD_WIDTH * 0.5) / (WORLD_WIDTH * 0.65);
+  const ny = (f.pos.y - WORLD_HEIGHT * 0.52) / (WORLD_HEIGHT * 0.65);
+  return { x: cx + nx * r * 0.62, y: cy + ny * r * 0.62 };
+}
+
+/** 點雷達選機：回傳點擊位置 14 像素內最近的班機（雷達畫布是 112x112 CSS 像素，經舞台縮放後以比例換算）。 */
+export function hitTestRadar(canvas: HTMLCanvasElement, clientX: number, clientY: number, state: GameState): Flight | null {
+  const rect = canvas.getBoundingClientRect();
+  const px = ((clientX - rect.left) / rect.width) * RADAR_CSS_SIZE;
+  const py = ((clientY - rect.top) / rect.height) * RADAR_CSS_SIZE;
+  let best: Flight | null = null;
+  let bestDist = 14;
+  for (const f of state.flights) {
+    if (f.phase === 'COMPLETED') continue;
+    const b = blipPosition(f);
+    const d = Math.hypot(b.x - px, b.y - py);
+    if (d < bestDist) {
+      bestDist = d;
+      best = f;
+    }
+  }
+  return best;
+}
 
 export function renderSectorRadar(canvas: HTMLCanvasElement, state: GameState, nowSec: number): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
   const dpr = window.devicePixelRatio || 1;
-  const cssSize = 112;
+  const cssSize = RADAR_CSS_SIZE;
   if (canvas.width !== cssSize * dpr) {
     canvas.width = cssSize * dpr;
     canvas.height = cssSize * dpr;
@@ -80,19 +115,7 @@ export function renderSectorRadar(canvas: HTMLCanvasElement, state: GameState, n
   // Aircraft blips
   for (const f of state.flights) {
     if (f.phase === 'COMPLETED') continue;
-    let bx: number;
-    let by: number;
-
-    if (f.phase === 'RADAR_INBOUND') {
-      const distFrac = 0.55 + (f.radarTimer / 5.5) * 0.38;
-      bx = cx + Math.cos(f.radarAngle) * r * distFrac;
-      by = cy + Math.sin(f.radarAngle) * r * distFrac;
-    } else {
-      const nx = (f.pos.x - WORLD_WIDTH * 0.5) / (WORLD_WIDTH * 0.65);
-      const ny = (f.pos.y - WORLD_HEIGHT * 0.52) / (WORLD_HEIGHT * 0.65);
-      bx = cx + nx * r * 0.62;
-      by = cy + ny * r * 0.62;
-    }
+    const { x: bx, y: by } = blipPosition(f);
 
     const isSelected = state.selectedFlightId === f.id;
     const blipColor =

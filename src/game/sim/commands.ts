@@ -1,5 +1,5 @@
 // 右下角指令面板：依班機階段列出可用指令。
-import { AIRLINES, GATE_AIRLINE, GATE_ORDER } from '../map';
+import { AIRLINES, GATE_AIRLINE, GATE_ORDER, gateWithShape } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
 import { assignGate, isGateAvailableFor, isRunwayOccupied } from './airportResources';
@@ -280,7 +280,7 @@ function gateCommands(ctx: SimContext, flight: Flight): CommandAction[] {
       : `${AIRLINES[GATE_AIRLINE[gid]].nameZh}門`;
     return {
       slot: i as 0 | 1 | 2 | 3,
-      label: `滑行至 ${gid}`,
+      label: `滑行至 ${gateWithShape(gid)}`,
       subLabel,
       variant: isCurrent ? 'gold' : !available ? 'disabled' : matched ? 'green' : 'blue',
       enabled: available && !isCurrent,
