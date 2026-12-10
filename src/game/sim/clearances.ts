@@ -3,7 +3,7 @@ import { findGroundPath, GATE_TO_TAXI_NODE } from '../map';
 import { RunwayId, SpeedMode } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
-import { pushExchange, pushRadio, emitSound } from './radio';
+import { pushExchange, pushRadio, emitSound, isCommandPending, isTakeoffClearancePending } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
 import { hasQueueBehind, isRunwayOccupied } from './airportResources';
@@ -31,34 +31,44 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
   }
 
   if (f.pendingRunway === runway) return;
+  if (isCommandPending(ctx, f.id, `approach:${runway}`)) return;
   const replaced = f.pendingRunway;
-  f.pendingRunway = runway;
-  f.assignedRunway = runway;
-  f.waitTimer = 0;
-  f.exitEtaSec = holdExitEtaSec(ctx, f);
-  f.statusText = `已核准 RWY ${runway}，約 ${Math.ceil(f.exitEtaSec)} 秒後離場`;
 
   const isHeadwind = runway === ctx.state.wind.recommendedRunway;
   const cs = spokenCallsign(f.callsign);
   const rw = spokenRunway(runway);
-  const eta = Math.ceil(f.exitEtaSec);
   emitSound(ctx, 'click');
-  pushExchange(ctx, {
-    sender: 'APP',
-    callsign: f.callsign,
-    tower: {
-      text: replaced
-        ? `[APP] ${f.callsign}，更正：改降跑道 ${runway}，完成本圈後由離場點離場。`
-        : `[APP] ${f.callsign}，核准降落跑道 ${runway}，完成本圈後由離場點離場。`,
-      spoken: `${cs}, ${replaced ? 'correction, ' : ''}cleared to land runway ${rw}, leave the hold at the exit fix.`,
+  pushExchange(
+    ctx,
+    {
+      sender: 'APP',
+      callsign: f.callsign,
+      tower: {
+        text: replaced
+          ? `[APP] ${f.callsign}，更正：改降跑道 ${runway}，完成本圈後由離場點離場。`
+          : `[APP] ${f.callsign}，核准降落跑道 ${runway}，完成本圈後由離場點離場。`,
+        spoken: `${cs}, ${replaced ? 'correction, ' : ''}cleared to land runway ${rw}, leave the hold at the exit fix.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：核准降落 ${runway}，經離場點離場。`,
+        spoken: `Cleared to land ${rw}, leaving the hold at the fix, ${cs}.`,
+      },
+      tone: isHeadwind ? 'success' : 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：核准降落 ${runway}，經離場點離場。`,
-      spoken: `Cleared to land ${rw}, leaving the hold at the fix, ${cs}.`,
-    },
-    action: `${f.callsign} 繼續盤旋，約 ${eta} 秒後經離場點離場，進場 RWY ${runway}`,
-    tone: isHeadwind ? 'success' : 'info',
-  });
+    {
+      flightId: f.id,
+      key: `approach:${runway}`,
+      apply: () => {
+        if (f.phase !== 'HOLDING' || f.pendingRunway === runway || isRunwayLocked(ctx, runway)) return null;
+        f.pendingRunway = runway;
+        f.assignedRunway = runway;
+        f.waitTimer = 0;
+        f.exitEtaSec = holdExitEtaSec(ctx, f);
+        f.statusText = `已核准 RWY ${runway}，約 ${Math.ceil(f.exitEtaSec)} 秒後離場`;
+        return `${f.callsign} 繼續盤旋，約 ${Math.ceil(f.exitEtaSec)} 秒後經離場點離場，進場 RWY ${runway}`;
+      },
+    }
+  );
   adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind, 'land');
 }
 
@@ -90,7 +100,7 @@ function adviseRunwayChoice(ctx: SimContext, callsign: string, runway: RunwayId,
 export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: SpeedMode): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f) return;
-  f.speedMode = speedMode;
+  if (isCommandPending(ctx, f.id, `speed:${speedMode}`)) return;
   emitSound(ctx, 'click');
   const cs = spokenCallsign(f.callsign);
   const phrase = {
@@ -98,60 +108,82 @@ export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: Spe
     SLOW: { zh: '減速', spoken: 'reduce speed', ack: 'Reducing speed', act: '開始減速，拉開間距' },
     NORMAL: { zh: '恢復標準航速', spoken: 'resume normal speed', ack: 'Resuming normal speed', act: '回到標準航速' },
   }[speedMode];
-  pushExchange(ctx, {
-    sender: 'APP',
-    callsign: f.callsign,
-    tower: { text: `[APP] ${f.callsign}，${phrase.zh}。`, spoken: `${cs}, ${phrase.spoken}.` },
-    pilot: { text: `[${f.callsign}] 復誦：${phrase.zh}。`, spoken: `${phrase.ack}, ${cs}.` },
-    action: `${f.callsign} ${phrase.act}`,
-    tone: 'info',
-  });
+  pushExchange(
+    ctx,
+    {
+      sender: 'APP',
+      callsign: f.callsign,
+      tower: { text: `[APP] ${f.callsign}，${phrase.zh}。`, spoken: `${cs}, ${phrase.spoken}.` },
+      pilot: { text: `[${f.callsign}] 復誦：${phrase.zh}。`, spoken: `${phrase.ack}, ${cs}.` },
+      tone: 'info',
+    },
+    {
+      flightId: f.id,
+      key: `speed:${speedMode}`,
+      apply: () => {
+        if (!ctx.state.flights.includes(f)) return null;
+        f.speedMode = speedMode;
+        return `${f.callsign} ${phrase.act}`;
+      },
+    }
+  );
 }
 
 export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'READY_DEP') return;
   if (isRunwayLocked(ctx, runway)) return;
+  if (isCommandPending(ctx, f.id, `pushback:${runway}`)) return;
   if (pushbackBlocked(ctx, f)) {
     pushRadio(ctx, 'GND', `[GND] ${f.callsign} 滑行道路口有飛機，請稍候再後推。`, `${f.callsign}, hold position, taxiway occupied.`, 'warn');
     return;
   }
 
-  // Immediately free gate for arriving color-matched aircraft!
-  if (f.assignedGate) {
-    const gate = ctx.state.gates[f.assignedGate];
-    if (gate.occupiedBy === f.id) gate.occupiedBy = null;
-    if (gate.reservedBy === f.id) gate.reservedBy = null;
-  }
-
-  f.assignedRunway = runway;
-  f.phase = 'PUSHBACK';
-  f.phaseTimer = 0;
-  f.phaseDuration = ctx.tuning.pushbackSec;
-  f.waitTimer = 0;
-  f.statusText = `後推前往 RWY ${runway}`;
-  const taxiStart = f.assignedGate ? GATE_TO_TAXI_NODE[f.assignedGate] : 'TX_G1';
-  const targetHold = runway === '09' ? 'HOLD_09' : 'HOLD_27';
-  f.taxiPath = findGroundPath(taxiStart, targetHold);
-  f.taxiTargetNode = targetHold;
-
   emitSound(ctx, 'click');
   const cs = spokenCallsign(f.callsign);
   const rw = spokenRunway(runway);
-  pushExchange(ctx, {
-    sender: 'GND',
-    callsign: f.callsign,
-    tower: {
-      text: `[GND] ${f.callsign}，核准後推，滑行至跑道 ${runway} 等待線。`,
-      spoken: `${cs}, pushback approved, taxi to holding point runway ${rw}.`,
+  pushExchange(
+    ctx,
+    {
+      sender: 'GND',
+      callsign: f.callsign,
+      tower: {
+        text: `[GND] ${f.callsign}，核准後推，滑行至跑道 ${runway} 等待線。`,
+        spoken: `${cs}, pushback approved, taxi to holding point runway ${rw}.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：後推，滑行至跑道 ${runway} 等待線。`,
+        spoken: `Pushback approved, taxi to holding point runway ${rw}, ${cs}.`,
+      },
+      tone: 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：後推，滑行至跑道 ${runway} 等待線。`,
-      spoken: `Pushback approved, taxi to holding point runway ${rw}, ${cs}.`,
-    },
-    action: `${f.callsign} 開始後推，機門 ${f.assignedGate ?? ''} 已釋出`,
-    tone: 'info',
-  });
+    {
+      flightId: f.id,
+      key: `pushback:${runway}`,
+      apply: () => {
+        // 復誦期間滑行道可能被占住：照樣不放它出去
+        if (f.phase !== 'READY_DEP' || isRunwayLocked(ctx, runway) || pushbackBlocked(ctx, f)) return null;
+        const gateId = f.assignedGate;
+        // Immediately free gate for arriving color-matched aircraft!
+        if (gateId) {
+          const gate = ctx.state.gates[gateId];
+          if (gate.occupiedBy === f.id) gate.occupiedBy = null;
+          if (gate.reservedBy === f.id) gate.reservedBy = null;
+        }
+        f.assignedRunway = runway;
+        f.phase = 'PUSHBACK';
+        f.phaseTimer = 0;
+        f.phaseDuration = ctx.tuning.pushbackSec;
+        f.waitTimer = 0;
+        f.statusText = `後推前往 RWY ${runway}`;
+        const taxiStart = gateId ? GATE_TO_TAXI_NODE[gateId] : 'TX_G1';
+        const targetHold = runway === '09' ? 'HOLD_09' : 'HOLD_27';
+        f.taxiPath = findGroundPath(taxiStart, targetHold);
+        f.taxiTargetNode = targetHold;
+        return `${f.callsign} 開始後推，機門 ${gateId ?? ''} 已釋出`;
+      },
+    }
+  );
 }
 
 export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: RunwayId): void {
@@ -159,32 +191,42 @@ export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: Runw
   if (!f || f.phase !== 'HOLD_SHORT' || f.assignedRunway === runway) return;
   if (isRunwayLocked(ctx, runway)) return;
   if (hasQueueBehind(ctx, f)) return;
-
-  f.assignedRunway = runway;
-  const startNode = f.currentTaxiNode ?? 'HOLD_09';
-  const targetHold = runway === '09' ? 'HOLD_09' : 'HOLD_27';
-  f.taxiPath = findGroundPath(startNode, targetHold).slice(1);
-  f.taxiTargetNode = targetHold;
-  f.phase = 'TAXI_OUT';
-  f.statusText = `改道滑往 RWY ${runway}`;
+  if (isCommandPending(ctx, f.id, `reroute:${runway}`)) return;
 
   emitSound(ctx, 'click');
   const cs = spokenCallsign(f.callsign);
   const rw = spokenRunway(runway);
-  pushExchange(ctx, {
-    sender: 'GND',
-    callsign: f.callsign,
-    tower: {
-      text: `[GND] ${f.callsign}，改滑往跑道 ${runway} 等待線。`,
-      spoken: `${cs}, taxi to holding point runway ${rw}.`,
+  pushExchange(
+    ctx,
+    {
+      sender: 'GND',
+      callsign: f.callsign,
+      tower: {
+        text: `[GND] ${f.callsign}，改滑往跑道 ${runway} 等待線。`,
+        spoken: `${cs}, taxi to holding point runway ${rw}.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：滑往跑道 ${runway} 等待線。`,
+        spoken: `Taxi to holding point runway ${rw}, ${cs}.`,
+      },
+      tone: 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：滑往跑道 ${runway} 等待線。`,
-      spoken: `Taxi to holding point runway ${rw}, ${cs}.`,
-    },
-    action: `${f.callsign} 離開等待線，改道滑往 RWY ${runway}`,
-    tone: 'info',
-  });
+    {
+      flightId: f.id,
+      key: `reroute:${runway}`,
+      apply: () => {
+        if (f.phase !== 'HOLD_SHORT' || f.assignedRunway === runway || isRunwayLocked(ctx, runway) || hasQueueBehind(ctx, f)) return null;
+        f.assignedRunway = runway;
+        const startNode = f.currentTaxiNode ?? 'HOLD_09';
+        const targetHold = runway === '09' ? 'HOLD_09' : 'HOLD_27';
+        f.taxiPath = findGroundPath(startNode, targetHold).slice(1);
+        f.taxiTargetNode = targetHold;
+        f.phase = 'TAXI_OUT';
+        f.statusText = `改道滑往 RWY ${runway}`;
+        return `${f.callsign} 離開等待線，改道滑往 RWY ${runway}`;
+      },
+    }
+  );
 }
 
 export function clearTakeoff(ctx: SimContext, flightId: string): void {
@@ -192,42 +234,54 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
   if (!f || f.phase !== 'HOLD_SHORT') return;
   if (isRunwayOccupied(ctx, f.id)) return;
   if (isRunwayLocked(ctx, f.assignedRunway)) return;
+  if (isCommandPending(ctx, f.id, 'takeoff') || isTakeoffClearancePending(ctx, f.id)) return;
 
-  const spec = getModelLiveSpec(ctx.tuning, f.model);
-  f.phase = 'TAKEOFF_ROLL';
-  f.phaseTimer = 0;
-  f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);
-  f.waitTimer = 0;
-  f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
-  // 先對正跑道（滑上跑道並轉向），再開始加速滾行
-  const geo = takeoffRollGeometry(f.assignedRunway);
-  f.waypoints = [{ ...geo.cross }, { ...geo.lineUp }];
-  f.gspeed = 0;
-  f.rollFrom = undefined;
-  f.rollS = undefined;
-
-  // 順風起飛：依順風分量以機率判定，滾行到一半（進度 0.5~0.7）才發現距離不夠
-  const abortChance = takeoffAbortChance(ctx, f.assignedRunway);
-  f.takeoffAbortAt = abortChance > 0 && nextRandom(ctx) < abortChance ? 0.5 + 0.2 * nextRandom(ctx) : undefined;
-
-  const isHeadwind = f.assignedRunway === ctx.state.wind.recommendedRunway;
-  emitSound(ctx, 'takeoff');
+  const runway = f.assignedRunway;
+  const isHeadwind = runway === ctx.state.wind.recommendedRunway;
   const cs = spokenCallsign(f.callsign);
-  const rw = spokenRunway(f.assignedRunway);
+  const rw = spokenRunway(runway);
   const w = ctx.state.wind;
-  pushExchange(ctx, {
-    sender: 'TWR',
-    callsign: f.callsign,
-    tower: {
-      text: `[TWR] ${f.callsign}，風 ${fmtWindDeg(w.directionDeg)}° ${Math.round(w.speedKt)} 節，跑道 ${f.assignedRunway}，核准起飛。`,
-      spoken: `${cs}, ${spokenWind(w.directionDeg, Math.round(w.speedKt))}, runway ${rw}, cleared for takeoff.`,
+  pushExchange(
+    ctx,
+    {
+      sender: 'TWR',
+      callsign: f.callsign,
+      tower: {
+        text: `[TWR] ${f.callsign}，風 ${fmtWindDeg(w.directionDeg)}° ${Math.round(w.speedKt)} 節，跑道 ${runway}，核准起飛。`,
+        spoken: `${cs}, ${spokenWind(w.directionDeg, Math.round(w.speedKt))}, runway ${rw}, cleared for takeoff.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：跑道 ${runway} 核准起飛。`,
+        spoken: `Cleared for takeoff runway ${rw}, ${cs}.`,
+      },
+      tone: isHeadwind ? 'success' : tailwindKt(w, runway) >= 1 ? 'warn' : 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：跑道 ${f.assignedRunway} 核准起飛。`,
-      spoken: `Cleared for takeoff runway ${rw}, ${cs}.`,
-    },
-    action: `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`,
-    tone: isHeadwind ? 'success' : tailwindKt(w, f.assignedRunway) >= 1 ? 'warn' : 'info',
-  });
-  adviseRunwayChoice(ctx, f.callsign, f.assignedRunway, isHeadwind, 'takeoff');
+    {
+      flightId: f.id,
+      key: 'takeoff',
+      apply: () => {
+        // 復誦期間跑道被別架占住或封鎖：不能起飛，機師繼續等待
+        if (f.phase !== 'HOLD_SHORT' || isRunwayOccupied(ctx, f.id) || isRunwayLocked(ctx, f.assignedRunway)) return null;
+        const spec = getModelLiveSpec(ctx.tuning, f.model);
+        f.phase = 'TAKEOFF_ROLL';
+        f.phaseTimer = 0;
+        f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);
+        f.waitTimer = 0;
+        f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
+        // 先對正跑道（滑上跑道並轉向），再開始加速滾行
+        const geo = takeoffRollGeometry(f.assignedRunway);
+        f.waypoints = [{ ...geo.cross }, { ...geo.lineUp }];
+        f.gspeed = 0;
+        f.rollFrom = undefined;
+        f.rollS = undefined;
+
+        // 順風起飛：依順風分量以機率判定，滾行到一半（進度 0.5~0.7）才發現距離不夠
+        const abortChance = takeoffAbortChance(ctx, f.assignedRunway);
+        f.takeoffAbortAt = abortChance > 0 && nextRandom(ctx) < abortChance ? 0.5 + 0.2 * nextRandom(ctx) : undefined;
+        emitSound(ctx, 'takeoff');
+        return `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`;
+      },
+    }
+  );
+  adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind, 'takeoff');
 }

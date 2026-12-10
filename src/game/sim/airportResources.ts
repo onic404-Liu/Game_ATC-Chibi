@@ -4,7 +4,7 @@ import { gateRouteFor } from './gateRoute';
 import { Flight, GateId } from '../types';
 import { SimContext } from './types';
 import { selectFlight, getSelectedFlight } from './selection';
-import { pushExchange, emitSound } from './radio';
+import { pushExchange, emitSound, isCommandPending } from './radio';
 import { spokenCallsign, spokenDigits } from './phraseology';
 import { laneSpoken, laneZh, rerouteAtFork, routeLanes } from './routeEdit';
 import { setCat } from './effects';
@@ -28,56 +28,69 @@ export function clickGatePill(ctx: SimContext, gateId: GateId): void {
   assignGate(ctx, sel.id, gateId);
 }
 
-/** 玩家指定停機門：預約機門，若班機已在滑行道上就立刻開始（或改道）滑往該門。 */
+/**
+ * 玩家指定停機門：復誦結束後才預約機門，若班機已在滑行道上就開始（或改道）滑往該門。
+ * 復誦期間機門被別人占走就不執行。
+ */
 export function assignGate(ctx: SimContext, flightId: string, gateId: GateId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || !f.isArrival || !GATE_ASSIGNABLE_PHASES.has(f.phase)) return;
   if (!isGateAvailableFor(ctx, gateId, f.id)) return;
   if (f.assignedGate === gateId && ctx.state.gates[gateId].reservedBy === f.id) return;
+  if (isCommandPending(ctx, f.id, `gate:${gateId}`)) return;
 
   const hadGate = f.assignedGate !== null;
-  if (f.assignedGate && ctx.state.gates[f.assignedGate].reservedBy === f.id) {
-    ctx.state.gates[f.assignedGate].reservedBy = null;
-  }
-  f.assignedGate = gateId;
-  f.gateRoute = null;
-  ctx.state.gates[gateId].reservedBy = f.id;
-  f.isColorMatched = GATE_AIRLINE[gateId] === f.airline;
-
-  const onGround = f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT';
-  if (onGround) {
-    const route = gateRouteFor(f, gateId);
-    if (route) {
-      f.taxiPath = route.nodes;
-      f.taxiTargetNode = gateId;
-    }
-    f.phase = 'TAXI_IN';
-    f.waitTimer = 0;
-    f.statusText = `滑行前往 ${gateId}`;
-  }
-
   emitSound(ctx, 'click');
   const cs = spokenCallsign(f.callsign);
   const gateNo = spokenDigits(gateId.replace('G', ''));
   const sender = f.phase === 'TAXI_IN' || f.phase === 'LANDING_ROLL' ? 'GND' : 'APP';
-  const after = onGround || f.phase === 'LANDING_ROLL' ? '' : '落地後';
+  const after = f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT' || f.phase === 'LANDING_ROLL' ? '' : '落地後';
   const lanes = routeLanes(gateRouteFor(f, gateId)?.nodes ?? []);
   const viaZh = lanes.length ? `經由 ${laneZh(lanes)} 滑行道` : '';
   const viaEn = lanes.length ? ` via ${laneSpoken(lanes)}` : '';
-  pushExchange(ctx, {
-    sender,
-    callsign: f.callsign,
-    tower: {
-      text: `[${sender}] ${f.callsign}，${hadGate ? '改派，' : ''}${after}${viaZh}滑行至 ${gateId}。`,
-      spoken: `${cs}, ${after ? 'after landing, ' : ''}taxi to gate ${gateNo}${viaEn}.`,
+  const colorMatched = GATE_AIRLINE[gateId] === f.airline;
+  pushExchange(
+    ctx,
+    {
+      sender,
+      callsign: f.callsign,
+      tower: {
+        text: `[${sender}] ${f.callsign}，${hadGate ? '改派，' : ''}${after}${viaZh}滑行至 ${gateId}。`,
+        spoken: `${cs}, ${after ? 'after landing, ' : ''}taxi to gate ${gateNo}${viaEn}.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：${after}${viaZh}滑行至 ${gateId}。`,
+        spoken: `${after ? 'After landing, ' : ''}taxi to gate ${gateNo}${viaEn}, ${cs}.`,
+      },
+      tone: colorMatched ? 'success' : 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：${after}${viaZh}滑行至 ${gateId}。`,
-      spoken: `${after ? 'After landing, ' : ''}taxi to gate ${gateNo}${viaEn}, ${cs}.`,
-    },
-    action: `${f.callsign} ${after}滑往 ${gateId}${f.isColorMatched ? '（同色門）' : ''}`,
-    tone: f.isColorMatched ? 'success' : 'info',
-  });
+    {
+      flightId: f.id,
+      key: `gate:${gateId}`,
+      apply: () => {
+        if (!GATE_ASSIGNABLE_PHASES.has(f.phase) || !isGateAvailableFor(ctx, gateId, f.id)) return null;
+        if (f.assignedGate && ctx.state.gates[f.assignedGate].reservedBy === f.id) {
+          ctx.state.gates[f.assignedGate].reservedBy = null;
+        }
+        f.assignedGate = gateId;
+        f.gateRoute = null;
+        ctx.state.gates[gateId].reservedBy = f.id;
+        f.isColorMatched = colorMatched;
+
+        if (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT') {
+          const route = gateRouteFor(f, gateId);
+          if (route) {
+            f.taxiPath = route.nodes;
+            f.taxiTargetNode = gateId;
+          }
+          f.phase = 'TAXI_IN';
+          f.waitTimer = 0;
+          f.statusText = `滑行前往 ${gateId}`;
+        }
+        return `${f.callsign} ${f.phase === 'TAXI_IN' || f.phase === 'LANDING_ROLL' ? '' : '落地後'}滑往 ${gateId}${colorMatched ? '（同色門）' : ''}`;
+      },
+    }
+  );
 }
 
 /** 建議機門（同色門優先、其次第一個空門）。只給測試／除錯用，遊戲本身不再自動指派。 */
@@ -122,52 +135,71 @@ export function rerouteTaxi(ctx: SimContext, flightId: string, forkNode: string,
   const f = ctx.state.flights.find((x) => x.id === flightId);
   const gate = f?.assignedGate;
   if (!f || !gate) return false;
-  const cur = gateRouteFor(f, gate);
-  if (!cur) return false;
-  const idx = cur.nodes.indexOf(forkNode);
-  if (idx < 0 || cur.nodes[idx + 1] === altNode) return false;
-  const next = rerouteAtFork(cur.nodes, idx, altNode, gate, idx === 0 ? cur.prev : null);
+  const next = planReroute(f, gate, forkNode, altNode);
   if (!next) return false;
-
-  if (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT') {
-    f.taxiPath = next;
-    f.taxiTargetNode = gate;
-    if (f.phase === 'TAXI_WAIT') {
-      f.phase = 'TAXI_IN';
-      f.waitTimer = 0;
-      f.statusText = `滑行前往 ${gate}`;
-    }
-  } else {
-    f.gateRoute = next;
-  }
+  const key = `route:${forkNode}>${altNode}`;
+  if (isCommandPending(ctx, f.id, key)) return true;
 
   emitSound(ctx, 'click');
   const lanes = routeLanes(next);
   const cs = spokenCallsign(f.callsign);
   const gateNo = spokenDigits(gate.replace('G', ''));
-  const sender = f.phase === 'TAXI_IN' ? 'GND' : 'APP';
+  const fromPlane = f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT';
+  const sender = fromPlane ? 'GND' : 'APP';
   const viaZh = lanes.length ? `經由 ${laneZh(lanes)} 滑行道` : '';
   const viaEn = lanes.length ? ` via ${laneSpoken(lanes)}` : '';
-  const fromPlane = f.phase === 'TAXI_IN';
-  pushExchange(ctx, {
-    sender,
-    callsign: f.callsign,
-    tower: {
-      text: `[${sender}] ${f.callsign}，改${fromPlane ? '' : '落地後'}${viaZh || '走另一條路'}滑行至 ${gate}。`,
-      spoken: `${cs}, ${fromPlane ? '' : 'after landing, '}amended routing, taxi to gate ${gateNo}${viaEn}.`,
+  pushExchange(
+    ctx,
+    {
+      sender,
+      callsign: f.callsign,
+      tower: {
+        text: `[${sender}] ${f.callsign}，改${fromPlane ? '' : '落地後'}${viaZh || '走另一條路'}滑行至 ${gate}。`,
+        spoken: `${cs}, ${fromPlane ? '' : 'after landing, '}amended routing, taxi to gate ${gateNo}${viaEn}.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：${fromPlane ? '' : '落地後'}${viaZh || '改走另一條路'}滑行至 ${gate}。`,
+        spoken: `${fromPlane ? '' : 'After landing, '}taxi to gate ${gateNo}${viaEn}, ${cs}.`,
+      },
+      tone: 'info',
     },
-    pilot: {
-      text: `[${f.callsign}] 復誦：${fromPlane ? '' : '落地後'}${viaZh || '改走另一條路'}滑行至 ${gate}。`,
-      spoken: `${fromPlane ? '' : 'After landing, '}taxi to gate ${gateNo}${viaEn}, ${cs}.`,
-    },
-    action: `${f.callsign} 改走新路線前往 ${gate}`,
-    tone: 'info',
-  });
+    {
+      flightId: f.id,
+      key,
+      apply: () => {
+        // 復誦期間班機可能已經滑過分岔點或換了機門：重算一次，不行就不執行
+        if (f.assignedGate !== gate) return null;
+        const route = planReroute(f, gate, forkNode, altNode);
+        if (!route) return null;
+        if (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT') {
+          f.taxiPath = route;
+          f.taxiTargetNode = gate;
+          if (f.phase === 'TAXI_WAIT') {
+            f.phase = 'TAXI_IN';
+            f.waitTimer = 0;
+            f.statusText = `滑行前往 ${gate}`;
+          }
+        } else {
+          f.gateRoute = route;
+        }
+        return `${f.callsign} 改走新路線前往 ${gate}`;
+      },
+    }
+  );
   if (!ctx.state.triggeredEvents.rerouteHint && !(ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0)) {
     ctx.state.triggeredEvents.rerouteHint = true;
     setCat(ctx, 'normal', `改走${lanes.includes('B') ? ' B 機坪道' : ' A 主滑行道'}囉！B 道繞遠一些，但避開主滑行道的排隊；要小心機門前後推的飛機。`, 6);
   }
   return true;
+}
+
+/** 算出在分岔點 forkNode 改走 altNode 之後的新路線（不改動班機）；不能改回傳 null。 */
+function planReroute(f: Flight, gate: GateId, forkNode: string, altNode: string): string[] | null {
+  const cur = gateRouteFor(f, gate);
+  if (!cur) return null;
+  const idx = cur.nodes.indexOf(forkNode);
+  if (idx < 0 || cur.nodes[idx + 1] === altNode) return null;
+  return rerouteAtFork(cur.nodes, idx, altNode, gate, idx === 0 ? cur.prev : null);
 }
 
 /**

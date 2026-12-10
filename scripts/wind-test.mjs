@@ -25,6 +25,19 @@ const { DEFAULT_TUNING } = await load('tuning');
 const W = await load('wind');
 const { GROUND_NODES } = await load('map');
 
+// 指令要等機師復誦完才生效：每個按鈕執行完就推進到復誦結束，讓後續斷言看到指令的效果
+{
+  const orig = AtcSimulation.prototype.getContextCommands;
+  AtcSimulation.prototype.getContextCommands = function (flight) {
+    const cmds = orig.call(this, flight);
+    for (const c of cmds) {
+      const run = c.onExecute;
+      c.onExecute = () => { run(); for (let i = 0; i < 20 * 30 && this.state.pendingCommands.length > 0; i++) this.step(1 / 20); };
+    }
+    return cmds;
+  };
+}
+
 let failed = 0;
 let checks = 0;
 function ok(cond, msg) {

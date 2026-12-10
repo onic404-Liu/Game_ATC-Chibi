@@ -29,7 +29,10 @@ function mk(over = {}) {
   s.state.flights = s.state.flights.filter((f) => false); // 清空初始班機
   return s;
 }
-const cmd = (s, f, label) => { s.selectFlight(f.id); const c = s.getContextCommands(f).find((x) => x.label === label); if (!c || !c.enabled) throw new Error(`no cmd ${label}`); c.onExecute(); };
+// 指令要等機師復誦完才生效：下完指令後推進到所有復誦結束
+let onTick = null;
+const settle = (s) => { for (let i = 0; i < 20 * 30 && s.state.pendingCommands.length > 0; i++) { s.step(DT); onTick?.(); } };
+const cmd = (s, f, label) => { s.selectFlight(f.id); const c = s.getContextCommands(f).find((x) => x.label === label); if (!c || !c.enabled) throw new Error(`no cmd ${label}`); c.onExecute(); settle(s); };
 const EXIT = map.HOLD_EXIT.pos;
 
 // 追蹤器：每格檢查位移（瞬移）與機頭變化
@@ -51,6 +54,7 @@ function tracker(s, f) {
   s.debugSpawnHolding('B737');
   const f = s.state.flights[0];
   const tr = tracker(s, f);
+  onTick = tr;
   // 把飛機放在離場點前不遠，確保結果可預期
   for (let i = 0; i < 30; i++) { s.step(DT); tr(); }
   const wait0 = f.waitTimer;
@@ -103,6 +107,7 @@ function tracker(s, f) {
   s.debugSpawnHolding('B737');
   const f = s.state.flights[0];
   const tr = tracker(s, f);
+  onTick = tr;
   cmd(s, f, '進場 RWY 27');
   let n = 0; while (n++ < 20 * 120 && f.phase !== 'APPROACH') { s.step(DT); tr(); }
   for (let i = 0; i < 20 * 10; i++) { s.step(DT); tr(); }
@@ -138,15 +143,34 @@ function tracker(s, f) {
 }
 
 // ── 測試 5：SOS 預約後加速盤旋 ──
+// 盤旋角度參數的速度與位置有關，所以和「同位置、沒下指令」的對照組比：預約後要快 1.2 倍以上。
 {
-  const s = mk();
-  s.debugSpawnHolding('B737', 'SOS');
-  const f = s.state.flights[0];
-  const lapNormal = s.tuning.holdingOrbitSpeed;
-  cmd(s, f, '進場 RWY 27');
-  const a0 = f.holdingAngle; for (let i = 0; i < 20; i++) s.step(DT);
-  const moved = (((f.holdingAngle - a0) % 1) + 1) % 1;
-  check(moved > lapNormal * 1.2 * s.tuning.baseTimeScale * 0.999, `SOS 預約後盤旋應加速（1 秒走 ${moved.toFixed(4)} 圈 vs 一般 ${lapNormal}）`);
+  const rate = (reserve) => {
+    const s = mk();
+    s.debugSpawnHolding('B737', 'SOS');
+    const f = s.state.flights[0];
+    let ticks = 0;
+    if (reserve) {
+      s.selectFlight(f.id);
+      s.getContextCommands(f).find((x) => x.label === '進場 RWY 27').onExecute();
+      while (s.state.pendingCommands.length > 0) { s.step(DT); ticks++; }
+    }
+    return { s, f, ticks };
+  };
+  const a = rate(true);
+  const b = rate(false);
+  for (let i = 0; i < a.ticks; i++) b.s.step(DT);
+  const run = ({ s, f }) => {
+    let moved = 0, held = 0;
+    for (let i = 0; i < 20; i++) {
+      const a0 = f.holdingAngle; s.step(DT);
+      if (f.phase !== 'HOLDING') break;
+      moved += (((f.holdingAngle - a0) % 1) + 1) % 1; held++;
+    }
+    return held ? (moved / held) * 20 : 0;
+  };
+  const sos = run(a), normal = run(b);
+  check(sos > normal * 1.2, `SOS 預約後盤旋應加速（1 秒走 ${sos.toFixed(4)} 圈 vs 對照 ${normal.toFixed(4)}）`);
 }
 
 console.log(fails.length ? `FAIL ${fails.length} 項` : 'PASS：離場點／預約／重飛併入皆符合預期');

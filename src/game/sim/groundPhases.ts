@@ -2,7 +2,7 @@
 import { distance, findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, planGroundRoute, RUNWAY_EXIT_WAIT_NODE, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
 import { Flight, GateId, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
-import { pushRadio, pushExchange, emitSound } from './radio';
+import { pushRadio, pushExchange, emitSound, hasPendingCommand } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, raiseStress, relieveStress, stepWaitStress } from './scoring';
@@ -151,7 +151,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 }
 
 export function stepTaxiWait(ctx: SimContext, f: Flight, env: PhaseEnv): void {
-  f.waitTimer += env.dt;
+  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += env.dt;
   if (f.waitTimer > ctx.tuning.taxiAssignPatienceSec) f.visualMood = 'sweat';
   stepWaitStress(ctx, f, env.dt, ctx.tuning.taxiAssignPatienceSec, 0.7, 'WAIT_TAXI_ASSIGN');
 }
@@ -182,7 +182,7 @@ export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void 
 
 export function stepReadyDeparture(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
-  f.waitTimer += dt;
+  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
   if (f.waitTimer > ctx.tuning.groundPatienceSec) {
     f.visualMood = 'sweat';
     stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.65, 'WAIT_READY_DEP');
@@ -287,7 +287,7 @@ export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
-  f.waitTimer += dt;
+  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
   if (f.waitTimer > ctx.tuning.groundPatienceSec) {
     f.visualMood = 'sweat';
     stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.7, 'WAIT_HOLD_SHORT');

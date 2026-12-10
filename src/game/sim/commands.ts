@@ -3,6 +3,7 @@ import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES, gateWithSha
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
 import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
+import { isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
@@ -174,7 +175,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   // Departures holding short at runway threshold
   if (flight.phase === 'HOLD_SHORT') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
-    const rwyBusy = isRunwayOccupied(ctx, flight.id);
+    const rwyBusy = isRunwayOccupied(ctx, flight.id) || isTakeoffClearancePending(ctx, flight.id);
     const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
     const otherNote = runwayNote(ctx, otherRwy, 'push');
     const queued = hasQueueBehind(ctx, flight);

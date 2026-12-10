@@ -69,7 +69,7 @@ let complete = 0;
 for (const [xid, msgs] of byEx) {
   towerCommands++;
   const roles = msgs.map((m) => m.role).join('>');
-  if (msgs[0].time > endTime.get(msgs[0].seed) - 2) continue; // 場景結束前 2 秒內才發出的指令，後續行尚未到時間
+  if (msgs[0].time > endTime.get(msgs[0].seed) - 8) continue; // 場景結束前 8 秒內才發出的指令（要等復誦念完才動作），後續行尚未到時間
   if (roles !== 'tower>pilot>event') { errors.push(`對話 ${xid} 順序錯誤：${roles}`); continue; }
   const [t, p, a] = msgs;
   if (!(t.time <= p.time && p.time < a.time)) errors.push(`對話 ${xid} 時間順序錯誤 ${t.time}/${p.time}/${a.time}`);
