@@ -225,14 +225,14 @@ btnAudio.addEventListener('click', () => {
   const mode = sound.cycleMode();
   if (mode === 'ALL') {
     badgeAudio.hidden = true;
-    btnAudio.classList.remove('is-muted');
+    btnAudio.classList.remove('is-muted', 'sfx-only');
   } else if (mode === 'SFX_ONLY') {
-    badgeAudio.hidden = false;
-    badgeAudio.textContent = '🔔';
+    badgeAudio.hidden = true;
+    btnAudio.classList.add('sfx-only');
     btnAudio.classList.remove('is-muted');
   } else {
-    badgeAudio.hidden = false;
-    badgeAudio.textContent = '🔇';
+    badgeAudio.hidden = true;
+    btnAudio.classList.remove('sfx-only');
     btnAudio.classList.add('is-muted');
   }
   btnAudio.title = mode === 'ALL' ? '音效＋無線電語音' : mode === 'SFX_ONLY' ? '僅音效 (靜音語音)' : '靜音';
@@ -373,6 +373,7 @@ function syncDomHud(): void {
   pauseBadge.hidden = !st.isPaused;
   badgePause.hidden = !st.isPaused;
   btnPause.classList.toggle('is-active', st.isPaused);
+  btnPause.classList.toggle('show-play', st.isPaused);
 
   const effSpeed = sim.getEffectiveTimeScale();
   const speedTxt = `${Number(effSpeed.toFixed(2))}x`;
@@ -440,10 +441,8 @@ function renderGatesAndStrips(): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'gate-pill';
-    btn.style.borderColor = info.color;
-    btn.style.background = occFlight
-      ? `linear-gradient(180deg, ${info.color}55, ${info.color}30), #122146`
-      : 'rgba(15, 28, 58, 0.96)';
+    btn.style.setProperty('--gate-img', `var(--img-gate-${gate.airline})`);
+    btn.classList.toggle('is-occupied', !!occFlight);
     btn.title = occFlight
       ? `點擊選取 ${occFlight.callsign}`
       : `點擊指派已選到場機前往 ${gid} (${info.nameZh}專屬門)`;
@@ -480,7 +479,7 @@ function renderGatesAndStrips(): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'flight-strip' + (st.selectedFlightId === f.id ? ' is-selected' : '');
-    btn.style.background = info.lightBg;
+    btn.style.setProperty('--strip-img', `var(--img-strip-${f.airline})`);
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', st.selectedFlightId === f.id ? 'true' : 'false');
 
@@ -611,7 +610,15 @@ function showResultModal(): void {
   attachCatFallback(resultCat);
   resultCat.src = catImgs[st.isVictory ? 'victory' : 'alert'].src;
   resultTitle.textContent = st.isVictory ? '🎉 Stage 1 執勤圓滿達成！' : '💦 塔台壓力過高';
-  resultStars.textContent = stars === 3 ? '★★★' : stars === 2 ? '★★☆' : stars === 1 ? '★☆☆' : '☆☆☆';
+  resultStars.textContent = '';
+  for (let i = 0; i < 3; i++) {
+    const star = document.createElement('span');
+    star.className = 'result-star' + (i < stars ? ' is-full' : '');
+    resultStars.appendChild(star);
+  }
+  (document.getElementById('result-trophy') as HTMLElement).hidden = !st.isVictory;
+  (document.getElementById('result-seal') as HTMLElement).hidden = stars < 3;
+  resultStars.setAttribute('aria-label', `${stars} 顆星`);
   resultSubtitle.textContent = st.isVictory
     ? `最終得分 ${st.score.toLocaleString()} 分！海島機場在你的指揮下順暢無比！`
     : '塔台壓力達到 100%，別氣餒，提早推出同色門班機再試一次！';
