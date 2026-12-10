@@ -5,6 +5,12 @@ export type RunwayId = '09' | '27';
 export type GateId = 'G1' | 'G2' | 'G3' | 'G4';
 export type SpeedMode = 'SLOW' | 'NORMAL' | 'FAST';
 export type CatMood = 'normal' | 'happy' | 'alert' | 'victory';
+export type StressSource =
+  | 'FORCED_GO_AROUND'
+  | 'VOLUNTARY_GO_AROUND'
+  | 'WAIT_HOLDING'
+  | 'WAIT_READY_DEP'
+  | 'WAIT_HOLD_SHORT';
 
 export type FlightPhase =
   | 'RADAR_INBOUND'
@@ -152,6 +158,15 @@ export interface GameStats {
   maxCombo: number;
 }
 
+export interface ReportState {
+  stressAdded: Record<StressSource, number>;
+  stressRelieved: number;
+  peakStress: number;
+  peakStressAt: number; // elapsed seconds
+  forcedGoAroundReasons: Record<string, number>;
+  tailwindOps: number;
+}
+
 export interface GameState {
   stageTimeRemaining: number; // counts down from 210
   elapsedTime: number;
@@ -177,6 +192,7 @@ export interface GameState {
   catMessageTimer: number;
   stats: GameStats;
   triggeredEvents: Record<string, boolean>;
+  report: ReportState;
 }
 
 export interface CommandAction {
