@@ -1860,3 +1860,23 @@ dialog::backdrop {
   background: linear-gradient(180deg, rgba(18, 32, 66, 0) 0%, #122042 38%);
   border-radius: 0 0 16px 16px;
 }
+
+/* ===== 可讀性保險：底圖（CSS 變數 url）載入失敗或變數缺失時，
+   `background` 簡寫會讓底色整個消失，深色字就會壓在深藍面板上看不清。
+   這裡永遠墊一層實色底，圖有載入時由圖蓋過。 ===== */
+.flight-strip {
+  background-color: var(--strip-fallback, #fff3c4);
+  color: #1e1814;
+}
+.flight-strip .strip-callsign,
+.flight-strip .strip-status,
+.flight-strip .strip-meta,
+.flight-strip .strip-model { color: #1e1814; opacity: 1; }
+.gate-pill { background-color: rgba(15, 28, 58, 0.92); color: #ffffff; }
+.wind-pill { background-color: rgba(15, 31, 61, 0.9); border-radius: 14px; }
+.radio-bar { background-color: rgba(15, 28, 58, 0.88); border-radius: 14px; }
+/* 風向文字：加描邊，任何背景上都清楚 */
+.wind-main, .wind-sub, .wind-detail {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
+}
+.wind-sub { color: #a6ffd0; font-size: 12px; font-weight: 900; }
