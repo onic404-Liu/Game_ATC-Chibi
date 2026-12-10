@@ -244,12 +244,14 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
     if (headOn) {
       // 對方的下一節點還在我前方＝兩條路線在那個節點匯流（例如出口連接道匯入平行滑行道），不是真正對頭：離節點較遠的先停
       const mergeS = project(poly, nextNode!.pos).s;
-      if (mergeS > 1e-6) {
+      // 只有對方就在匯流節點附近才算匯流；對方已經沿我的路線迎面開來（離節點很遠）就是真正對頭，走優先權規則
+      if (mergeS > 1e-6 && distance(o.pos, nextNode!.pos) <= LANE_TOL * 2) {
         if (mergeS <= s - mergeS + 1e-6) continue;
       } else {
         const mineInbound = f.phase === 'TAXI_IN';
         const theirInbound = o.phase === 'TAXI_IN';
-        if (mineInbound !== theirInbound ? mineInbound : f.id < o.id) continue;
+        // 優先權者照開，但對方已經停在我前方（沒地方讓）就不能撞上去，同樣停在間距外，等讓路機掉頭
+        if (!o.isHoldingGround && (mineInbound !== theirInbound ? mineInbound : f.id < o.id)) continue;
       }
     }
     allowed = Math.min(allowed, Math.max(0, s - minGap));
@@ -271,4 +273,30 @@ export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
       return d <= LANE_TOL && s <= clearR;
     });
   });
+}
+
+/** 迎面對頭時誰讓路：滑入機優先；同類以 id 小者優先。 */
+function losesHeadOn(f: Flight, o: Flight): boolean {
+  const mineInbound = f.phase === 'TAXI_IN';
+  const theirInbound = o.phase === 'TAXI_IN';
+  return mineInbound !== theirInbound ? !mineInbound : f.id > o.id;
+}
+
+/** 我前方有沒有班機正沿同一條滑行道迎面開來、且我是該讓路的一方。 */
+export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {
+  const poly = routePoints(f);
+  const range = ctx.tuning.groundYieldDistPx + 14;
+  for (const o of ctx.state.flights) {
+    if (o.id === f.id || !GROUND_ACTIVE.has(o.phase) || o.phase === 'PUSHBACK') continue;
+    const { s, d } = project(poly, o.pos);
+    if (d > LANE_TOL || s <= 1e-6 || s > range) continue;
+    const next = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
+    const mv = segmentDirAt(poly, s);
+    if (!next || !mv) continue;
+    const vx = next.pos.x - o.pos.x;
+    const vy = next.pos.y - o.pos.y;
+    const vl = Math.hypot(vx, vy);
+    if (vl > 1e-6 && (mv.x * vx + mv.y * vy) / vl < -0.6 && losesHeadOn(f, o)) return o;
+  }
+  return null;
 }

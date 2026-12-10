@@ -95,6 +95,8 @@ export interface Flight {
   taxiPath: string[];
   /** 玩家改過的滑行路線（班機還沒落地時暫存；落地後交給 taxiPath）。null＝走預設最短路線。 */
   gateRoute: string[] | null;
+  /** 地面連續被擋住不動的秒數（迎面對頭卡住時用來讓路機掉頭）。 */
+  holdSec: number;
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
   holdingAngle: number; // parameter along holding racetrack [0..1]

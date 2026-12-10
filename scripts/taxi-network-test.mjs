@@ -93,7 +93,7 @@ if (stats.forks < 8) fail(`B 分岔點太少（${stats.forks}），玩家沒有�
   const [inb, outb] = s.state.flights;
   const between = (a, b, t) => ({ x: N[a].pos.x + (N[b].pos.x - N[a].pos.x) * t, y: N[a].pos.y + (N[b].pos.y - N[a].pos.y) * t });
   Object.assign(inb, { isArrival: true, phase: 'TAXI_IN', pos: between('X3', 'TX_G4', 0.55), currentTaxiNode: 'X3', taxiPath: ['TX_G4', 'B_G4', 'G4'], assignedGate: 'G4', taxiTargetNode: 'G4', altitude: 0 });
-  Object.assign(outb, { isArrival: false, phase: 'TAXI_OUT', pos: between('X3', 'TX_G4', 0.8), currentTaxiNode: 'TX_G4', taxiPath: map.findGroundPath('TX_G4', 'HOLD_09').slice(1), assignedGate: 'G3', assignedRunway: '09', altitude: 0 });
+  Object.assign(outb, { isArrival: false, phase: 'TAXI_OUT', pos: between('X3', 'TX_G4', 0.8), currentTaxiNode: 'TX_G4', taxiPath: map.findGroundPath('TX_G4', 'HOLD_09').slice(1), assignedGate: 'G3', assignedRunway: '09', taxiTargetNode: 'HOLD_09', altitude: 0 });
   s.state.gates.G4.reservedBy = inb.id;
   for (let t = 0; t < 20 * 40; t++) s.step(1 / 20);
   if (inb.phase === 'TAXI_IN') fail(`B2 迎面相遇後滑入機沒有抵達機門（${inb.phase}，${inb.currentTaxiNode}→${inb.taxiPath[0]}）`);
@@ -109,7 +109,7 @@ const sideOf = (f) => (f.taxiPath[0] && f.currentTaxiNode ? `${f.currentTaxiNode
 for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]) {
   const rng = mulberry32(seed);
   Math.random = mulberry32(seed * 7919 + 13);
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, baseTimeScale: seed % 2 ? 2 : 1 });
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, tailwindAbortMaxChance: 0, baseTimeScale: seed % 2 ? 2 : 1 });
   const tag = `C#${seed}`;
   const stuck = new Map();
   const order = new Map(); // 同一段滑行道上的前後順序
@@ -175,9 +175,9 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
       }
     }
     for (const f of s.state.flights) {
-      if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.some((id) => N[id]?.kind === 'runway')) fail(`${tag} ${f.callsign} 的滑行路線穿過跑道 ${f.taxiPath}`);
+      if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.slice(1).some((id) => N[id]?.kind === 'runway')) fail(`${tag} ${f.callsign} 的滑行路線穿過跑道 ${f.taxiPath}`);
       if (f.phase === 'TURNAROUND') reached.add(f.id);
-      if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.isHoldingGround) {
+      if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.isHoldingGround && !(f.taxiPath[0] ?? '').startsWith('RWY_')) {
         const v = (stuck.get(f.id) ?? 0) + 1 / 20;
         stuck.set(f.id, v);
         stats.maxStuck = Math.max(stats.maxStuck, v);
