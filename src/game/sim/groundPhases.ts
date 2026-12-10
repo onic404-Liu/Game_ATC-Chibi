@@ -1,12 +1,11 @@
 // 地面階段：著陸滾行、滑入、整備、後推、滑出、跑道頭待命、起飛滾行。
-import { findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
+import { findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, planGroundRoute, RUNWAY_EXIT_WAIT_NODE, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
 import { Flight, GateId } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { pushRadio, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, relieveStress, stepWaitStress } from './scoring';
-import { assignBestGate } from './airportResources';
 import { stepGroundTaxi } from './taxi';
 
 function incrementCallsign(callsign: string): string {
@@ -38,25 +37,52 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
     const exitBusy = ctx.state.flights.some(
       (o) =>
         o.id !== f.id &&
-        (o.phase === 'TAXI_IN' || o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') &&
+        (o.phase === 'TAXI_IN' || o.phase === 'TAXI_WAIT' || o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') &&
         Math.hypot(o.pos.x - exit.x, o.pos.y - exit.y) < ctx.tuning.groundYieldDistPx
     );
-    if (exitBusy) return;
-    // Exit runway to taxiway
-    assignBestGate(ctx, f);
-    const gateId = f.assignedGate ?? 'G1';
-    const exitConnector = f.assignedRunway === '09' ? 'C3' : 'C2';
+    // 出口連接道的等待點已經停了一架等指示的班機：連接道排不下第二架，後機留在跑道末端
+    const waitNode = RUNWAY_EXIT_WAIT_NODE[f.assignedRunway];
+    const waitSlotTaken = ctx.state.flights.some((o) => o.id !== f.id && o.phase === 'TAXI_WAIT' && o.currentTaxiNode === waitNode);
+    if (exitBusy || waitSlotTaken) return;
+    // 脫離跑道：已被指定機門就一路滑過去；沒有就先滑到出口連接道的等待點，等玩家指示
     f.currentTaxiNode = endNodeId;
-    f.taxiPath = [exitConnector, ...findGroundPath(exitConnector, gateId).slice(1)];
-    f.taxiTargetNode = gateId;
     f.phase = 'TAXI_IN';
-    f.statusText = `滑行前往 ${gateId}`;
+    if (f.assignedGate) {
+      f.taxiPath = planGroundRoute(waitNode, f.assignedGate);
+      f.taxiTargetNode = f.assignedGate;
+      f.statusText = `滑行前往 ${f.assignedGate}`;
+    } else {
+      f.taxiPath = [waitNode];
+      f.taxiTargetNode = waitNode;
+      f.statusText = '脫離跑道，等待滑行指示';
+    }
   }
 }
 
 export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec } = env;
   stepGroundTaxi(ctx, f, dt);
+  if (f.taxiPath.length === 0 && f.assignedGate === null) {
+    // 走到等待點仍沒有機門：停下來等指示
+    f.phase = 'TAXI_WAIT';
+    f.waitTimer = 0;
+    f.isHoldingGround = false;
+    f.statusText = '等待滑行指示：請指定停機門';
+    emitSound(ctx, 'newFlight');
+    pushRadio(
+      ctx,
+      'GND',
+      `[GND] ${f.callsign} 已脫離跑道，請求滑行指示。`,
+      `Island ground, ${spokenCallsign(f.callsign)}, runway vacated, request taxi instructions.`,
+      'info',
+      'pilot'
+    );
+    if (!ctx.state.triggeredEvents.taxiWaitHint && !(ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0)) {
+      ctx.state.triggeredEvents.taxiWaitHint = true;
+      setCat(ctx, 'normal', `${f.callsign} 已脫離跑道，停在滑行道等你下指令：點右側機門，或選「滑行至 Gx」。同色門整備時間減半喔！`, 6);
+    }
+    return;
+  }
   if (f.taxiPath.length === 0) {
     const gateId = (f.taxiTargetNode as GateId) ?? 'G1';
     const gate = ctx.state.gates[gateId];
@@ -91,6 +117,12 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
       }
     }
   }
+}
+
+export function stepTaxiWait(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  f.waitTimer += env.dt;
+  if (f.waitTimer > ctx.tuning.taxiAssignPatienceSec) f.visualMood = 'sweat';
+  stepWaitStress(ctx, f, env.dt, ctx.tuning.taxiAssignPatienceSec, 0.7, 'WAIT_TAXI_ASSIGN');
 }
 
 export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void {

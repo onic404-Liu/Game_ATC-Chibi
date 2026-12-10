@@ -360,6 +360,7 @@ function getPhaseTag(f: Flight): string {
       return 'G/A';
     case 'LANDING_ROLL':
     case 'TAXI_IN':
+    case 'TAXI_WAIT':
     case 'TURNAROUND':
     case 'PUSHBACK':
     case 'TAXI_OUT':
@@ -671,7 +672,7 @@ function frame(now: number): void {
   sim.step(dt);
   const nowSec = now / 1000;
 
-  renderer.render(islandCanvas, sim.state, nowSec);
+  renderer.render(islandCanvas, sim.state, nowSec, flightMenu.hoveredPreviewGate());
   renderSectorRadar(radarCanvas, sim.state, nowSec);
   syncDomHud();
   positionFlightMenu();

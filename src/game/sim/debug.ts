@@ -1,12 +1,11 @@
 // 調校面板用的除錯／測試功能。
-import { AIRLINES, GROUND_NODES, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { GROUND_NODES, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { AircraftModel, Flight, SpecialTag } from '../types';
 import { SimContext } from './types';
 import { nextNumId } from './ids';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
 import { addPopup, setCat } from './effects';
-import { assignBestGate } from './airportResources';
 import { findFreeHoldingAngle } from './separation';
 
 export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special: SpecialTag = 'NONE'): void {
@@ -51,7 +50,7 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: ctx.state.wind.recommendedRunway,
-    assignedGate: AIRLINES[airline].homeGate,
+    assignedGate: null,
     waypoints: [],
     taxiPath: [],
     taxiTargetNode: null,
@@ -68,7 +67,6 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
     statusText: '空中盤旋 請求進場',
     hasRequestedAlert: true,
   };
-  assignBestGate(ctx, flight);
   ctx.state.flights.push(flight);
   ctx.state.selectedFlightId = flight.id;
   emitSound(ctx, 'newFlight');

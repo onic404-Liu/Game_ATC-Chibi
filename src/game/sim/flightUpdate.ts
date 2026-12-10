@@ -11,6 +11,7 @@ import {
   stepTakeoffRoll,
   stepTaxiIn,
   stepTaxiOut,
+  stepTaxiWait,
   stepTurnaround,
 } from './groundPhases';
 
@@ -46,6 +47,8 @@ export function updateFlight(ctx: SimContext, f: Flight, dt: number, msgDt: numb
       return stepLandingRoll(ctx, f, env);
     case 'TAXI_IN':
       return stepTaxiIn(ctx, f, env);
+    case 'TAXI_WAIT':
+      return stepTaxiWait(ctx, f, env);
     case 'TURNAROUND':
       return stepTurnaround(ctx, f, env);
     case 'READY_DEP':

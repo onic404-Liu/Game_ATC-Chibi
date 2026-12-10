@@ -114,7 +114,7 @@ export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId
 
 // ───────── 地面：沿自己的滑行路線找前車 ─────────
 const LANE_TOL = 12;
-const GROUND_ACTIVE = new Set(['TAXI_IN', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
+const GROUND_ACTIVE = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
 
 function routePoints(f: Flight): Vec2[] {
   const pts: Vec2[] = [f.pos];
@@ -157,6 +157,11 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 
     const { s, d } = project(poly, o.pos);
     if (d > LANE_TOL || s <= 1e-6) {
+      // 停在出口連接道等指示的班機只擋自己路線上的後車，不擋平行滑行道上路過的飛機
+      if (o.phase === 'TAXI_WAIT') continue;
+      // 我已經在對方的路線前方（對方是跟在我後面的後車，例如從連接道匯入我後面）：不用禮讓，該停的是對方
+      const me = project(routePoints(o), f.pos);
+      if (me.d <= LANE_TOL && me.s > 1e-6) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
       const nearAhead = nn !== null && distance(f.pos, o.pos) < minGap && distance(o.pos, nn.pos) < distance(f.pos, nn.pos);
       if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN')) {
@@ -174,9 +179,15 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
     const nextNode = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
     const headOn = nextNode ? (() => { const p = project(poly, nextNode.pos); return p.d <= LANE_TOL && p.s < s - 1e-6; })() : false;
     if (headOn) {
-      const mineInbound = f.phase === 'TAXI_IN';
-      const theirInbound = o.phase === 'TAXI_IN';
-      if (mineInbound !== theirInbound ? mineInbound : f.id < o.id) continue;
+      // 對方的下一節點還在我前方＝兩條路線在那個節點匯流（例如出口連接道匯入平行滑行道），不是真正對頭：離節點較遠的先停
+      const mergeS = project(poly, nextNode!.pos).s;
+      if (mergeS > 1e-6) {
+        if (mergeS <= s - mergeS + 1e-6) continue;
+      } else {
+        const mineInbound = f.phase === 'TAXI_IN';
+        const theirInbound = o.phase === 'TAXI_IN';
+        if (mineInbound !== theirInbound ? mineInbound : f.id < o.id) continue;
+      }
     }
     allowed = Math.min(allowed, Math.max(0, s - minGap));
   }
