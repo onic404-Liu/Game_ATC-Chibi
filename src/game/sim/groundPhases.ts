@@ -1,0 +1,191 @@
+// 地面階段：著陸滾行、滑入、整備、後推、滑出、跑道頭待命、起飛滾行。
+import { findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
+import { Flight, GateId } from '../types';
+import { SimContext, PhaseEnv } from './types';
+import { pushRadio, emitSound } from './radio';
+import { addPopup, addSmoke, setCat } from './effects';
+import { awardTakeoffScore, addScore, addStress } from './scoring';
+import { assignBestGate } from './airportResources';
+import { stepGroundTaxi } from './taxi';
+
+function incrementCallsign(callsign: string): string {
+  const match = /^([A-Z]+)(\d+)$/.exec(callsign);
+  if (!match) return `${callsign}D`;
+  const num = parseInt(match[2], 10) + 1;
+  return `${match[1]}${num}`;
+}
+
+export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.phaseTimer += dt;
+  const t = Math.min(1, f.phaseTimer / f.phaseDuration);
+  const ease = 1 - Math.pow(1 - t, ctx.tuning.landingDecelPower); // decelerating roll
+  const startPos = f.assignedRunway === '09' ? islandToWorld(0.16, 0.27) : islandToWorld(0.84, 0.27);
+  const endNodeId = f.assignedRunway === '09' ? 'RWY_C3' : 'RWY_C2';
+  const endPos = GROUND_NODES[endNodeId].pos;
+  f.pos = {
+    x: startPos.x + (endPos.x - startPos.x) * ease,
+    y: startPos.y + (endPos.y - startPos.y) * ease,
+  };
+  f.heading = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
+  f.altitude = 0;
+  f.bankAngle = 0;
+
+  if (t >= 1) {
+    // Exit runway to taxiway
+    assignBestGate(ctx, f);
+    const gateId = f.assignedGate ?? 'G1';
+    const exitConnector = f.assignedRunway === '09' ? 'C3' : 'C2';
+    f.currentTaxiNode = endNodeId;
+    f.taxiPath = [exitConnector, ...findGroundPath(exitConnector, gateId).slice(1)];
+    f.taxiTargetNode = gateId;
+    f.phase = 'TAXI_IN';
+    f.statusText = `滑行前往 ${gateId}`;
+  }
+}
+
+export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt, spec } = env;
+  stepGroundTaxi(ctx, f, dt, true);
+  if (f.taxiPath.length === 0) {
+    const gateId = (f.taxiTargetNode as GateId) ?? 'G1';
+    const gate = ctx.state.gates[gateId];
+    gate.occupiedBy = f.id;
+    if (gate.reservedBy === f.id) gate.reservedBy = null;
+    f.assignedGate = gateId;
+    f.currentTaxiNode = gateId;
+    f.isColorMatched = GATE_AIRLINE[gateId] === f.airline;
+    f.turnaroundTotal = f.isColorMatched
+      ? Math.max(1, Math.round(spec.turnaroundSec * ctx.tuning.colorMatchTurnaroundMult))
+      : spec.turnaroundSec;
+    f.phase = 'TURNAROUND';
+    f.phaseTimer = 0;
+    f.phaseDuration = f.turnaroundTotal;
+    f.heading = -Math.PI / 2;
+    f.isHoldingGround = false;
+    f.statusText = f.isColorMatched ? `★同色快速整備 (${f.turnaroundTotal}s)` : `地勤整備中 (${f.turnaroundTotal}s)`;
+
+    if (f.isColorMatched) {
+      const matchBonus = Math.round(
+        ctx.tuning.colorMatchBonusPts * (f.special === 'VIP' ? ctx.tuning.vipScoreMult : 1)
+      );
+      addScore(ctx, matchBonus);
+      ctx.state.stats.colorMatches++;
+      addStress(ctx, -ctx.tuning.colorMatchStressRelief);
+      f.visualMood = 'happy';
+      f.moodTimer = ctx.tuning.planeMoodSec;
+      addPopup(ctx, f.pos, `★同色停靠 +${matchBonus}!`, '#ffd24d');
+      emitSound(ctx, 'colorMatch');
+      if (ctx.state.combo >= 4) {
+        setCat(ctx, 'victory', `完美連鎖！COMBO x${ctx.state.combo} ＋ 同色門雙倍分太強啦！`, 4.5);
+      }
+    }
+  }
+}
+
+export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.phaseTimer += dt;
+  f.heading = -Math.PI / 2;
+  if (f.phaseTimer >= f.phaseDuration) {
+    f.phase = 'READY_DEP';
+    f.isArrival = false;
+    f.callsign = incrementCallsign(f.callsign);
+    f.waitTimer = 0;
+    f.statusText = '整備完成 請求放行起飛';
+    emitSound(ctx, 'newFlight');
+    pushRadio(ctx, 
+      'DEL',
+      `[DEL] ${f.callsign} 登機整備完成，停泊於 ${f.assignedGate} 請求後推滑行。`,
+      `${f.callsign} ready for pushback.`,
+      'info'
+    );
+  }
+}
+
+export function stepReadyDeparture(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.waitTimer += dt;
+  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+    f.visualMood = 'sweat';
+    addStress(ctx, 0.65 * ctx.tuning.waitStressRateMult * dt, 'WAIT_READY_DEP');
+  }
+}
+
+export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.phaseTimer += dt;
+  const gateId = f.assignedGate ?? 'G1';
+  const startPos = GROUND_NODES[gateId].pos;
+  const txPos = GROUND_NODES[GATE_TO_TAXI_NODE[gateId]].pos;
+  const t = Math.min(1, f.phaseTimer / f.phaseDuration);
+  f.pos = {
+    x: startPos.x + (txPos.x - startPos.x) * t,
+    y: startPos.y + (txPos.y - startPos.y) * t,
+  };
+  f.heading = -Math.PI / 2;
+  if (t >= 1) {
+    f.currentTaxiNode = GATE_TO_TAXI_NODE[gateId];
+    const targetHold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
+    f.taxiPath = findGroundPath(f.currentTaxiNode, targetHold).slice(1);
+    f.taxiTargetNode = targetHold;
+    f.phase = 'TAXI_OUT';
+    f.statusText = `自動滑行至 RWY ${f.assignedRunway}`;
+  }
+}
+
+export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  stepGroundTaxi(ctx, f, dt, false);
+  if (f.taxiPath.length === 0) {
+    f.phase = 'HOLD_SHORT';
+    f.isHoldingGround = false;
+    f.heading = -Math.PI / 2;
+    f.waitTimer = 0;
+    f.statusText = `RWY ${f.assignedRunway} 跑道頭待命`;
+    emitSound(ctx, 'newFlight');
+    pushRadio(ctx, 
+      'TWR',
+      `[TWR] ${f.callsign} 已抵達跑道 ${f.assignedRunway} 外等待線，準備起飛！`,
+      `${f.callsign} holding short runway ${f.assignedRunway}.`,
+      'info'
+    );
+  }
+}
+
+export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.waitTimer += dt;
+  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+    f.visualMood = 'sweat';
+    addStress(ctx, 0.7 * ctx.tuning.waitStressRateMult * dt, 'WAIT_HOLD_SHORT');
+  }
+}
+
+export function stepTakeoffRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  f.phaseTimer += dt;
+  const t = Math.min(1, f.phaseTimer / f.phaseDuration);
+  const accel = Math.pow(t, ctx.tuning.takeoffAccelPower); // accelerating takeoff roll
+  const startPos = GROUND_NODES[f.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
+  const liftPos =
+    f.assignedRunway === '09' ? islandToWorld(0.78, 0.27) : islandToWorld(0.22, 0.27);
+  f.pos = {
+    x: startPos.x + (liftPos.x - startPos.x) * accel,
+    y: startPos.y + (liftPos.y - startPos.y) * accel,
+  };
+  f.heading = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
+  const liftAt = ctx.tuning.takeoffLiftoffAt;
+  f.altitude = t > liftAt ? ((t - liftAt) / Math.max(0.05, 1 - liftAt)) * 0.4 : 0;
+
+  if (Math.random() < 0.45) {
+    addSmoke(ctx, f.pos.x, f.pos.y + 8, '#ffffff');
+  }
+
+  if (t >= 1) {
+    f.phase = 'CLIMB_OUT';
+    f.phaseTimer = 0;
+    f.statusText = '起飛爬升離場！';
+    awardTakeoffScore(ctx, f);
+  }
+}

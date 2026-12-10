@@ -1,0 +1,219 @@
+// 右下角指令面板：依班機階段列出可用指令。
+import { CommandAction, Flight, RunwayId } from '../types';
+import { SimContext } from './types';
+import { isRunwayOccupied } from './airportResources';
+import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
+import { triggerGoAround } from './goAround';
+
+export function getContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
+  if (!flight) {
+    return [
+      { slot: 0, label: '請選擇班機', subLabel: '點擊飛機或右側資料條', variant: 'disabled', enabled: false, onExecute: () => {} },
+      { slot: 1, label: '起飛 / 進場', subLabel: '等待指派中', variant: 'disabled', enabled: false, onExecute: () => {} },
+      { slot: 2, label: '速度調整', subLabel: '空中可調整節奏', variant: 'disabled', enabled: false, onExecute: () => {} },
+      { slot: 3, label: '自動重飛保護', subLabel: '衝突時安全拉起', variant: 'disabled', enabled: false, onExecute: () => {} },
+    ];
+  }
+
+  const rec = ctx.state.wind.recommendedRunway;
+
+  // Arrivals in Holding
+  if (flight.phase === 'HOLDING') {
+    return [
+      {
+        slot: 0,
+        label: '進場 RWY 09',
+        subLabel: rec === '09' ? '★逆風獎勵' : '(順風)',
+        variant: rec === '09' ? 'green' : 'red',
+        enabled: true,
+        badge: rec === '09' ? '★推薦' : undefined,
+        onExecute: () => clearToApproach(ctx, flight.id, '09'),
+      },
+      {
+        slot: 1,
+        label: '進場 RWY 27',
+        subLabel: rec === '27' ? '★逆風獎勵' : '(順風)',
+        variant: rec === '27' ? 'green' : 'red',
+        enabled: true,
+        badge: rec === '27' ? '★推薦' : undefined,
+        onExecute: () => clearToApproach(ctx, flight.id, '27'),
+      },
+      {
+        slot: 2,
+        label: '加速飛行',
+        subLabel: flight.speedMode === 'FAST' ? '目前：加速中' : 'Speed Up',
+        variant: 'blue',
+        enabled: flight.speedMode !== 'FAST',
+        onExecute: () => setFlightSpeed(ctx, flight.id, flight.speedMode === 'SLOW' ? 'NORMAL' : 'FAST'),
+      },
+      {
+        slot: 3,
+        label: '減速盤旋',
+        subLabel: flight.speedMode === 'SLOW' ? '目前：減速中' : 'Slow Down',
+        variant: 'slate',
+        enabled: flight.speedMode !== 'SLOW',
+        onExecute: () => setFlightSpeed(ctx, flight.id, flight.speedMode === 'FAST' ? 'NORMAL' : 'SLOW'),
+      },
+    ];
+  }
+
+  // Arrivals on Approach / Final
+  if (flight.phase === 'APPROACH' || flight.phase === 'FINAL') {
+    const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
+    return [
+      {
+        slot: 0,
+        label: '緊急重飛',
+        subLabel: `安全拉回盤旋 (+${ctx.tuning.voluntaryGoAroundStress}%壓力)`,
+        variant: 'red',
+        enabled: true,
+        onExecute: () => triggerGoAround(ctx, flight.id, true, '塔台主動指令重飛'),
+      },
+      {
+        slot: 1,
+        label: `改降 RWY ${otherRwy}`,
+        subLabel: rec === otherRwy ? '★切回逆風跑道' : '改降另一端',
+        variant: rec === otherRwy ? 'green' : 'slate',
+        enabled: flight.phase === 'APPROACH',
+        onExecute: () => clearToApproach(ctx, flight.id, otherRwy),
+      },
+      {
+        slot: 2,
+        label: '加速進場',
+        subLabel: flight.speedMode === 'FAST' ? '目前：加速中' : 'Speed Up',
+        variant: 'blue',
+        enabled: flight.speedMode !== 'FAST',
+        onExecute: () => setFlightSpeed(ctx, flight.id, flight.speedMode === 'SLOW' ? 'NORMAL' : 'FAST'),
+      },
+      {
+        slot: 3,
+        label: '減速拉距',
+        subLabel: flight.speedMode === 'SLOW' ? '目前：減速中' : 'Slow Down',
+        variant: 'slate',
+        enabled: flight.speedMode !== 'SLOW',
+        onExecute: () => setFlightSpeed(ctx, flight.id, flight.speedMode === 'FAST' ? 'NORMAL' : 'SLOW'),
+      },
+    ];
+  }
+
+  // Departures ready at gate
+  if (flight.phase === 'READY_DEP') {
+    return [
+      {
+        slot: 0,
+        label: '後推滑行 RWY 09',
+        subLabel: rec === '09' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
+        variant: rec === '09' ? 'green' : 'red',
+        enabled: true,
+        badge: rec === '09' ? '★推薦' : undefined,
+        onExecute: () => clearPushback(ctx, flight.id, '09'),
+      },
+      {
+        slot: 1,
+        label: '後推滑行 RWY 27',
+        subLabel: rec === '27' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
+        variant: rec === '27' ? 'green' : 'red',
+        enabled: true,
+        badge: rec === '27' ? '★推薦' : undefined,
+        onExecute: () => clearPushback(ctx, flight.id, '27'),
+      },
+      {
+        slot: 2,
+        label: '原地整備完成',
+        subLabel: `停泊於 ${flight.assignedGate ?? '停機坪'}`,
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+      {
+        slot: 3,
+        label: '等待推機',
+        subLabel: '推出即釋放同色機門',
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+    ];
+  }
+
+  // Departures holding short at runway threshold
+  if (flight.phase === 'HOLD_SHORT') {
+    const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
+    const rwyBusy = isRunwayOccupied(ctx, flight.id);
+    return [
+      {
+        slot: 0,
+        label: `核准起飛 RWY ${flight.assignedRunway}`,
+        subLabel: rwyBusy
+          ? '⚠ 跑道佔用中！稍候放行'
+          : rec === flight.assignedRunway
+          ? '★逆風起飛加分！'
+          : '跑道淨空 可放行',
+        variant: rwyBusy ? 'red' : 'green',
+        enabled: !rwyBusy,
+        badge: rec === flight.assignedRunway ? '★逆風' : undefined,
+        onExecute: () => clearTakeoff(ctx, flight.id),
+      },
+      {
+        slot: 1,
+        label: `改道滑往 RWY ${otherRwy}`,
+        subLabel: rec === otherRwy ? '★切換逆風跑道' : '改走另一端',
+        variant: rec === otherRwy ? 'blue' : 'slate',
+        enabled: true,
+        onExecute: () => rerouteHoldShort(ctx, flight.id, otherRwy),
+      },
+      {
+        slot: 2,
+        label: '跑道頭待命',
+        subLabel: '等待塔台放行',
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+      {
+        slot: 3,
+        label: '地面自動禮讓',
+        subLabel: '無對撞卡死風險',
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+    ];
+  }
+
+  // Transitional / automatic states (TURNAROUND, TAXI_IN, TAXI_OUT, ROLLING, RADAR)
+  return [
+    {
+      slot: 0,
+      label: flight.phase === 'TURNAROUND' ? '地勤整備中' : '自動執行中',
+      subLabel: flight.statusText,
+      variant: 'disabled',
+      enabled: false,
+      onExecute: () => {},
+    },
+    {
+      slot: 1,
+      label: flight.assignedGate ? `目標機門 ${flight.assignedGate}` : `跑道 RWY ${flight.assignedRunway}`,
+      subLabel: flight.isColorMatched ? '★同色門雙倍分' : '標準作業',
+      variant: 'disabled',
+      enabled: false,
+      onExecute: () => {},
+    },
+    {
+      slot: 2,
+      label: '速度狀態',
+      subLabel: flight.speedMode === 'FAST' ? '加速' : flight.speedMode === 'SLOW' ? '減速' : '標準航速',
+      variant: 'disabled',
+      enabled: false,
+      onExecute: () => {},
+    },
+    {
+      slot: 3,
+      label: '點擊別架班機',
+      subLabel: '切換下達下一道指令',
+      variant: 'disabled',
+      enabled: false,
+      onExecute: () => {},
+    },
+  ];
+}

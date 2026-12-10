@@ -21,7 +21,7 @@
   - 整合 53 項獨立去背／微調素材：海洋日出背景、2.5D 海島機場（精準對齊跑道／滑行道／停機門座標系統）、主塔台／信標塔／樹叢／花叢／風向袋／空橋／行李拖車／拖船與渡輪、12 架各航司機型＋VIP／SOS 專機、雷雨雲／選取星環／汗滴／星芒／煙霧特效、4 種貓咪教官立繪（含 `victory` 雙讚勝利版），以及木牌／黃銅雷達框／連段緞帶／糖果按鈕／壓力表情／星空側欄與指令按鈕素材。
 - ✅ **HUD、貓咪教官與音效語音（`index.html`, `src/main.ts`, `src/audio/sound.ts`）**：
   - 左上木牌倒數／分數／壓力計（三段臉譜）、貓咪教官四段表情立繪（`normal` / `happy` / `alert` / `victory`）與手繪對話框、黃銅質感 `SECTOR RADAR`、右側星空 `FLIGHT STRIPS` 飛航資料條與 2×2 糖果指令面板，搭配 Web Audio 程序化音效與 Web Speech 無線電英語語音（`ALL` / `SFX_ONLY` / `MUTED`）。
-- ✅ **動態演出與程序化備援精靈圖（`src/render/canvasRenderer.ts`, `src/render/scene.ts`, `src/render/planeSprites.ts`）**：
+- ✅ **動態演出與程序化備援精靈圖（`src/render/canvasRenderer.ts`, `src/render/scene/`, `src/render/planeSprites.ts`）**：
   - 結合手繪機身與即時動態起落架機輪、螺旋槳旋轉殘影、觸地彈性壓縮、爬升仰角、航行燈、加速線、塔台閃爍信標、跑道兔躍進場燈與海浪船跡；保留 `PlaneSpriteAtlas` 作為載入備援與 `sprites.html` 圖庫檢視／圖表匯出工具。
 - ✅ **即時參數調校與設計匯出面板（`src/game/tuning.ts`, `src/ui/tuningPanel.ts`）**：
   - 點擊右上角雷達下方 `🎛️ 參數調校`（或按 `T`）可即時微調遊戲倍速、各類飛行／地面滑行速度、大中小機（`DH8B` / `B737` / `B777`）專屬航速與尺寸、起飛加速度曲線、訊息維持秒數、塔台壓力與計分參數，內建搜尋、快速測試鈕、`localStorage` 自動記憶與一鍵複製 Markdown + JSON 參數對照表。
@@ -50,13 +50,38 @@
     │   ├── map.ts              # 2.5D 海島對齊座標投影、跑滑道節點與 BFS 尋路
     │   ├── stage1.ts           # Stage 1 波次生成與氣象／特殊事件腳本
     │   ├── tuning.ts           # 全遊戲參數架構、預設值、持久化與匯出格式器
-    │   └── simulation.ts       # 核心航管模擬、地面禮讓與計分狀態機
+    │   ├── simulation.ts       # AtcSimulation 外觀：持有狀態、逐格推進時間，規則委派給 sim/
+    │   └── sim/                # 模擬規則（皆為 `(ctx, …)` 函式，ctx 即 AtcSimulation）
+    │       ├── types.ts            # SoundCue / SimCallbacks / SimContext / PhaseEnv
+    │       ├── initialState.ts     # 開局狀態（初始機門與三架開場班機）
+    │       ├── stageScript.ts      # 關卡腳本：風向轉變、雷雨雲、班機生成
+    │       ├── flightUpdate.ts     # 單機每格更新，依階段分派
+    │       ├── airbornePhases.ts   # 雷達接近／盤旋／進場／重飛／離場爬升
+    │       ├── groundPhases.ts     # 著陸滾行／滑入／整備／後推／滑出／跑道頭／起飛滾行
+    │       ├── taxi.ts             # 地面滑行與禮讓、著陸判定
+    │       ├── goAround.ts         # 重飛與空中安全檢查
+    │       ├── commands.ts         # 指令面板：依階段列出可用指令
+    │       ├── clearances.ts       # 塔台放行指令（進場、速度、後推、改道、起飛）
+    │       ├── airportResources.ts # 機門指派與跑道占用
+    │       ├── scoring.ts          # 計分、連鎖與壓力
+    │       ├── effects.ts          # 浮動字卡、煙霧、貓咪對話
+    │       ├── radio.ts            # 無線電紀錄／語音／音效事件
+    │       ├── liveTuning.ts       # 調校面板即時改值
+    │       ├── modelSpec.ts        # 機型即時規格；selection.ts 班機選取；ids.ts 流水號
+    │       └── debug.ts            # 調校面板的測試功能
     ├── ui/
     │   └── tuningPanel.ts      # 可拖曳浮動即時調校面板元件
     └── render/
         ├── assets.ts           # 53 項資產集中註冊表、預載器與 CSS 變數綁定
         ├── canvasRenderer.ts   # 主畫面渲染協調、飛機動態疊加特效與點選判定
-        ├── scene.ts            # 2.5D 海島機場場景、塔台信標、船隻與氣象繪製
+        ├── scene/              # 2.5D 海島機場場景（index.ts 為對外匯出）
+        │   ├── backdrop.ts         # 天空、海面、雲朵、船隻
+        │   ├── island.ts           # 島嶼地形與草地裝飾
+        │   ├── airfield.ts         # 跑道、滑行道、機坪、風向袋
+        │   ├── terminal.ts         # 航廈、登機橋、機門、地勤車
+        │   ├── flora.ts / towers.ts # 植栽與塔台
+        │   ├── weather.ts          # 雷雨雲
+        │   └── common.ts / layout.ts # 共用繪圖輔助、固定種子的裝飾配置
         ├── planeSprites.ts     # 程序化 Q 版飛機精靈圖集（載入備援與預覽匯出）
         └── radarRenderer.ts    # 右上角 SECTOR RADAR 區域雷達渲染
 ```
@@ -81,3 +106,12 @@ npm run build:standalone # 建置並重新打包單檔離線版 ATC-Chibi.html
 
 - **預覽圖庫與飛機動畫**：在 `npm run dev` 啟動後開啟 `/sprites.html`，可檢視全數 53 項去背素材、實機動畫狀態與下載備援精靈圖表 `plane_sprites.png`。
 - **免伺服器單檔試玩**：直接用瀏覽器開啟專案根目錄的 `ATC-Chibi.html` 即可立即遊玩。
+
+## 重構回歸測試
+
+拆分或改動模擬／場景程式時，可用下列腳本確認行為與畫面完全不變（先在改動前輸出基準檔，改動後再輸出並以 `cmp` 比對）：
+
+```bash
+node scripts/sim-regression.mjs /tmp/sim-before.json    # 固定亂數種子的無頭模擬（飛機狀態、分數、壓力、無線電、指令面板）
+node scripts/render-regression.mjs /tmp/render-before.json  # 無頭 Chromium 逐圖層畫素雜湊（需安裝 playwright）
+```

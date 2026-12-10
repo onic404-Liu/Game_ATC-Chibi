@@ -4,7 +4,7 @@
 
 > 範圍與限制
 > - 真實程序依一般 ICAO / FAA 通用做法整理，各國與各機場細節不同。若要貼近特定機場，需另查該國官方資料。
-> - 「目前遊戲」欄位依 `src/game/simulation.ts` 的 `getContextCommands`、`clearToApproach`、`clearPushback`、`clearTakeoff`、`triggerGoAround` 整理。
+> - 「目前遊戲」欄位依 `src/game/sim/` 的 `commands.ts`（`getContextCommands`）、`clearances.ts`（`clearToApproach`、`clearPushback`、`clearTakeoff`）、`goAround.ts`（`triggerGoAround`） 整理。
 > - 「建議」欄位是設計提案，尚未實作。
 
 ## 1. 先看全貌：兩條旅程
