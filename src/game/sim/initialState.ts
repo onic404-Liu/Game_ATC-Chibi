@@ -220,6 +220,7 @@ export function createFreshState(tuning: GameTuning): GameState {
     },
     triggeredEvents: {},
     report: {
+      stressLog: [],
       stressAdded: {
         FORCED_GO_AROUND: 0,
         VOLUNTARY_GO_AROUND: 0,

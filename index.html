@@ -14,6 +14,7 @@
   </head>
   <body>
     <div id="app" class="game-shell">
+      <div id="stress-flash" class="stress-flash" aria-hidden="true"></div>
       <!-- Left Main Viewport (~76%) -->
       <main class="viewport-area">
         <canvas id="island-canvas" aria-label="海島機場主畫面"></canvas>
@@ -41,7 +42,7 @@
               <span id="hud-combo" class="combo-pill">COMBO x1</span>
             </div>
 
-            <div class="wood-plaque plaque-stress">
+            <div id="plaque-stress" class="wood-plaque plaque-stress">
               <img id="hud-stress-emoji" class="stress-face-icon" src="assets/ui_stress_happy.png" alt="壓力狀態" />
               <div class="plaque-body">
                 <div class="stress-head">
@@ -54,6 +55,8 @@
               </div>
             </div>
           </div>
+
+          <div id="stress-toasts" class="stress-toasts" aria-live="polite"></div>
 
           <div class="candy-controls">
             <button id="btn-pause" type="button" class="candy-btn has-sprite btn-sprite-pause" title="戰術暫停 (Space)">

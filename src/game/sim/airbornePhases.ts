@@ -2,7 +2,7 @@
 import { distance, lerpAngle, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SimContext, PhaseEnv } from './types';
-import { addStress } from './scoring';
+import { stepWaitStress } from './scoring';
 import { assignBestGate } from './airportResources';
 import { beginLandingRoll } from './taxi';
 
@@ -37,7 +37,7 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const patience = f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec;
   if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
-    addStress(ctx, (f.special === 'SOS' ? 1.5 : 0.75) * ctx.tuning.waitStressRateMult * dt, 'WAIT_HOLDING');
+    stepWaitStress(ctx, f, dt, patience, f.special === 'SOS' ? 1.5 : 0.75, 'WAIT_HOLDING');
   }
 }
 
