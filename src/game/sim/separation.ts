@@ -1,8 +1,9 @@
 // 禁止超車：盤旋、進場、地面滑行的前後間距與排序。
 // 後機的前進量一律被「前機位置 − 最小間距」夾住，所以任何速度指令或機型差異都無法讓後機越過前機。
-import { buildApproachWaypoints, distance, GATE_TO_TAXI_NODE, GROUND_NODES, sampleHoldingRacetrack } from '../map';
+import { buildApproachWaypoints, distance, GATE_TO_TAXI_NODE, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
+import { getModelLiveSpec } from './modelSpec';
 
 // ───────── 盤旋：沿橢圓弧長量間距 ─────────
 const ARC_N = 720;
@@ -40,6 +41,29 @@ function holdParamAt(arc: number): number {
 
 function forwardArcGap(from: number, to: number): number {
   return (((holdArcAt(to) - holdArcAt(from)) % HOLD_LAP_PX) + HOLD_LAP_PX) % HOLD_LAP_PX;
+}
+
+/** 從盤旋參數 t 沿航向走到離場點還有多少弧長（px）；剛好在離場點上為 0。 */
+export function arcToHoldExit(t: number): number {
+  return forwardArcGap(t, HOLD_EXIT_T);
+}
+
+/** 盤旋參數從 prev 前進到 next 的過程是否經過（或剛好落在）離場點。 */
+export function passedHoldExit(prev: number, next: number): boolean {
+  return arcToHoldExit(prev) <= forwardArcGap(prev, next);
+}
+
+/** 盤旋班機目前每秒繞橢圓的圈數（含機型、速度指令；SOS 已預約離場時加速）。 */
+export function holdingLapPerSec(ctx: SimContext, f: Flight): number {
+  const t = ctx.tuning;
+  const speedFactor = f.speedMode === 'FAST' ? t.speedCmdFastMult : f.speedMode === 'SLOW' ? t.speedCmdSlowMult : 1;
+  const sosBoost = f.pendingRunway !== null && f.special === 'SOS' ? t.sosHoldingSpeedMult : 1;
+  return t.holdingOrbitSpeed * getModelLiveSpec(t, f.model).airSpeedMult * speedFactor * sosBoost;
+}
+
+/** 預約離場的班機，還要幾秒經過離場點。 */
+export function holdExitEtaSec(ctx: SimContext, f: Flight): number {
+  return arcToHoldExit(f.holdingAngle) / Math.max(1e-6, holdingLapPerSec(ctx, f) * HOLD_LAP_PX);
 }
 
 /** 依「不得追過前機」的限制，回傳盤旋班機本格實際可前進到的新參數。 */
@@ -102,10 +126,10 @@ export function approachAllowedStep(ctx: SimContext, f: Flight, wantStep: number
   return Math.min(wantStep, Math.max(0, myRem - lead - ctx.tuning.approachGapPx));
 }
 
-/** 放行進場後，與同跑道其他進場班機的航線間距是否不足（不足就先不放行）。 */
+/** 從離場點離場進場時，與同跑道其他進場班機的航線間距是否不足（不足就多繞一圈，不准超車插隊）。 */
 export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
-  const plan = buildApproachWaypoints(f.pos, runway);
-  const rem = routeRemaining(f.pos, [...plan.approach, plan.touchdown]);
+  const plan = buildApproachWaypoints(runway);
+  const rem = routeRemaining(HOLD_EXIT.pos, [...plan.approach, plan.touchdown]);
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'APPROACH' && o.phase !== 'FINAL') || o.assignedRunway !== runway) return false;
     return Math.abs(routeRemaining(o.pos, o.waypoints) - rem) < ctx.tuning.approachGapPx;

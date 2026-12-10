@@ -239,10 +239,16 @@ export function getHoldingPreviewPoints(segments = 48): Vec2[] {
   return pts;
 }
 
+/** 盤旋橢圓上唯一的「離場點」（橢圓右端、機頭朝南）：所有進場一律從這裡離開盤旋，不能從橢圓其他位置轉出去。 */
+export const HOLD_EXIT_T = 0;
+export const HOLD_EXIT = sampleHoldingRacetrack(HOLD_EXIT_T);
+
 /**
- * Generates smooth curved approach waypoints from current airborne pos into RWY 09 or RWY 27.
+ * 從離場點出發的固定進場航線（兩條跑道共用同一個出口）。
+ * 09 往西南繞到島的西側再折返對準；27 往東繞到島的東側再折返對準。
+ * 兩條航線出口後立刻分開，不穿過盤旋橢圓，彼此也不交叉。
  */
-export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
+export function buildApproachWaypoints(runway: RunwayId): {
   approach: Vec2[];
   finalStart: Vec2;
   touchdown: Vec2;
@@ -254,12 +260,8 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
     const finalStart = islandToWorld(-0.02, 0.27);
     const touchdown = islandToWorld(0.165, 0.27);
     const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
-    const mid = {
-      x: (fromPos.x + entry.x) * 0.5 - 35,
-      y: Math.min(fromPos.y, entry.y) - 18,
-    };
     return {
-      approach: [mid, entry, finalStart],
+      approach: [{ x: 548, y: 235 }, { x: 400, y: 300 }, { x: 240, y: 350 }, entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,
@@ -270,12 +272,8 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
     const finalStart = islandToWorld(1.02, 0.27);
     const touchdown = islandToWorld(0.833, 0.27);
     const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
-    const mid = {
-      x: (fromPos.x + entry.x) * 0.5 + 35,
-      y: Math.min(fromPos.y, entry.y) - 18,
-    };
     return {
-      approach: [mid, entry, finalStart],
+      approach: [{ x: 650, y: 215 }, { x: 800, y: 250 }, entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,

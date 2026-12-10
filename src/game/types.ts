@@ -89,6 +89,8 @@ export interface Flight {
   assignedRunway: RunwayId;
   assignedGate: GateId | null;
   waypoints: Vec2[];
+  exitEtaSec: number | null; // 預約中：距離經過離場點還有幾秒
+  pendingRunway: RunwayId | null; // 盤旋中已核准、等經過離場點才離場進場的跑道
   taxiPath: string[];
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
