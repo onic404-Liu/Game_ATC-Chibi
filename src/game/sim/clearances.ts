@@ -11,6 +11,7 @@ import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
 import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
+import { takeoffRollGeometry } from './groundPhases';
 
 /**
  * 放行進場。盤旋中的班機不會當場轉出去：這是「預約」，飛機繼續盤旋，
@@ -198,6 +199,12 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
   f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);
   f.waitTimer = 0;
   f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
+  // 先對正跑道（滑上跑道並轉向），再開始加速滾行
+  const geo = takeoffRollGeometry(f.assignedRunway);
+  f.waypoints = [{ ...geo.cross }, { ...geo.lineUp }];
+  f.gspeed = 0;
+  f.rollFrom = undefined;
+  f.rollS = undefined;
 
   // 順風起飛：依順風分量以機率判定，滾行到一半（進度 0.5~0.7）才發現距離不夠
   const abortChance = takeoffAbortChance(ctx, f.assignedRunway);

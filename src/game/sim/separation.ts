@@ -4,6 +4,7 @@ import { buildApproachWaypoints, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_E
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
+import { AIR_ACCEL, AIR_DECEL, approachSpeed } from './kinematics';
 
 // ───────── 盤旋：沿橢圓弧長量間距 ─────────
 const ARC_N = 720;
@@ -67,22 +68,39 @@ export function holdExitEtaSec(ctx: SimContext, f: Flight): number {
 }
 
 /** 依「不得追過前機」的限制，回傳盤旋班機本格實際可前進到的新參數。 */
-export function advanceHolding(ctx: SimContext, f: Flight, desiredT: number): number {
+function angleDiffRad(a: number, b: number): number {
+  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
+}
+
+export function advanceHolding(ctx: SimContext, f: Flight, desiredSpeed: number, dt: number): number {
   const minGap = ctx.tuning.holdingGapPx;
   let nearestGap = Infinity;
+  let leaderSpeed = desiredSpeed;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || o.phase !== 'HOLDING') continue;
-    nearestGap = Math.min(nearestGap, forwardArcGap(f.holdingAngle, o.holdingAngle));
+    const g = forwardArcGap(f.holdingAngle, o.holdingAngle);
+    if (g < nearestGap) {
+      nearestGap = g;
+      leaderSpeed = o.gspeed ?? desiredSpeed;
+    }
   }
-  const wantArc = forwardArcGap(f.holdingAngle, desiredT);
-  const allowed = Math.max(0, nearestGap - minGap);
-  if (wantArc <= allowed) return desiredT;
-  return holdParamAt(holdArcAt(f.holdingAngle) + allowed);
+  // 彎道限速：橢圓兩端彎得急，速度要降到機頭追得上切線（轉彎率上限 2.4 rad/s）
+  const ahead = holdParamAt(holdArcAt(f.holdingAngle) + 3);
+  const turn = Math.abs(angleDiffRad(sampleHoldingRacetrack(f.holdingAngle).heading, sampleHoldingRacetrack(ahead).heading));
+  const curvature = turn / 3;
+  desiredSpeed = Math.min(desiredSpeed, Math.max(8, curvature > 1e-4 ? 2.4 / curvature : Infinity));
+  // 跟車：依與前機的距離規劃煞車曲線（加減速有上限），速度不會忽快忽停
+  const vcap = Math.sqrt(2 * AIR_DECEL * 0.6 * Math.max(0, nearestGap - minGap - 3)) + leaderSpeed;
+  const allowedArc = Math.max(0, nearestGap - minGap);
+  const v = approachSpeed(f.gspeed ?? desiredSpeed, Math.min(desiredSpeed, vcap), AIR_ACCEL, AIR_DECEL, dt);
+  const vSafe = Math.min(v, allowedArc / dt); // 硬上限：絕不穿過前機間距
+  f.gspeed = vSafe;
+  return holdParamAt(holdArcAt(f.holdingAngle) + vSafe * dt);
 }
 
 /** 盤旋圈上找一個與所有盤旋班機都保持最小間距的位置；從 preferred 往前找，沒有空位回傳 null。 */
-export function findFreeHoldingAngle(ctx: SimContext, f: Flight, preferred: number): number | null {
-  const minGap = ctx.tuning.holdingGapPx;
+export function findFreeHoldingAngle(ctx: SimContext, f: Flight, preferred: number, margin = 1): number | null {
+  const minGap = ctx.tuning.holdingGapPx * margin;
   const others = ctx.state.flights.filter((o) => o.id !== f.id && o.phase === 'HOLDING');
   for (let k = 0; k < ARC_N; k++) {
     const cand = (((preferred + k / ARC_N) % 1) + 1) % 1;
@@ -196,7 +214,9 @@ function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
 
 /** 地面班機本格最多可前進的距離（px）：前車在自己路線上時，保持 groundYieldDistPx 的間距。 */
 export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number): number {
-  const minGap = ctx.tuning.groundYieldDistPx;
+  // 煞車要距離：把本機目前速度的煞停距離加進間距（有減速上限的物理，不能再瞬間停住）
+  const gv = f.gspeed ?? 0;
+  const minGap = ctx.tuning.groundYieldDistPx + (gv * gv) / (2 * 220) + 2;
   const poly = routePoints(f);
   let allowed = wantStep;
   const nextId = f.taxiPath[0];
@@ -263,7 +283,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   if (!f.assignedGate) return false;
   const junctions = GATE_SPUR_NODES[f.assignedGate].map((id) => GROUND_NODES[id].pos);
-  const clearR = ctx.tuning.groundYieldDistPx + 24;
+  const clearR = ctx.tuning.groundYieldDistPx + 24 + 50; // 後推要幾秒，滑入機每秒走 60px：多留一段提前量
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK')) return false;
     const poly = routePoints(o);
@@ -304,4 +324,29 @@ export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {
     if (vl > 1e-6 && (mv.x * vx + mv.y * vy) / vl < -0.6 && losesHeadOn(f, o)) return o;
   }
   return null;
+}
+
+// ───────── 空中：機頭前方有別的飛機就減速（後者讓步） ─────────
+const AIR_YIELD_PHASES = new Set(['HOLDING', 'APPROACH', 'FINAL', 'GO_AROUND', 'CLIMB_OUT']);
+const YIELD_NEAR = 16;
+const YIELD_FAR = 40;
+const YIELD_CONE = 1.3; // 機頭前方左右各約 75°
+
+/** 速度倍率（0.25~1）：機頭前方錐形範圍內有別的空中班機，就依距離減速，讓前機先走。 */
+export function airYieldFactor(ctx: SimContext, f: Flight): number {
+  let factor = 1;
+  for (const o of ctx.state.flights) {
+    if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;
+    if (o.phase === 'HOLDING' && f.phase !== 'GO_AROUND') continue; // 盤旋機之間另有間距規則；進場機有自己的航線
+    const dx = o.pos.x - f.pos.x;
+    const dy = o.pos.y - f.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d >= YIELD_FAR || d < 1e-6) continue;
+    let rel = Math.atan2(dy, dx) - f.heading;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    if (Math.abs(rel) > YIELD_CONE) continue;
+    // 對方也正在讓我（我在它的錐形前方且它比我更靠近它自己的目標）時，id 小者先走，避免互等
+    factor = Math.min(factor, Math.max(0.25, (d - YIELD_NEAR) / (YIELD_FAR - YIELD_NEAR)));
+  }
+  return factor;
 }

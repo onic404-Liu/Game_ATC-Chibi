@@ -170,7 +170,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
     s.step(0.05);
     note();
     if (f.abortRoll) sawAbortRoll = true;
-    if (f.abortRoll && f.abortRoll.elapsed >= f.abortRoll.stopSec) stoppedPos = { ...f.pos };
+    if (f.abortRoll) stoppedPos = { ...f.pos }; // 中止滾行中最後一個位置（現在是邊煞車邊轉出，不會完全停住）
     if (f.vacatingRunway || f.abortRoll) {
       const other = { id: 'x' };
       // 其他飛機要降落／起飛時，跑道必須被視為佔用（用降落前檢查的同一函式）
@@ -182,7 +182,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   ok(sawAbortRoll, '應進入中止煞車');
   ok(phases.join('>') === 'TAKEOFF_ROLL>TAXI_OUT>HOLD_SHORT', `階段順序應為 TAKEOFF_ROLL>TAXI_OUT>HOLD_SHORT，實際 ${phases.join('>')}`);
   ok(occupiedWhileVacating, '中止與脫離跑道期間跑道應視為佔用');
-  ok(stoppedPos && stoppedPos.x > startX && stoppedPos.x < GROUND_NODES.RWY_C4.pos.x, '應在跑道範圍內煞停');
+  ok(stoppedPos && stoppedPos.x > startX && stoppedPos.x < GROUND_NODES.RWY_C4.pos.x, '應在跑道範圍內減速脫離');
   ok(f.phase === 'HOLD_SHORT' && f.assignedRunway === '09', '應回到原跑道等待線');
   ok(!f.vacatingRunway && !f.abortRoll, '回到等待線後不應殘留中止狀態');
   ok(s.state.report.stressAdded.TAILWIND_ABORT > stressBefore, '應記一次順風中止的壓力事件');

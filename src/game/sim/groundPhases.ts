@@ -1,6 +1,6 @@
 // 地面階段：著陸滾行、滑入、整備、後推、滑出、跑道頭待命、起飛滾行。
 import { distance, findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, planGroundRoute, RUNWAY_EXIT_WAIT_NODE, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
-import { Flight, GateId } from '../types';
+import { Flight, GateId, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { pushRadio, pushExchange, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
@@ -8,6 +8,20 @@ import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, raiseStress, relieveStress, stepWaitStress } from './scoring';
 import { fmtWindDeg, isRunwayLocked, tailwindKt } from './wind';
 import { stepGroundTaxi } from './taxi';
+import {
+  ABORT_DECEL,
+  ABORT_EXIT_SPEED,
+  advanceAlongHeading,
+  angleDiff,
+  approachSpeed,
+  LINEUP_AHEAD_PX,
+  LINEUP_SPEED,
+  TAXI_ACCEL,
+  TAXI_DECEL,
+  TAXI_SLOW_TURN_ERR,
+  TAXI_TURN_RATE,
+  turnToward,
+} from './kinematics';
 import { gateRouteFor } from './gateRoute';
 
 function incrementCallsign(callsign: string): string {
@@ -20,34 +34,47 @@ function incrementCallsign(callsign: string): string {
 export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   f.phaseTimer += dt;
-  const t = Math.min(1, f.phaseTimer / f.phaseDuration);
-  const ease = 1 - Math.pow(1 - t, ctx.tuning.landingDecelPower); // decelerating roll
-  const startPos = f.assignedRunway === '09' ? islandToWorld(0.16, 0.27) : islandToWorld(0.84, 0.27);
   const endNodeId = f.assignedRunway === '09' ? 'RWY_C3' : 'RWY_C2';
   const endPos = GROUND_NODES[endNodeId].pos;
-  f.pos = {
-    x: startPos.x + (endPos.x - startPos.x) * ease,
-    y: startPos.y + (endPos.y - startPos.y) * ease,
-  };
-  f.heading = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
+  const from = f.rollFrom ?? f.pos;
+  const L = Math.max(1, distance(from, endPos));
+  const dirX = (endPos.x - from.x) / L;
+  const dirY = (endPos.y - from.y) / L;
+  const s0 = f.rollS ?? 0;
+  const rem = L - s0;
+
+  // 出口滑行道還有前一架飛機沒讓開：在跑道末端前停下等待（跑道繼續視為佔用），不疊在前機上
+  const exit = GROUND_NODES[endNodeId].pos;
+  const exitBusy = ctx.state.flights.some(
+    (o) =>
+      o.id !== f.id &&
+      (o.phase === 'TAXI_IN' || o.phase === 'TAXI_WAIT' || o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') &&
+      Math.hypot(o.pos.x - exit.x, o.pos.y - exit.y) < ctx.tuning.groundYieldDistPx
+  );
+  // 出口連接道的等待點已經停了一架等指示的班機：連接道排不下第二架，後機留在跑道末端
+  const waitNode = RUNWAY_EXIT_WAIT_NODE[f.assignedRunway];
+  const waitSlotTaken = ctx.state.flights.some((o) => o.id !== f.id && o.phase === 'TAXI_WAIT' && o.currentTaxiNode === waitNode);
+  const blocked = exitBusy || waitSlotTaken;
+
+  // 速度：觸地速度等減速到出口速度（走完 90% 跑道），之後維持；被堵住就在跑道末端剛好煞停
+  const v0 = f.rollV0 ?? 60;
+  const vE = f.rollVE ?? 50;
+  const a = Math.max(1, (v0 * v0 - vE * vE) / (2 * 0.9 * L));
+  let vt = Math.sqrt(Math.max(vE * vE, v0 * v0 - 2 * a * s0));
+  if (blocked) vt = Math.min(vt, Math.sqrt(2 * TAXI_DECEL * Math.max(0, rem - 0.5)));
+  const v = approachSpeed(f.gspeed ?? v0, vt, 80, 400, dt);
+  f.gspeed = v;
+  const s = Math.min(L, s0 + v * dt);
+  f.rollS = s;
+  f.pos = { x: from.x + dirX * s, y: from.y + dirY * s };
+  f.heading = turnToward(f.heading, f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27, 2, dt);
   f.altitude = 0;
   f.bankAngle = 0;
 
-  if (t >= 1) {
-    // 出口滑行道還有前一架飛機沒讓開：停在跑道末端等待（跑道繼續視為佔用），不疊在前機上
-    const exit = GROUND_NODES[endNodeId].pos;
-    const exitBusy = ctx.state.flights.some(
-      (o) =>
-        o.id !== f.id &&
-        (o.phase === 'TAXI_IN' || o.phase === 'TAXI_WAIT' || o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') &&
-        Math.hypot(o.pos.x - exit.x, o.pos.y - exit.y) < ctx.tuning.groundYieldDistPx
-    );
-    // 出口連接道的等待點已經停了一架等指示的班機：連接道排不下第二架，後機留在跑道末端
-    const waitNode = RUNWAY_EXIT_WAIT_NODE[f.assignedRunway];
-    const waitSlotTaken = ctx.state.flights.some((o) => o.id !== f.id && o.phase === 'TAXI_WAIT' && o.currentTaxiNode === waitNode);
-    if (exitBusy || waitSlotTaken) return;
-    // 脫離跑道：已被指定機門就一路滑過去；沒有就先滑到出口連接道的等待點，等玩家指示
+  if (!blocked && L - s <= 0.5) {
+    // 脫離跑道：已被指定機門就一路滑過去；沒有就先滑到出口連接道的等待點，等玩家指示。速度直接繼承，不停頓。
     const gateRoute = f.assignedGate ? gateRouteFor(f, f.assignedGate) : null;
+    f.pos = { ...endPos };
     f.currentTaxiNode = endNodeId;
     f.phase = 'TAXI_IN';
     if (f.assignedGate) {
@@ -101,7 +128,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.phase = 'TURNAROUND';
     f.phaseTimer = 0;
     f.phaseDuration = f.turnaroundTotal;
-    f.heading = -Math.PI / 2;
+    f.gspeed = 0;
     f.isHoldingGround = false;
     f.statusText = f.isColorMatched ? `★同色快速整備 (${f.turnaroundTotal}s)` : `地勤整備中 (${f.turnaroundTotal}s)`;
 
@@ -132,7 +159,10 @@ export function stepTaxiWait(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   f.phaseTimer += dt;
-  f.heading = -Math.PI / 2;
+  // 機頭慢慢轉向滑行道（拖車牽引出機門時機頭朝前）
+  const gate = f.assignedGate ?? 'G1';
+  const out = GROUND_NODES[GATE_TO_TAXI_NODE[gate]].pos;
+  f.heading = turnToward(f.heading, Math.atan2(out.y - f.pos.y, out.x - f.pos.x), 1, dt);
   if (f.phaseTimer >= f.phaseDuration) {
     f.phase = 'READY_DEP';
     f.isArrival = false;
@@ -166,11 +196,13 @@ export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const startPos = GROUND_NODES[gateId].pos;
   const txPos = GROUND_NODES[GATE_TO_TAXI_NODE[gateId]].pos;
   const t = Math.min(1, f.phaseTimer / f.phaseDuration);
+  const e = (1 - Math.cos(Math.PI * t)) / 2; // 拖車平順起步、平順停下
   f.pos = {
-    x: startPos.x + (txPos.x - startPos.x) * t,
-    y: startPos.y + (txPos.y - startPos.y) * t,
+    x: startPos.x + (txPos.x - startPos.x) * e,
+    y: startPos.y + (txPos.y - startPos.y) * e,
   };
-  f.heading = -Math.PI / 2;
+  f.heading = turnToward(f.heading, Math.atan2(txPos.y - startPos.y, txPos.x - startPos.x), 1.5, dt);
+  f.gspeed = 0;
   if (t >= 1) {
     f.currentTaxiNode = GATE_TO_TAXI_NODE[gateId];
     const targetHold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
@@ -239,7 +271,7 @@ export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   if (f.taxiPath.length === 0) {
     f.phase = 'HOLD_SHORT';
     f.isHoldingGround = false;
-    f.heading = -Math.PI / 2;
+    f.gspeed = 0;
     f.waitTimer = 0;
     f.statusText = `RWY ${f.assignedRunway} 跑道頭待命`;
     emitSound(ctx, 'newFlight');
@@ -262,58 +294,123 @@ export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
 }
 
+/** 起飛滾行的起點（交叉口起飛：從等待線連接道穿過跑道中心線處開始）與抬輪點。 */
+export function takeoffRollGeometry(runway: RunwayId): { cross: Vec2; lineUp: Vec2; lift: Vec2 } {
+  const crossNode = runway === '09' ? 'RWY_C1' : 'RWY_C4';
+  const cross = GROUND_NODES[crossNode].pos;
+  const lift = runway === '09' ? islandToWorld(0.78, 0.27) : islandToWorld(0.22, 0.27);
+  const len = Math.max(1, distance(cross, lift));
+  const lineUp = { x: cross.x + ((lift.x - cross.x) / len) * LINEUP_AHEAD_PX, y: cross.y + ((lift.y - cross.y) / len) * LINEUP_AHEAD_PX };
+  return { cross, lineUp, lift };
+}
+
 export function stepTakeoffRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   if (f.abortRoll) {
     stepAbortRoll(ctx, f, dt);
     return;
   }
+
+  // 對正跑道：從等待線沿連接道滑上跑道、轉向跑道方向（慢速、航向有角速度上限），不瞬移
+  if (f.waypoints.length > 0) {
+    const tgt = f.waypoints[0];
+    const isLast = f.waypoints.length === 1;
+    const err = Math.abs(angleDiff(f.heading, Math.atan2(tgt.y - f.pos.y, tgt.x - f.pos.x)));
+    const want = err > TAXI_SLOW_TURN_ERR ? LINEUP_SPEED * 0.6 : LINEUP_SPEED;
+    const v = approachSpeed(f.gspeed ?? 0, want, TAXI_ACCEL * 0.5, TAXI_DECEL, dt);
+    f.gspeed = v;
+    f.heading = turnToward(f.heading, Math.atan2(tgt.y - f.pos.y, tgt.x - f.pos.x), TAXI_TURN_RATE, dt);
+    advanceAlongHeading(f.pos, f.heading, v * dt);
+    if (distance(f.pos, tgt) <= Math.max(isLast ? 0.35 : 3, v * dt)) {
+      if (isLast) f.pos = { ...tgt };
+      f.waypoints.shift();
+    }
+    f.altitude = 0;
+    return;
+  }
+  if (!f.rollFrom || f.rollS === undefined) {
+    f.rollFrom = { ...f.pos };
+    f.rollS = 0;
+    f.phaseTimer = 0;
+  }
+
+  const { lift } = takeoffRollGeometry(f.assignedRunway);
+  const from = f.rollFrom;
+  const L = Math.max(1, distance(from, lift));
+  const dirX = (lift.x - from.x) / L;
+  const dirY = (lift.y - from.y) / L;
   f.phaseTimer += dt;
-  const t = Math.min(1, f.phaseTimer / f.phaseDuration);
-  const accel = Math.pow(t, ctx.tuning.takeoffAccelPower); // accelerating takeoff roll
-  const startPos = GROUND_NODES[f.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
-  const liftPos =
-    f.assignedRunway === '09' ? islandToWorld(0.78, 0.27) : islandToWorld(0.22, 0.27);
-  f.pos = {
-    x: startPos.x + (liftPos.x - startPos.x) * accel,
-    y: startPos.y + (liftPos.y - startPos.y) * accel,
-  };
-  f.heading = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
+  const T = Math.max(0.25, f.phaseDuration);
+  const t = Math.min(1, f.phaseTimer / T);
+  const pow = ctx.tuning.takeoffAccelPower;
+  const vAccel = (L * pow * Math.pow(Math.max(t, 1e-3), pow - 1)) / T; // 越滾越快
+  const v = Math.max(LINEUP_SPEED, vAccel);
+  f.gspeed = v;
+  const s = Math.min(L, f.rollS + v * dt);
+  f.rollS = s;
+  const prog = s / L;
+  f.pos = { x: from.x + dirX * s, y: from.y + dirY * s };
+  f.heading = turnToward(f.heading, f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27, 3, dt);
   const liftAt = ctx.tuning.takeoffLiftoffAt;
-  f.altitude = t > liftAt ? ((t - liftAt) / Math.max(0.05, 1 - liftAt)) * 0.4 : 0;
+  f.altitude = prog > liftAt ? ((prog - liftAt) / Math.max(0.05, 1 - liftAt)) * 0.4 : 0;
 
   if (Math.random() < 0.45) {
     addSmoke(ctx, f.pos.x, f.pos.y + 8, '#ffffff');
   }
 
   // 順風：滾行到一半發現速度不夠，中止起飛
-  if (f.takeoffAbortAt !== undefined && t >= f.takeoffAbortAt) {
-    beginTakeoffAbort(ctx, f, t, startPos, liftPos);
+  if (f.takeoffAbortAt !== undefined && prog >= f.takeoffAbortAt) {
+    beginTakeoffAbort(ctx, f, { x: dirX, y: dirY });
     return;
   }
 
-  if (t >= 1) {
+  if (prog >= 1 - 1e-6) {
     f.phase = 'CLIMB_OUT';
     f.phaseTimer = 0;
+    f.rollFrom = undefined;
+    f.rollS = undefined;
     f.statusText = '起飛爬升離場！';
     awardTakeoffScore(ctx, f);
   }
 }
 
-/** 中止起飛後停在跑道上的停留秒數，才開始脫離跑道。 */
-const ABORT_DWELL_SEC = 1.5;
+/** 等待線 holdId 附近有出發班機停著或排隊（它就在出口連接道上，別的飛機穿不過去）。 */
+function takeoffHoldBusy(ctx: SimContext, f: Flight, holdId: string): boolean {
+  return ctx.state.flights.some(
+    (o) =>
+      o.id !== f.id &&
+      !o.isArrival &&
+      o.phase !== 'COMPLETED' &&
+      (o.phase === 'HOLD_SHORT' || o.phase === 'TAXI_OUT') &&
+      distance(o.pos, GROUND_NODES[holdId].pos) < ctx.tuning.groundYieldDistPx + 10
+  );
+}
 
-function beginTakeoffAbort(ctx: SimContext, f: Flight, t: number, startPos: { x: number; y: number }, liftPos: { x: number; y: number }): void {
-  const pow = ctx.tuning.takeoffAccelPower;
-  const len = distance(startPos, liftPos);
-  const v0 = (len * pow * Math.pow(Math.max(t, 1e-3), pow - 1)) / f.phaseDuration; // 目前滾行速度 px/s
-  f.abortRoll = {
-    from: { ...f.pos },
-    dir: { x: (liftPos.x - startPos.x) / len, y: (liftPos.y - startPos.y) / len },
-    v0,
-    elapsed: 0,
-    stopSec: Math.max(0.3, ctx.tuning.takeoffAbortStopSec),
-  };
+function beginTakeoffAbort(ctx: SimContext, f: Flight, dir: { x: number; y: number }): void {
+  const v = f.gspeed ?? 60;
+  // 轉向前方最近、來得及減速的出口滑行道（不往後倒退）；等待線那一側已被占用時不走那條短出口
+  const hold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
+  const holdSideExit = f.assignedRunway === '09' ? 'RWY_C1' : 'RWY_C4';
+  // 跑道兩端的出口連接道上各有一個等待線：那裡有班機停著或排隊時，不能從那條出口走（會卡在它前面互等）
+  const holdOfExit: Record<string, string> = { RWY_C1: 'HOLD_09', RWY_C4: 'HOLD_27' };
+  const holdBusy = (holdId: string): boolean => takeoffHoldBusy(ctx, f, holdId);
+  const holdTaken = holdBusy(hold);
+  const need = (v * v - ABORT_EXIT_SPEED * ABORT_EXIT_SPEED) / (2 * ABORT_DECEL) + 8;
+  const candidates = (relax: boolean) =>
+    ['RWY_C1', 'RWY_C2', 'RWY_C3', 'RWY_C4']
+      .filter((id) => !(holdTaken && id === holdSideExit))
+      .filter((id) => relax || !(holdOfExit[id] && holdBusy(holdOfExit[id])))
+      .map((id) => ({ id, s: (GROUND_NODES[id].pos.x - f.pos.x) * dir.x + (GROUND_NODES[id].pos.y - f.pos.y) * dir.y }))
+      .filter((e) => e.s > 1)
+      .sort((a, b) => a.s - b.s);
+  // 前方出口都被等待線班機占著時，寧可走那條（慢慢等）也不能往後倒退
+  let ahead = candidates(false);
+  if (ahead.length === 0) ahead = candidates(true);
+  // 優先走中間出口（C2/C3）：兩端出口的連接道會穿過等待線，後面隨時可能有班機停在那裡
+  const interior = ahead.filter((e) => e.id === 'RWY_C2' || e.id === 'RWY_C3');
+  const pick =
+    interior.find((e) => e.s >= need) ?? ahead.find((e) => e.s >= need) ?? interior[interior.length - 1] ?? ahead[ahead.length - 1] ?? { id: holdSideExit, s: 1 };
+  f.abortRoll = { from: { ...f.pos }, dir, v, s: 0, exit: pick.id, exitS: pick.s };
   f.takeoffAbortAt = undefined;
   f.altitude = 0;
   f.visualMood = 'sweat';
@@ -329,13 +426,13 @@ function beginTakeoffAbort(ctx: SimContext, f: Flight, t: number, startPos: { x:
   setCat(
     ctx,
     'alert',
-    `${f.callsign} 順風 ${tw} 節，滾行到一半速度還不夠，只好中止起飛、煞車停下來。順風會把飛機往前推，需要的跑道更長；要讓它走逆風那一端才安全。`,
+    `${f.callsign} 順風 ${tw} 節，滾行到一半速度還不夠，只好中止起飛、煞車減速。順風會把飛機往前推，需要的跑道更長；要讓它走逆風那一端才安全。`,
     7
   );
   pushRadio(
     ctx,
     'TWR',
-    `[${f.callsign}] 中止起飛！順風 ${tw} 節，距離不夠，正在煞停。`,
+    `[${f.callsign}] 中止起飛！順風 ${tw} 節，距離不夠，正在煞車。`,
     `${spokenCallsign(f.callsign)}, rejecting takeoff, tailwind, stopping.`,
     'warn',
     'pilot'
@@ -344,40 +441,38 @@ function beginTakeoffAbort(ctx: SimContext, f: Flight, t: number, startPos: { x:
 
 function stepAbortRoll(ctx: SimContext, f: Flight, dt: number): void {
   const a = f.abortRoll!;
-  a.elapsed += dt;
-  const braking = Math.min(a.elapsed, a.stopSec);
-  const dist = a.v0 * (braking - (braking * braking) / (2 * a.stopSec)); // 等減速：剛好在 stopSec 停下
-  f.pos = { x: a.from.x + a.dir.x * dist, y: a.from.y + a.dir.y * dist };
+  // 一路減速到出口速度（不停頓），剛好在出口滑行道口轉出去；來不及時加大減速
+  const rem = a.exitS - a.s;
+  const dec = Math.max(ABORT_DECEL, (a.v * a.v - ABORT_EXIT_SPEED * ABORT_EXIT_SPEED) / (2 * Math.max(rem, 1)));
+  a.v = Math.max(ABORT_EXIT_SPEED, a.v - dec * dt);
+  a.s = Math.min(a.exitS, a.s + a.v * dt);
+  f.gspeed = a.v;
+  f.pos = { x: a.from.x + a.dir.x * a.s, y: a.from.y + a.dir.y * a.s };
+  f.heading = turnToward(f.heading, Math.atan2(a.dir.y, a.dir.x), 3, dt);
   f.altitude = 0;
-  if (a.elapsed < a.stopSec && Math.random() < 0.5) addSmoke(ctx, f.pos.x, f.pos.y + 8, '#d9dde3');
-  if (a.elapsed >= a.stopSec) f.statusText = '已煞停，準備脫離跑道';
-  if (a.elapsed < a.stopSec + ABORT_DWELL_SEC) return;
+  if (a.v > ABORT_EXIT_SPEED && Math.random() < 0.5) addSmoke(ctx, f.pos.x, f.pos.y + 8, '#d9dde3');
+  if (a.exitS - a.s > 0.3) return;
 
-  // 轉向最近的出口滑行道，回到原跑道的等待線；脫離跑道前整條跑道仍視為佔用。
-  // 等待線上已經有別的班機時，不能走等待線那條短出口（會被前面的班機擋在跑道上互等），
-  // 改從另一個出口離開，繞回去排在它後面。
+  // 到出口：轉入滑行道，回到原跑道的等待線；脫離跑道前整條跑道仍視為佔用。
   const hold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
-  const holdSideExit = f.assignedRunway === '09' ? 'RWY_C1' : 'RWY_C4';
-  const holdTaken = ctx.state.flights.some(
-    (o) =>
-      o.id !== f.id &&
-      !o.isArrival &&
-      o.phase !== 'COMPLETED' &&
-      (o.phase === 'HOLD_SHORT' || o.phase === 'TAXI_OUT') &&
-      distance(o.pos, GROUND_NODES[hold].pos) < ctx.tuning.groundYieldDistPx + 10
-  );
-  let exit = '';
-  for (const id of ['RWY_C1', 'RWY_C2', 'RWY_C3', 'RWY_C4']) {
-    if (holdTaken && id === holdSideExit) continue;
-    if (!exit || distance(f.pos, GROUND_NODES[id].pos) < distance(f.pos, GROUND_NODES[exit].pos)) exit = id;
-  }
+  const exit = a.exit;
   const connector = exit.replace('RWY_', '');
+  f.pos = { ...GROUND_NODES[exit].pos };
   f.abortRoll = undefined;
+  f.rollFrom = undefined;
+  f.rollS = undefined;
   f.vacatingRunway = true;
   f.phase = 'TAXI_OUT';
-  f.taxiPath = findGroundPath(exit, hold);
+  // 出口連接道上的等待線被別的班機占著：穿不過去，改沿跑道慢速滑回（先掉頭）到沒被占的出口
+  const blockedHold = exit === 'RWY_C1' || exit === 'RWY_C4' ? (exit === 'RWY_C1' ? 'HOLD_09' : 'HOLD_27') : null;
+  const viaRunway = blockedHold !== null && blockedHold !== hold && takeoffHoldBusy(ctx, f, blockedHold);
+  // 目標等待線已有班機等著：不從它那條連接道進去（會卡在它前面），改繞滑行道排到它後面
+  const blocked = new Set<string>();
+  if (viaRunway) blocked.add(blockedHold!);
+  if (viaRunway || takeoffHoldBusy(ctx, f, hold)) blocked.add(hold === 'HOLD_09' ? 'RWY_C1' : 'RWY_C4');
+  f.taxiPath = findGroundPath(exit, hold, viaRunway, blocked).slice(1);
   f.taxiTargetNode = hold;
-  f.currentTaxiNode = null;
+  f.currentTaxiNode = exit;
   f.waitTimer = 0;
   f.statusText = `中止起飛，經 ${connector} 滑回 RWY ${f.assignedRunway} 等待線`;
 

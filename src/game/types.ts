@@ -115,11 +115,20 @@ export interface Flight {
   /** 順風起飛：滾行進度（0~1）到這裡就中止起飛；沒有值＝這次起飛正常。 */
   takeoffAbortAt?: number;
   /** 中止起飛的煞車過程（TAKEOFF_ROLL 階段內的子狀態）。 */
-  abortRoll?: { from: Vec2; dir: Vec2; v0: number; elapsed: number; stopSec: number };
+  abortRoll?: { from: Vec2; dir: Vec2; v: number; s: number; exit: string; exitS: number };
   /** 中止起飛後正在讓出跑道（離開跑道中心線前，跑道仍視為佔用）。 */
   vacatingRunway?: boolean;
   /** 順風降落：落地滾行時間被拉長的倍數。 */
   rollStretch?: number;
+  /** 目前對地速度（px/s）：各階段用它做加減速，銜接時直接繼承。 */
+  holdOff?: Vec2;
+  gspeed?: number;
+  /** 滾行（落地／起飛）起點與已走距離。 */
+  rollFrom?: Vec2;
+  rollS?: number;
+  /** 落地滾行：觸地速度與出口速度（px/s）。 */
+  rollV0?: number;
+  rollVE?: number;
 }
 
 export interface FloatingPopup {

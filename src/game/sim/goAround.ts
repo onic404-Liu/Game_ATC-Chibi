@@ -36,7 +36,8 @@ function bestMergeAngle(from: { x: number; y: number }, heading: number): number
     const bearing = Math.atan2(s.pos.y - from.y, s.pos.x - from.x);
     const turnIn = Math.abs(lerpAngle(heading, bearing, 1) - heading);
     const mismatch = Math.abs(lerpAngle(bearing, s.heading, 1) - bearing);
-    const cost = distance(from, s.pos) + 70 * turnIn + 70 * mismatch;
+    // 併入點最好在機頭前方：要回頭的點加重罰（轉彎半徑有限，回頭要繞很大一圈）
+    const cost = distance(from, s.pos) + 70 * turnIn + 70 * mismatch + (turnIn > Math.PI / 2 ? 400 : 0);
     if (cost < bestCost) {
       bestCost = cost;
       best = i / N;
@@ -51,6 +52,7 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
   if (f.phase !== 'APPROACH' && f.phase !== 'FINAL') return;
 
   f.phase = 'GO_AROUND';
+  f.phaseTimer = 0;
   f.visualMood = 'sweat';
   f.moodTimer = ctx.tuning.planeMoodSec * 1.25;
   f.waypoints = [

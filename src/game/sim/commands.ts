@@ -1,5 +1,5 @@
 // 右下角指令面板：依班機階段列出可用指令。
-import { AIRLINES, GATE_AIRLINE, GATE_ORDER, gateWithShape } from '../map';
+import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES, gateWithShape } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
 import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
@@ -178,6 +178,15 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
     const otherNote = runwayNote(ctx, otherRwy, 'push');
     const queued = hasQueueBehind(ctx, flight);
+    // 進場機已接近跑頭：仍可放行，但會讓它被迫重飛，先提醒玩家
+    const th = GROUND_NODES[flight.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
+    const arrivalNear = ctx.state.flights.some(
+      (o) =>
+        o.id !== flight.id &&
+        o.assignedRunway === flight.assignedRunway &&
+        (o.phase === 'FINAL' || o.phase === 'APPROACH') &&
+        distance(o.pos, th) < ctx.tuning.finalCheckDistPx + 140
+    );
     return [
       {
         slot: 0,
@@ -188,10 +197,12 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
           ? '⚠ 跑道佔用中！稍候放行'
           : myNote.tailwind
           ? myNote.sub
+          : arrivalNear
+          ? '⚠ 進場機接近，放行會使其重飛'
           : rec === flight.assignedRunway
           ? '★逆風起飛加分！'
           : '跑道淨空 可放行',
-        variant: myNote.locked ? 'disabled' : rwyBusy ? 'red' : myNote.tailwind ? 'red' : 'green',
+        variant: myNote.locked ? 'disabled' : rwyBusy ? 'red' : myNote.tailwind || arrivalNear ? 'red' : 'green',
         enabled: !rwyBusy && !myNote.locked,
         badge: rec === flight.assignedRunway ? '★逆風' : undefined,
         onExecute: () => clearTakeoff(ctx, flight.id),
