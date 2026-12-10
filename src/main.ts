@@ -1,7 +1,9 @@
 import './style.css';
 import { SoundEngine } from './audio/sound';
-import { AIRLINES, GATE_ORDER, gateWithShape } from './game/map';
+import { AIRLINES, GATE_ORDER, GROUND_NODES, gateWithShape } from './game/map';
 import { nextStepFor, stripRoute } from './game/nextStep';
+import { gateRouteFor } from './game/sim/gateRoute';
+import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { createStressFeedback } from './ui/stressFeedback';
@@ -52,6 +54,7 @@ const sim = new AtcSimulation(
   },
   initialTuning
 );
+if (import.meta.env.DEV) (window as unknown as { __sim: AtcSimulation }).__sim = sim; // 只在開發模式提供，給瀏覽器實測用
 
 // DOM references
 const islandCanvas = document.getElementById('island-canvas') as HTMLCanvasElement;
@@ -254,8 +257,50 @@ btnTutorialReplay.addEventListener('click', () => {
 });
 chkTutorialAuto.addEventListener('change', () => setTutorialAutoStart(chkTutorialAuto.checked));
 
+// 路線分岔點：點一下換下一條分支，拖向另一條滑行道換路（內部走 sim.rerouteTaxi）
+let forkDrag: { hit: NonNullable<ReturnType<typeof renderer.hitTestFork>>; x: number; y: number; moved: boolean } | null = null;
+let suppressNextClick = false;
+islandCanvas.style.touchAction = 'none';
+islandCanvas.addEventListener('pointerdown', (e) => {
+  const hit = renderer.hitTestFork(islandCanvas, e.clientX, e.clientY);
+  if (!hit) return;
+  forkDrag = { hit, x: e.clientX, y: e.clientY, moved: false };
+  renderer.dragFork = { node: hit.fork.node, alt: null };
+  islandCanvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+islandCanvas.addEventListener('pointermove', (e) => {
+  if (!forkDrag) {
+    islandCanvas.style.cursor = renderer.hitTestFork(islandCanvas, e.clientX, e.clientY) ? 'grab' : '';
+    return;
+  }
+  if (Math.hypot(e.clientX - forkDrag.x, e.clientY - forkDrag.y) > 8) forkDrag.moved = true;
+  if (!forkDrag.moved) return;
+  const w = renderer.clientToWorld(islandCanvas, e.clientX, e.clientY);
+  const from = GROUND_NODES[forkDrag.hit.fork.node].pos;
+  const alt = forkOptionByDirection(forkDrag.hit.fork, { x: w.x - from.x, y: w.y - from.y });
+  renderer.dragFork = { node: forkDrag.hit.fork.node, alt };
+});
+const endForkDrag = (commit: boolean): void => {
+  if (!forkDrag) return;
+  const { hit, moved } = forkDrag;
+  const alt = moved ? renderer.dragFork?.alt ?? null : null;
+  forkDrag = null;
+  renderer.dragFork = null;
+  suppressNextClick = true;
+  if (!commit) return;
+  const target = moved ? alt : nextForkOption(hit.fork, gateRouteFor(sim.state.flights.find((f) => f.id === hit.flightId)!, hit.gate)?.nodes ?? []);
+  if (target && sim.rerouteTaxi(hit.flightId, hit.fork.node, target)) lastUiFingerprint = '';
+};
+islandCanvas.addEventListener('pointerup', () => endForkDrag(true));
+islandCanvas.addEventListener('pointercancel', () => endForkDrag(false));
+
 // UI interaction handlers
 islandCanvas.addEventListener('click', (e) => {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
   const hit = renderer.hitTestFlight(islandCanvas, e.clientX, e.clientY, sim.state);
   if (hit) {
     sim.selectFlight(hit.id);
@@ -752,7 +797,8 @@ function positionFlightMenu(): void {
   // offsetWidth/Height 是未受 CSS transform 縮放的舞台像素，與選單的 absolute 座標同一座標系。
   const w = islandCanvas.offsetWidth;
   const h = islandCanvas.offsetHeight;
-  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h);
+  const onGroundArrival = !!f && f.isArrival && (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT');
+  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h, onGroundArrival);
 }
 
 // Main 60fps loop

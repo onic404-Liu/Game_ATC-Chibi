@@ -2,7 +2,7 @@ import { StageDef } from './stage1';
 import { DEFAULT_TUNING, GameTuning } from './tuning';
 import { AircraftModel, CommandAction, Flight, GateId, GameState, SpecialTag } from './types';
 import { getContextCommands } from './sim/commands';
-import { clickGatePill } from './sim/airportResources';
+import { clickGatePill, rerouteTaxi } from './sim/airportResources';
 import { debugSpawnHolding, debugSpawnTakeoffReady, debugToggleThundercloud, debugTriggerMessageTest } from './sim/debug';
 import { updateEffects, setCat } from './sim/effects';
 import { updateFlight } from './sim/flightUpdate';
@@ -82,6 +82,11 @@ export class AtcSimulation implements SimContext {
 
   public clickGatePill(gateId: GateId): void {
     clickGatePill(this, gateId);
+  }
+
+  /** 玩家在分岔點 forkNode 改走 altNode（拖拉路線）。 */
+  public rerouteTaxi(flightId: string, forkNode: string, altNode: string): boolean {
+    return rerouteTaxi(this, flightId, forkNode, altNode);
   }
 
   public getContextCommands(flight: Flight | null): CommandAction[] {

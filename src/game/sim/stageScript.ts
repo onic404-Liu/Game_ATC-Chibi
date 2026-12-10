@@ -95,6 +95,8 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     pendingRunway: null,
     exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: null,
     holdingAngle: (sp.radarAngle / (Math.PI * 2) + 1) % 1,

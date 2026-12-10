@@ -1,5 +1,5 @@
 // 地面滑行（含禮讓）與著陸滾行起點的衝突判斷。
-import { GROUND_NODES, lerpAngle } from '../map';
+import { edgeSpeedMult, findGroundPath, GROUND_NODES, lerpAngle } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -8,9 +8,25 @@ import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 import { triggerGoAround } from './goAround';
-import { groundAllowedStep } from './separation';
+import { groundAllowedStep, headOnWinner } from './separation';
 import { landingGoAroundChance, landingRollStretch } from './wind';
 import { nextRandom } from './rng';
+
+/** 迎面對頭卡住這麼久，讓路的一方就掉頭退到剛經過的節點，改走另一條滑行道。 */
+const TURN_AROUND_AFTER_SEC = 2;
+
+function turnAroundForOncoming(f: Flight): void {
+  const prev = f.currentTaxiNode;
+  const next = f.taxiPath[0];
+  const dest = f.phase === 'TAXI_IN' ? f.assignedGate : f.taxiTargetNode;
+  if (!prev || !next || !dest || GROUND_NODES[prev]?.kind === 'runway') return;
+  const alt = findGroundPath(prev, dest, false, new Set([next]));
+  const ok = alt[alt.length - 1] === dest && alt.every((id, i) => i === 0 || GROUND_NODES[alt[i - 1]].neighbors.includes(id));
+  if (!ok) return;
+  f.taxiPath = alt;
+  f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
+  f.holdSec = 0;
+}
 
 export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const nextNodeId = f.taxiPath[0];
@@ -24,7 +40,7 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const dx = nextNode.pos.x - f.pos.x;
   const dy = nextNode.pos.y - f.pos.y;
   const dist = Math.hypot(dx, dy);
-  const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult;
+  const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult * edgeSpeedMult(f.currentTaxiNode, nextNodeId);
   f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * ctx.tuning.groundTurnRate));
 
   // 沿自己的滑行路線保持與前車的間距：不排隊超車，落地滑入對向來車優先
@@ -32,6 +48,8 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const cap = groundAllowedStep(ctx, f, Infinity);
   const stepDist = Math.min(wantStep, cap);
   f.isHoldingGround = stepDist < wantStep * 0.2;
+  f.holdSec = f.isHoldingGround ? f.holdSec + dt : 0;
+  if (f.holdSec > TURN_AROUND_AFTER_SEC && headOnWinner(ctx, f)) turnAroundForOncoming(f);
   if (stepDist <= 0) return;
   if (dist <= stepDist + Math.min(2, cap - stepDist)) {
     f.pos = { ...nextNode.pos };

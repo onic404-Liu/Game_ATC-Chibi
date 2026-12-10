@@ -8,6 +8,7 @@ import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, raiseStress, relieveStress, stepWaitStress } from './scoring';
 import { fmtWindDeg, tailwindKt } from './wind';
 import { stepGroundTaxi } from './taxi';
+import { gateRouteFor } from './gateRoute';
 
 function incrementCallsign(callsign: string): string {
   const match = /^([A-Z]+)(\d+)$/.exec(callsign);
@@ -46,10 +47,12 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
     const waitSlotTaken = ctx.state.flights.some((o) => o.id !== f.id && o.phase === 'TAXI_WAIT' && o.currentTaxiNode === waitNode);
     if (exitBusy || waitSlotTaken) return;
     // 脫離跑道：已被指定機門就一路滑過去；沒有就先滑到出口連接道的等待點，等玩家指示
+    const gateRoute = f.assignedGate ? gateRouteFor(f, f.assignedGate) : null;
     f.currentTaxiNode = endNodeId;
     f.phase = 'TAXI_IN';
     if (f.assignedGate) {
-      f.taxiPath = planGroundRoute(waitNode, f.assignedGate);
+      f.taxiPath = gateRoute?.nodes ?? planGroundRoute(waitNode, f.assignedGate);
+      f.gateRoute = null;
       f.taxiTargetNode = f.assignedGate;
       f.statusText = `滑行前往 ${f.assignedGate}`;
     } else {

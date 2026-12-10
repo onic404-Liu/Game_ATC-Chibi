@@ -16,9 +16,9 @@ export interface MenuPlacement {
  * 計算選單位置：預設在飛機正下方置中；下方放不下就翻到上方；左右夾在視窗內。
  * 純函式，方便測試。
  */
-export function placeMenu(anchor: Vec2, menuW: number, menuH: number, areaW: number, areaH: number): MenuPlacement {
-  let top = anchor.y + GAP_Y;
-  if (top + menuH > areaH - MARGIN) top = anchor.y - GAP_Y - menuH;
+export function placeMenu(anchor: Vec2, menuW: number, menuH: number, areaW: number, areaH: number, preferAbove = false): MenuPlacement {
+  let top = preferAbove ? anchor.y - GAP_Y - menuH : anchor.y + GAP_Y;
+  if (preferAbove ? top < MARGIN : top + menuH > areaH - MARGIN) top = preferAbove ? anchor.y + GAP_Y : anchor.y - GAP_Y - menuH;
   top = Math.min(Math.max(MARGIN, top), areaH - MARGIN - menuH);
   const left = Math.min(Math.max(MARGIN, anchor.x - menuW / 2), areaW - MARGIN - menuW);
   return { left, top };
@@ -29,6 +29,7 @@ export class FlightMenu {
   private pinnedFor: string | null = null;
   private pinned: MenuPlacement | null = null;
   private pinnedAnchor: Vec2 | null = null;
+  private pinnedAbove = false;
 
   constructor(private readonly host: HTMLElement) {}
 
@@ -79,22 +80,25 @@ export class FlightMenu {
   }
 
   /** 每幀呼叫：anchor 為飛機在舞台座標（相對視窗區左上）的位置。 */
-  public position(flight: Flight | null, anchor: Vec2 | null, areaW: number, areaH: number): void {
+  /** preferAbove：路線預覽在飛機下方（落地後滑向機坪）時，選單改放上方，不擋住路線與分岔點。 */
+  public position(flight: Flight | null, anchor: Vec2 | null, areaW: number, areaH: number, preferAbove = false): void {
     if (this.host.hidden || !flight || !anchor) {
       this.host.style.visibility = 'hidden';
       return;
     }
     const needsPin =
       this.pinnedFor !== flight.id ||
+      this.pinnedAbove !== preferAbove ||
       !this.pinned ||
       !this.pinnedAnchor ||
       Math.hypot(anchor.x - this.pinnedAnchor.x, anchor.y - this.pinnedAnchor.y) > REPIN_DISTANCE;
     if (needsPin) {
       const w = this.host.offsetWidth;
       const h = this.host.offsetHeight;
-      this.pinned = placeMenu(anchor, w, h, areaW, areaH);
+      this.pinned = placeMenu(anchor, w, h, areaW, areaH, preferAbove);
       this.pinnedAnchor = anchor;
       this.pinnedFor = flight.id;
+      this.pinnedAbove = preferAbove;
     }
     if (this.pinned) {
       this.host.style.left = `${Math.round(this.pinned.left)}px`;
