@@ -7,6 +7,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
 import { addPopup, setCat } from './effects';
 import { assignBestGate } from './airportResources';
+import { findFreeHoldingAngle } from './separation';
 
 export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special: SpecialTag = 'NONE'): void {
   const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
@@ -27,6 +28,9 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
       bestAngle = candidate;
     }
   }
+  const slot = findFreeHoldingAngle(ctx, { id: '' } as Flight, bestAngle);
+  if (slot === null) return; // 盤旋圈已滿
+  bestAngle = slot;
   const sample = sampleHoldingRacetrack(bestAngle);
   const callsign = `${airline}${700 + (numId % 290)}`;
   const spec = getModelLiveSpec(ctx.tuning, model);
@@ -93,6 +97,10 @@ export function debugSpawnTakeoffReady(ctx: SimContext, model: AircraftModel = '
     );
     return;
   }
+
+  // 跑道頭被滑行中的飛機佔著時不疊上去
+  const holdPos = GROUND_NODES[holdNodeId].pos;
+  if (ctx.state.flights.some((f) => Math.hypot(f.pos.x - holdPos.x, f.pos.y - holdPos.y) < 30 && f.phase !== 'COMPLETED' && !f.isArrival)) return;
 
   const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
   const numId = nextNumId();

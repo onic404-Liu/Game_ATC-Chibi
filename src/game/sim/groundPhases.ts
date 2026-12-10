@@ -33,6 +33,15 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
   f.bankAngle = 0;
 
   if (t >= 1) {
+    // 出口滑行道還有前一架飛機沒讓開：停在跑道末端等待（跑道繼續視為佔用），不疊在前機上
+    const exit = GROUND_NODES[endNodeId].pos;
+    const exitBusy = ctx.state.flights.some(
+      (o) =>
+        o.id !== f.id &&
+        (o.phase === 'TAXI_IN' || o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') &&
+        Math.hypot(o.pos.x - exit.x, o.pos.y - exit.y) < ctx.tuning.groundYieldDistPx
+    );
+    if (exitBusy) return;
     // Exit runway to taxiway
     assignBestGate(ctx, f);
     const gateId = f.assignedGate ?? 'G1';
@@ -47,7 +56,7 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
 
 export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec } = env;
-  stepGroundTaxi(ctx, f, dt, true);
+  stepGroundTaxi(ctx, f, dt);
   if (f.taxiPath.length === 0) {
     const gateId = (f.taxiTargetNode as GateId) ?? 'G1';
     const gate = ctx.state.gates[gateId];
@@ -138,7 +147,7 @@ export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
-  stepGroundTaxi(ctx, f, dt, false);
+  stepGroundTaxi(ctx, f, dt);
   if (f.taxiPath.length === 0) {
     f.phase = 'HOLD_SHORT';
     f.isHoldingGround = false;

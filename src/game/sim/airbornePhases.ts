@@ -5,11 +5,16 @@ import { SimContext, PhaseEnv } from './types';
 import { addStress } from './scoring';
 import { assignBestGate } from './airportResources';
 import { beginLandingRoll } from './taxi';
+import { advanceHolding, approachAllowedStep, findFreeHoldingAngle } from './separation';
 
 export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   f.radarTimer -= dt;
   if (f.radarTimer <= 0) {
+    // 盤旋圈上要有不擠到前後機的空位才進入
+    const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle);
+    if (slot === null) return;
+    f.holdingAngle = slot;
     f.phase = 'HOLDING';
     const sample = sampleHoldingRacetrack(f.holdingAngle);
     f.pos = { ...sample.pos };
@@ -25,7 +30,12 @@ export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): voi
 
 export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec, speedFactor } = env;
-  f.holdingAngle = (f.holdingAngle + dt * ctx.tuning.holdingOrbitSpeed * spec.airSpeedMult * speedFactor) % 1;
+  // 後機不得追過前機：到最小間距就跟著前機的速度走
+  f.holdingAngle = advanceHolding(
+    ctx,
+    f,
+    (f.holdingAngle + dt * ctx.tuning.holdingOrbitSpeed * spec.airSpeedMult * speedFactor) % 1
+  );
   const sample = sampleHoldingRacetrack(f.holdingAngle);
   const prevH = f.heading;
   f.pos = { ...sample.pos };
@@ -57,8 +67,11 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.heading = lerpAngle(f.heading, desiredH, Math.min(1, dt * ctx.tuning.airTurnRate));
   f.bankAngle = Math.max(-0.35, Math.min(0.35, (f.heading - prevH) * 4));
 
-  const stepDist = airSpeed * dt;
-  if (dist <= stepDist + 6) {
+  const wantStep = airSpeed * dt;
+  const cap = approachAllowedStep(ctx, f, Infinity); // 後機速度受前機約束
+  const stepDist = Math.min(wantStep, cap);
+  const snapSlack = Math.min(6, cap - stepDist);
+  if (dist <= stepDist + snapSlack) {
     f.pos = { ...target };
     f.waypoints.shift();
     if (f.waypoints.length === 1) {
@@ -88,6 +101,9 @@ export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.altitude = Math.min(1, f.altitude + dt * 0.7);
   const stepDist = ctx.tuning.goAroundSpeed * dt;
   if (dist <= stepDist + 10) {
+    const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle);
+    if (slot === null) return; // 盤旋圈沒有空位：先在原地等
+    f.holdingAngle = slot;
     f.phase = 'HOLDING';
     f.waitTimer = 0;
     f.statusText = '重飛返回盤旋區';

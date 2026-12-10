@@ -3,16 +3,24 @@ import { buildApproachWaypoints, findGroundPath, GATE_TO_TAXI_NODE } from '../ma
 import { RunwayId, SpeedMode } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
-import { pushExchange, emitSound } from './radio';
+import { pushExchange, pushRadio, emitSound } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
 import { assignBestGate, isRunwayOccupied } from './airportResources';
+import { approachSlotBlocked, pushbackBlocked } from './separation';
 
 export function clearToApproach(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || (f.phase !== 'HOLDING' && f.phase !== 'APPROACH')) return;
 
   const isChange = f.phase === 'APPROACH';
+
+  // 與同跑道前後進場班機的間距不足：先不放行，維持盤旋／原航線（不准超車插隊）
+  if (approachSlotBlocked(ctx, f, runway)) {
+    pushRadio(ctx, 'APP', `[APP] ${f.callsign} 與同跑道進場班機間距不足，請稍候再放行。`, `${f.callsign}, hold, traffic ahead.`, 'warn');
+    return;
+  }
+
   f.assignedRunway = runway;
   const plan = buildApproachWaypoints(f.pos, runway);
   f.waypoints = [...plan.approach, plan.touchdown];
@@ -83,6 +91,10 @@ export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: Spe
 export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'READY_DEP') return;
+  if (pushbackBlocked(ctx, f)) {
+    pushRadio(ctx, 'GND', `[GND] ${f.callsign} 滑行道路口有飛機，請稍候再後推。`, `${f.callsign}, hold position, taxiway occupied.`, 'warn');
+    return;
+  }
 
   // Immediately free gate for arriving color-matched aircraft!
   if (f.assignedGate) {

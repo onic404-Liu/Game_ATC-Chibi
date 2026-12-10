@@ -1,5 +1,5 @@
 // 地面滑行（含禮讓）與著陸滾行起點的衝突判斷。
-import { distance, GROUND_NODES, lerpAngle } from '../map';
+import { GROUND_NODES, lerpAngle } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -8,8 +8,9 @@ import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 import { triggerGoAround } from './goAround';
+import { groundAllowedStep } from './separation';
 
-export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number, isPriorityInbound: boolean): void {
+export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const nextNodeId = f.taxiPath[0];
   if (!nextNodeId) return;
   const nextNode = GROUND_NODES[nextNodeId];
@@ -18,31 +19,19 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number, isPriorit
     return;
   }
 
-  // Automatic yielding check (TAXI_IN always has priority over TAXI_OUT)
-  const blocked = ctx.state.flights.some((other) => {
-    if (other.id === f.id) return false;
-    if (other.phase !== 'TAXI_IN' && other.phase !== 'TAXI_OUT' && other.phase !== 'PUSHBACK') return false;
-    if (isPriorityInbound && other.phase !== 'TAXI_IN') return false; // TAXI_IN never yields to TAXI_OUT
-
-    const distToOther = distance(f.pos, other.pos);
-    const otherDistToNext = distance(other.pos, nextNode.pos);
-    return distToOther < ctx.tuning.groundYieldDistPx && otherDistToNext < distance(f.pos, nextNode.pos);
-  });
-
-  if (blocked) {
-    f.isHoldingGround = true;
-    return;
-  }
-  f.isHoldingGround = false;
-
   const dx = nextNode.pos.x - f.pos.x;
   const dy = nextNode.pos.y - f.pos.y;
   const dist = Math.hypot(dx, dy);
   const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult;
   f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * ctx.tuning.groundTurnRate));
 
-  const stepDist = taxiSpeed * dt;
-  if (dist <= stepDist + 2) {
+  // 沿自己的滑行路線保持與前車的間距：不排隊超車，落地滑入對向來車優先
+  const wantStep = taxiSpeed * dt;
+  const cap = groundAllowedStep(ctx, f, Infinity);
+  const stepDist = Math.min(wantStep, cap);
+  f.isHoldingGround = stepDist < wantStep * 0.2;
+  if (stepDist <= 0) return;
+  if (dist <= stepDist + Math.min(2, cap - stepDist)) {
     f.pos = { ...nextNode.pos };
     f.currentTaxiNode = nextNodeId;
     f.taxiPath.shift();
