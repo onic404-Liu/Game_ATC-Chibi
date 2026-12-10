@@ -4,7 +4,7 @@ import { SimContext } from './types';
 import { pushExchange, emitSound } from './radio';
 import { spokenCallsign } from './phraseology';
 import { addPopup, setCat } from './effects';
-import { addStress } from './scoring';
+import { raiseStress } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 
 /** 貓咪解說：為什麼要重飛、下次怎麼避免（無線電只記發生了什麼）。 */
@@ -40,10 +40,10 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
   f.statusText = '重飛拉起中！';
 
   if (voluntary) {
-    addStress(ctx, ctx.tuning.voluntaryGoAroundStress, 'VOLUNTARY_GO_AROUND');
+    raiseStress(ctx, 'VOLUNTARY_GO_AROUND', ctx.tuning.voluntaryGoAroundStress, { flight: f });
   } else {
     ctx.state.combo = 1;
-    addStress(ctx, ctx.tuning.forcedGoAroundStress, 'FORCED_GO_AROUND');
+    raiseStress(ctx, 'FORCED_GO_AROUND', ctx.tuning.forcedGoAroundStress, { flight: f, detail: reason });
     ctx.state.stats.goArounds++;
     const reasons = ctx.state.report.forcedGoAroundReasons;
     reasons[reason] = (reasons[reason] ?? 0) + 1;

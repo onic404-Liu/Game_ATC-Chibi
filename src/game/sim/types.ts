@@ -1,7 +1,7 @@
 // 模擬核心共用型別。
 import { StageDef } from '../stage1';
 import { GameTuning } from '../tuning';
-import { GameState, RadioRole } from '../types';
+import { GameState, RadioRole, StressEvent } from '../types';
 import { ModelLiveSpec } from './modelSpec';
 
 export type SoundCue =
@@ -18,6 +18,8 @@ export type SoundCue =
 
 export interface SimCallbacks {
   onSound?: (cue: SoundCue) => void;
+  /** 壓力增加時觸發（每次事件一次），供 HUD 做畫面回饋。 */
+  onStress?: (e: StressEvent) => void;
   onRadioSpeak?: (text: string, role: RadioRole) => void;
 }
 

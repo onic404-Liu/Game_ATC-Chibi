@@ -179,7 +179,17 @@ export interface GameStats {
   maxCombo: number;
 }
 
+/** 一次壓力增加事件：HUD 依此做畫面回饋，結算回顧依此列出時間線。 */
+export interface StressEvent {
+  at: number; // 發生時刻（elapsed seconds）
+  amount: number; // 增加的壓力百分點（>0）
+  source: StressSource;
+  callsign?: string; // 造成壓力的班機
+  detail?: string; // 補充原因，例如重飛原因「跑道佔用中」
+}
+
 export interface ReportState {
+  stressLog: StressEvent[];
   stressAdded: Record<StressSource, number>;
   stressRelieved: number;
   peakStress: number;
