@@ -1516,3 +1516,66 @@ dialog::backdrop {
   margin: 8px 0 0;
   font-size: 13px;
 }
+
+/* ===== 無線電對話：可點擊展開的歷史列表 ===== */
+.radio-bar {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.radio-bar[data-role='pilot'] .radio-badge { background: #6ab7ff; color: #06223f; }
+.radio-bar[data-role='event'] .radio-badge { background: #ffd24d; color: #3a2a00; }
+.radio-expand {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9fc4ff;
+}
+.radio-bar.is-expanded .radio-expand { color: #ffe04d; }
+
+.radio-history {
+  position: absolute;
+  right: 64px;
+  bottom: 62px;
+  width: min(470px, calc(100% - 492px));
+  max-height: min(46%, 360px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 23, 48, 0.94);
+  border: 2px solid #4d73b5;
+  border-radius: 12px;
+  z-index: 7;
+  pointer-events: auto;
+  color: #e6f2ff;
+}
+.radio-history[hidden] { display: none; }
+.radio-history-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(120, 160, 220, 0.35);
+}
+.radio-history-status { flex: 1; font-size: 11px; color: #9fc4ff; }
+.radio-history-close {
+  background: none;
+  border: none;
+  color: #cfe1ff;
+  cursor: pointer;
+  font-size: 13px;
+}
+.radio-history-list {
+  overflow-y: auto;
+  padding: 6px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rh-item { font-size: 12px; line-height: 1.35; padding-left: 8px; border-left: 3px solid #4d73b5; }
+.rh-head { font-size: 10px; font-weight: 800; color: #8fb2e8; }
+.rh-en { font-size: 11px; font-style: italic; color: #9fb4d4; }
+.rh-tower { border-left-color: #2bd47d; }
+.rh-pilot { border-left-color: #6ab7ff; margin-left: 14px; }
+.rh-event { border-left-color: #ffd24d; margin-left: 14px; color: #ffeaa6; }
+.rh-event .rh-zh::before { content: '▶ '; }
+.rh-warn { border-left-color: #ff6b6b; }

@@ -3,7 +3,8 @@ import { AIRLINES, findGroundPath, GATE_AIRLINE, GATE_ORDER } from '../map';
 import { Flight, GateId } from '../types';
 import { SimContext } from './types';
 import { selectFlight, getSelectedFlight } from './selection';
-import { pushRadio, emitSound } from './radio';
+import { pushExchange, emitSound } from './radio';
+import { spokenCallsign, spokenDigits } from './phraseology';
 
 export function clickGatePill(ctx: SimContext, gateId: GateId): void {
   const gate = ctx.state.gates[gateId];
@@ -38,12 +39,22 @@ export function clickGatePill(ctx: SimContext, gateId: GateId): void {
   }
 
   emitSound(ctx, 'click');
-  pushRadio(ctx, 
-    'GND',
-    `[GND] ${sel.callsign} 改派停靠 ${gateId}${sel.isColorMatched ? ' (★同色門)' : ''}。`,
-    `${sel.callsign}, taxi to gate ${gateId.replace('G', '')}.`,
-    sel.isColorMatched ? 'success' : 'info'
-  );
+  const cs = spokenCallsign(sel.callsign);
+  const gateNo = spokenDigits(gateId.replace('G', ''));
+  pushExchange(ctx, {
+    sender: 'GND',
+    callsign: sel.callsign,
+    tower: {
+      text: `[GND] ${sel.callsign}，改派停靠 ${gateId}。`,
+      spoken: `${cs}, taxi to gate ${gateNo}.`,
+    },
+    pilot: {
+      text: `[${sel.callsign}] 復誦：停靠 ${gateId}。`,
+      spoken: `Gate ${gateNo}, ${cs}.`,
+    },
+    action: `${sel.callsign} 改往 ${gateId}${sel.isColorMatched ? '（同色門）' : ''}`,
+    tone: sel.isColorMatched ? 'success' : 'info',
+  });
 }
 
 export function assignBestGate(ctx: SimContext, f: Flight): void {

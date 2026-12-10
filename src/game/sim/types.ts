@@ -1,7 +1,7 @@
 // 模擬核心共用型別。
 import { StageDef } from '../stage1';
 import { GameTuning } from '../tuning';
-import { GameState } from '../types';
+import { GameState, RadioRole } from '../types';
 import { ModelLiveSpec } from './modelSpec';
 
 export type SoundCue =
@@ -18,7 +18,7 @@ export type SoundCue =
 
 export interface SimCallbacks {
   onSound?: (cue: SoundCue) => void;
-  onRadioSpeak?: (text: string) => void;
+  onRadioSpeak?: (text: string, role: RadioRole) => void;
 }
 
 /** 各模組函式操作的模擬器上下文（由 AtcSimulation 實作；reset 時 state 會被整個換掉，所以一律經由 ctx 讀取）。 */

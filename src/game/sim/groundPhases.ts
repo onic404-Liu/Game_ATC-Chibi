@@ -3,6 +3,7 @@ import { findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandTo
 import { Flight, GateId } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { pushRadio, emitSound } from './radio';
+import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, addStress } from './scoring';
 import { assignBestGate } from './airportResources';
@@ -96,9 +97,10 @@ export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void 
     emitSound(ctx, 'newFlight');
     pushRadio(ctx, 
       'DEL',
-      `[DEL] ${f.callsign} 登機整備完成，停泊於 ${f.assignedGate} 請求後推滑行。`,
-      `${f.callsign} ready for pushback.`,
-      'info'
+      `[DEL] ${f.callsign} 整備完成，停在 ${f.assignedGate}，請求後推。`,
+      `Island ground, ${spokenCallsign(f.callsign)}, ready for pushback.`,
+      'info',
+      'pilot'
     );
   }
 }
@@ -146,9 +148,10 @@ export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     emitSound(ctx, 'newFlight');
     pushRadio(ctx, 
       'TWR',
-      `[TWR] ${f.callsign} 已抵達跑道 ${f.assignedRunway} 外等待線，準備起飛！`,
-      `${f.callsign} holding short runway ${f.assignedRunway}.`,
-      'info'
+      `[TWR] ${f.callsign} 已停在跑道 ${f.assignedRunway} 等待線，請求起飛。`,
+      `${spokenCallsign(f.callsign)}, holding short runway ${spokenRunway(f.assignedRunway)}.`,
+      'info',
+      'pilot'
     );
   }
 }
