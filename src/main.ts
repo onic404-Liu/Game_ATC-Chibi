@@ -3,6 +3,7 @@ import { SoundEngine } from './audio/sound';
 import { AIRLINES, GATE_ORDER } from './game/map';
 import { AtcSimulation } from './game/simulation';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { createStressFeedback } from './ui/stressFeedback';
 import { buildReview } from './game/review';
 import { STAGE_1 } from './game/stage1';
 import { CatMood, Flight, GateId } from './game/types';
@@ -26,10 +27,19 @@ sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 const renderer = new IslandCanvasRenderer();
 renderer.tuning = { ...initialTuning };
 
+// 壓力回饋（sim 的 onStress 會呼叫它；DOM 元素在 index.html 已存在，腳本在 body 尾端執行）
+const stressFeedback = createStressFeedback({
+  shell: document.getElementById('app') as HTMLElement,
+  flash: document.getElementById('stress-flash') as HTMLElement,
+  plaque: document.getElementById('plaque-stress') as HTMLElement,
+  toasts: document.getElementById('stress-toasts') as HTMLElement,
+});
+
 const sim = new AtcSimulation(
   STAGE_1,
   {
     onSound: (cue) => sound.play(cue),
+    onStress: (e) => stressFeedback.show(e),
     onRadioSpeak: (text, role) => sound.speakRadio(text, role),
   },
   initialTuning
@@ -113,6 +123,7 @@ const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
   onResetStage: () => {
     sound.play('click');
     sim.reset();
+    stressFeedback.clear();
     sound.clearSpeech();
     resultShown = false;
     lastUiFingerprint = '';
@@ -224,6 +235,7 @@ btnPause.addEventListener('click', () => {
 btnRestart.addEventListener('click', () => {
   sound.play('click');
   sim.reset();
+  stressFeedback.clear();
   sound.clearSpeech();
   resultShown = false;
   lastUiFingerprint = '';
@@ -288,6 +300,7 @@ resultDialog.addEventListener('close', () => {
   resultDialog.returnValue = '';
   if (val === 'replay') {
     sim.reset();
+    stressFeedback.clear();
     sound.clearSpeech();
     resultShown = false;
     lastUiFingerprint = '';

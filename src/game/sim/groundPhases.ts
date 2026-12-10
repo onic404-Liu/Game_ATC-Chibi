@@ -5,7 +5,7 @@ import { SimContext, PhaseEnv } from './types';
 import { pushRadio, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
-import { awardTakeoffScore, addScore, addStress } from './scoring';
+import { awardTakeoffScore, addScore, relieveStress, stepWaitStress } from './scoring';
 import { stepGroundTaxi } from './taxi';
 
 function incrementCallsign(callsign: string): string {
@@ -107,7 +107,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
       );
       addScore(ctx, matchBonus);
       ctx.state.stats.colorMatches++;
-      addStress(ctx, -ctx.tuning.colorMatchStressRelief);
+      relieveStress(ctx, ctx.tuning.colorMatchStressRelief);
       f.visualMood = 'happy';
       f.moodTimer = ctx.tuning.planeMoodSec;
       addPopup(ctx, f.pos, `★同色停靠 +${matchBonus}!`, '#ffd24d');
@@ -121,10 +121,8 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 export function stepTaxiWait(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.waitTimer += env.dt;
-  if (f.waitTimer > ctx.tuning.taxiAssignPatienceSec) {
-    f.visualMood = 'sweat';
-    addStress(ctx, 0.7 * ctx.tuning.waitStressRateMult * env.dt, 'WAIT_TAXI_ASSIGN');
-  }
+  if (f.waitTimer > ctx.tuning.taxiAssignPatienceSec) f.visualMood = 'sweat';
+  stepWaitStress(ctx, f, env.dt, ctx.tuning.taxiAssignPatienceSec, 0.7, 'WAIT_TAXI_ASSIGN');
 }
 
 export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
@@ -153,7 +151,7 @@ export function stepReadyDeparture(ctx: SimContext, f: Flight, env: PhaseEnv): v
   f.waitTimer += dt;
   if (f.waitTimer > ctx.tuning.groundPatienceSec) {
     f.visualMood = 'sweat';
-    addStress(ctx, 0.65 * ctx.tuning.waitStressRateMult * dt, 'WAIT_READY_DEP');
+    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.65, 'WAIT_READY_DEP');
   }
 }
 
@@ -204,7 +202,7 @@ export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.waitTimer += dt;
   if (f.waitTimer > ctx.tuning.groundPatienceSec) {
     f.visualMood = 'sweat';
-    addStress(ctx, 0.7 * ctx.tuning.waitStressRateMult * dt, 'WAIT_HOLD_SHORT');
+    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.7, 'WAIT_HOLD_SHORT');
   }
 }
 
