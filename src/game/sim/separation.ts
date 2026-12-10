@@ -288,6 +288,11 @@ export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {
   const range = ctx.tuning.groundYieldDistPx + 14;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || !GROUND_ACTIVE.has(o.phase) || o.phase === 'PUSHBACK') continue;
+    // 兩機要搶同一個下一節點，而且對方過了那個節點之後要走到我現在站的節點：
+    // 節點間距很短（例如 C2／TX_G2 只差 7px）時，對方不在我的折線上，下面的迎面判斷抓不到，會互等。
+    const mine = f.taxiPath[0];
+    const afterMerge = mine !== undefined ? o.taxiPath.indexOf(mine) : -1;
+    if (afterMerge >= 0 && f.currentTaxiNode && o.taxiPath.slice(afterMerge + 1).includes(f.currentTaxiNode) && distance(f.pos, o.pos) < range && losesHeadOn(f, o)) return o;
     const { s, d } = project(poly, o.pos);
     if (d > LANE_TOL || s <= 1e-6 || s > range) continue;
     const next = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;

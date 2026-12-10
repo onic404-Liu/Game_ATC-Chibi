@@ -6,7 +6,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushExchange, pushRadio, emitSound } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
-import { isRunwayOccupied } from './airportResources';
+import { hasQueueBehind, isRunwayOccupied } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
 import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
@@ -157,6 +157,7 @@ export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: Runw
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'HOLD_SHORT' || f.assignedRunway === runway) return;
   if (isRunwayLocked(ctx, runway)) return;
+  if (hasQueueBehind(ctx, f)) return;
 
   f.assignedRunway = runway;
   const startNode = f.currentTaxiNode ?? 'HOLD_09';

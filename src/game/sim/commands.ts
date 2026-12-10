@@ -2,7 +2,7 @@
 import { AIRLINES, GATE_AIRLINE, GATE_ORDER, gateWithShape } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
-import { assignGate, isGateAvailableFor, isRunwayOccupied } from './airportResources';
+import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
@@ -177,6 +177,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     const rwyBusy = isRunwayOccupied(ctx, flight.id);
     const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
     const otherNote = runwayNote(ctx, otherRwy, 'push');
+    const queued = hasQueueBehind(ctx, flight);
     return [
       {
         slot: 0,
@@ -198,9 +199,9 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       {
         slot: 1,
         label: `改道滑往 RWY ${otherRwy}`,
-        subLabel: otherNote.locked ? otherNote.sub : rec === otherRwy ? '★切換逆風跑道' : otherNote.tailwind ? '改走另一端（順風）' : '改走另一端',
-        variant: otherNote.locked ? 'disabled' : rec === otherRwy ? 'blue' : 'slate',
-        enabled: !otherNote.locked,
+        subLabel: otherNote.locked ? otherNote.sub : queued ? '後方有班機排隊，無法掉頭' : rec === otherRwy ? '★切換逆風跑道' : otherNote.tailwind ? '改走另一端（順風）' : '改走另一端',
+        variant: otherNote.locked || queued ? 'disabled' : rec === otherRwy ? 'blue' : 'slate',
+        enabled: !otherNote.locked && !queued,
         onExecute: () => rerouteHoldShort(ctx, flight.id, otherRwy),
       },
       {
