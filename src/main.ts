@@ -2,17 +2,31 @@ import './style.css';
 import { SoundEngine } from './audio/sound';
 import { AIRLINES, GATE_ORDER } from './game/map';
 import { AtcSimulation } from './game/simulation';
-import { STAGE_1_TARGETS } from './game/stage1';
+import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { CatMood, Flight, GateId } from './game/types';
+import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
+import { TuningPanelController } from './ui/tuningPanel';
 
+applyUiAssetCssVars();
+assets.preloadCanvasAssets();
+
+const initialTuning = loadTuning();
 const sound = new SoundEngine();
+sound.speechRate = initialTuning.radioSpeechRate;
+sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
+
 const renderer = new IslandCanvasRenderer();
-const sim = new AtcSimulation({
-  onSound: (cue) => sound.play(cue),
-  onRadioSpeak: (text) => sound.speakRadio(text),
-});
+renderer.tuning = { ...initialTuning };
+
+const sim = new AtcSimulation(
+  {
+    onSound: (cue) => sound.play(cue),
+    onRadioSpeak: (text) => sound.speakRadio(text),
+  },
+  initialTuning
+);
 
 // DOM references
 const islandCanvas = document.getElementById('island-canvas') as HTMLCanvasElement;
@@ -22,7 +36,7 @@ const pauseBadge = document.getElementById('pause-badge') as HTMLDivElement;
 const hudTimer = document.getElementById('hud-timer') as HTMLElement;
 const hudScore = document.getElementById('hud-score') as HTMLElement;
 const hudCombo = document.getElementById('hud-combo') as HTMLElement;
-const hudStressEmoji = document.getElementById('hud-stress-emoji') as HTMLElement;
+const hudStressEmoji = document.getElementById('hud-stress-emoji') as HTMLImageElement;
 const hudStressPct = document.getElementById('hud-stress-pct') as HTMLElement;
 const hudStressBar = document.getElementById('hud-stress-bar') as HTMLElement;
 
@@ -32,6 +46,7 @@ const hudCounts = document.getElementById('hud-counts') as HTMLElement;
 
 const catPortrait = document.getElementById('cat-portrait') as HTMLImageElement;
 const catMessage = document.getElementById('cat-message') as HTMLElement;
+const radioBar = document.querySelector('.radio-bar') as HTMLElement;
 const radioText = document.getElementById('radio-text') as HTMLElement;
 
 const gatesRow = document.getElementById('gates-row') as HTMLDivElement;
@@ -44,30 +59,139 @@ const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
+const btnNoFail = document.getElementById('btn-nofail') as HTMLButtonElement;
+const btnTuning = document.getElementById('btn-tuning') as HTMLButtonElement;
+const badgeTuningCount = document.getElementById('badge-tuning-count') as HTMLSpanElement;
+const tuningHost = document.getElementById('tuning-panel-host') as HTMLElement;
 const btnZoom = document.getElementById('btn-zoom') as HTMLButtonElement;
 const btnFast = document.getElementById('btn-fast') as HTMLButtonElement;
 
+const badgePause = document.getElementById('badge-pause') as HTMLSpanElement;
+const badgeSpeed = document.getElementById('badge-speed') as HTMLSpanElement;
+const badgeAudio = document.getElementById('badge-audio') as HTMLSpanElement;
+const badgeFast = document.getElementById('badge-fast') as HTMLSpanElement;
+
 const helpDialog = document.getElementById('help-dialog') as HTMLDialogElement;
 const resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
+const resultCat = document.getElementById('result-cat') as HTMLImageElement;
 const resultTitle = document.getElementById('result-dialog-title') as HTMLElement;
 const resultStars = document.getElementById('result-stars') as HTMLElement;
 const resultSubtitle = document.getElementById('result-subtitle') as HTMLElement;
 const resultStats = document.getElementById('result-stats') as HTMLElement;
 
-// Cat portrait asset paths with clean SVG fallback if image fails
-const CAT_SRC: Record<CatMood, string> = {
-  normal: 'assets/cat_normal.jpg',
-  happy: 'assets/cat_happy.jpg',
-  alert: 'assets/cat_alert.jpg',
-};
-let lastCatMood: CatMood = 'normal';
-catPortrait.addEventListener('error', () => {
-  catPortrait.src =
-    'data:image/svg+xml;utf8,' +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#d9f6ff"/><circle cx="50" cy="54" r="28" fill="#f7a852" stroke="#241b16" stroke-width="4"/><circle cx="40" cy="52" r="4" fill="#241b16"/><circle cx="60" cy="52" r="4" fill="#241b16"/></svg>`
-    );
+function updateTuningBadge(tuning: GameTuning): void {
+  const count = getModifiedKeys(tuning).length;
+  badgeTuningCount.hidden = count === 0;
+  badgeTuningCount.textContent = String(count);
+}
+
+function applyTuning(next: GameTuning): void {
+  sim.setTuning(next);
+  renderer.tuning = { ...next };
+  sound.speechRate = next.radioSpeechRate;
+  sound.speechCooldownMs = next.radioCooldownSec * 1000;
+  saveTuning(next);
+  updateTuningBadge(next);
+  btnNoFail.classList.toggle('is-on', next.noFail);
+  const nfLabel = btnNoFail.querySelector('span');
+  if (nfLabel) nfLabel.textContent = next.noFail ? '不會失敗：開' : '不會失敗：關';
+  lastUiFingerprint = '';
+}
+
+const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
+  onChange: (next) => applyTuning(next),
+  onResetStage: () => {
+    sound.play('click');
+    sim.reset();
+    resultShown = false;
+    lastUiFingerprint = '';
+  },
+  onSpawnHolding: (model) => {
+    sim.debugSpawnHolding(model);
+    lastUiFingerprint = '';
+  },
+  onSpawnTakeoff: () => {
+    sim.debugSpawnTakeoffReady();
+    lastUiFingerprint = '';
+  },
+  onTestMessage: () => {
+    sim.debugTriggerMessageTest();
+    lastUiFingerprint = '';
+  },
+  onToggleThunder: () => {
+    sim.debugToggleThundercloud();
+    lastUiFingerprint = '';
+  },
 });
+updateTuningBadge(sim.tuning);
+if (sim.tuning.noFail) {
+  btnNoFail.classList.add('is-on');
+  const nf0 = btnNoFail.querySelector('span');
+  if (nf0) nf0.textContent = '不會失敗：開';
+}
+
+// Pre-mount all 4 cat mood portraits and 3 stress face icons at startup so switching moods
+// toggles `.hidden` cleanly without re-fetching images mid-session.
+const CAT_FALLBACK_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#d9f6ff"/><circle cx="50" cy="54" r="28" fill="#f7a852" stroke="#241b16" stroke-width="4"/><circle cx="40" cy="52" r="4" fill="#241b16"/><circle cx="60" cy="52" r="4" fill="#241b16"/></svg>`
+  );
+
+function attachCatFallback(img: HTMLImageElement): void {
+  img.addEventListener('error', () => {
+    if (!img.src.startsWith('data:image/svg')) {
+      img.src = CAT_FALLBACK_SVG;
+    }
+  });
+}
+
+attachCatFallback(catPortrait);
+catPortrait.src = ASSET_URLS.cat_normal;
+
+const catRing = catPortrait.parentElement as HTMLElement;
+const createMountedCatImg = (mood: CatMood): HTMLImageElement => {
+  const img = document.createElement('img');
+  img.alt = '貓咪管制教官';
+  img.hidden = true;
+  attachCatFallback(img);
+  img.src =
+    mood === 'happy'
+      ? ASSET_URLS.cat_happy
+      : mood === 'alert'
+      ? ASSET_URLS.cat_alert
+      : ASSET_URLS.cat_victory;
+  catRing.appendChild(img);
+  return img;
+};
+
+const catImgs: Record<CatMood, HTMLImageElement> = {
+  normal: catPortrait,
+  happy: createMountedCatImg('happy'),
+  alert: createMountedCatImg('alert'),
+  victory: createMountedCatImg('victory'),
+};
+
+type StressTier = 'happy' | 'sweat' | 'angry';
+const createMountedStressImg = (tier: StressTier): HTMLImageElement => {
+  const img = document.createElement('img');
+  img.className = 'stress-face-icon';
+  img.alt = '壓力狀態';
+  img.hidden = true;
+  img.src = tier === 'sweat' ? ASSET_URLS.ui_stress_sweat : ASSET_URLS.ui_stress_angry;
+  hudStressEmoji.insertAdjacentElement('afterend', img);
+  return img;
+};
+
+hudStressEmoji.src = ASSET_URLS.ui_stress_happy;
+const stressImgs: Record<StressTier, HTMLImageElement> = {
+  happy: hudStressEmoji,
+  sweat: createMountedStressImg('sweat'),
+  angry: createMountedStressImg('angry'),
+};
+
+let lastCatMood: CatMood = 'normal';
+let lastStressTier: StressTier = 'happy';
 
 // UI interaction handlers
 islandCanvas.addEventListener('click', (e) => {
@@ -99,7 +223,18 @@ btnFast.addEventListener('click', handleSpeedCycle);
 
 btnAudio.addEventListener('click', () => {
   const mode = sound.cycleMode();
-  btnAudio.textContent = mode === 'ALL' ? '🔊' : mode === 'SFX_ONLY' ? '🔔' : '🔇';
+  if (mode === 'ALL') {
+    badgeAudio.hidden = true;
+    btnAudio.classList.remove('is-muted');
+  } else if (mode === 'SFX_ONLY') {
+    badgeAudio.hidden = false;
+    badgeAudio.textContent = '🔔';
+    btnAudio.classList.remove('is-muted');
+  } else {
+    badgeAudio.hidden = false;
+    badgeAudio.textContent = '🔇';
+    btnAudio.classList.add('is-muted');
+  }
   btnAudio.title = mode === 'ALL' ? '音效＋無線電語音' : mode === 'SFX_ONLY' ? '僅音效 (靜音語音)' : '靜音';
 });
 
@@ -116,6 +251,19 @@ btnHelp.addEventListener('click', () => {
   lastUiFingerprint = '';
 });
 
+btnNoFail.addEventListener('click', () => {
+  sound.play('click');
+  const next = { ...sim.tuning, noFail: !sim.tuning.noFail };
+  applyTuning(next);
+  tuningPanel.setTuning(next);
+});
+
+btnTuning.addEventListener('click', () => {
+  sound.play('click');
+  const open = tuningPanel.toggle();
+  btnTuning.classList.toggle('is-open', open);
+});
+
 helpDialog.addEventListener('close', () => {
   helpDialog.returnValue = '';
 });
@@ -130,13 +278,29 @@ resultDialog.addEventListener('close', () => {
   }
 });
 
-// Keyboard shortcuts: Space pause, 1-4 execute context command
+// Keyboard shortcuts: Space pause, 1-4 execute context command, T toggle tuning panel
 window.addEventListener('keydown', (e) => {
   if (helpDialog.open || resultDialog.open) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    (target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+
   if (e.code === 'Space') {
     e.preventDefault();
     sim.togglePause();
     lastUiFingerprint = '';
+  } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    sound.play('click');
+    const open = tuningPanel.toggle();
+    btnTuning.classList.toggle('is-open', open);
   } else if (e.key >= '1' && e.key <= '4') {
     const idx = parseInt(e.key, 10) - 1;
     const cmds = sim.getContextCommands(sim.getSelectedFlight());
@@ -196,26 +360,45 @@ function syncDomHud(): void {
   const stressInt = Math.round(st.stress);
   hudStressPct.textContent = `${stressInt}%`;
   hudStressBar.style.width = `${stressInt}%`;
-  hudStressEmoji.textContent = stressInt >= 70 ? '😫' : stressInt >= 35 ? '😰' : '😊';
+
+  const stressTier: StressTier =
+    stressInt >= 70 ? 'angry' : stressInt >= 35 ? 'sweat' : 'happy';
+  if (stressTier !== lastStressTier) {
+    lastStressTier = stressTier;
+    for (const key of ['happy', 'sweat', 'angry'] as const) {
+      stressImgs[key].hidden = key !== stressTier;
+    }
+  }
 
   pauseBadge.hidden = !st.isPaused;
-  btnPause.textContent = st.isPaused ? '▶' : '⏸';
+  badgePause.hidden = !st.isPaused;
   btnPause.classList.toggle('is-active', st.isPaused);
-  btnSpeed.textContent = `${st.simSpeed}▶`;
-  btnFast.classList.toggle('is-active', st.simSpeed > 1);
+
+  const effSpeed = sim.getEffectiveTimeScale();
+  const speedTxt = `${Number(effSpeed.toFixed(2))}x`;
+  badgeSpeed.textContent = speedTxt;
+  badgeFast.textContent = speedTxt;
+  const isSpeedCustom = Math.abs(effSpeed - 1) > 0.01;
+  btnSpeed.classList.toggle('is-active', isSpeedCustom);
+  btnFast.classList.toggle('is-active', isSpeedCustom);
 
   hudWindDeg.textContent = `${String(st.wind.directionDeg).padStart(3, '0')}° / ${st.wind.speedKt} kt`;
   hudWindRwy.textContent = `★推薦進場 RWY ${st.wind.recommendedRunway}`;
 
   if (st.catMood !== lastCatMood) {
     lastCatMood = st.catMood;
-    catPortrait.src = CAT_SRC[st.catMood];
+    for (const key of ['normal', 'happy', 'alert', 'victory'] as const) {
+      catImgs[key].hidden = key !== st.catMood;
+    }
   }
   catMessage.textContent = st.catMessage;
 
   if (st.radioLog[0]) {
     radioText.textContent = st.radioLog[0].text;
   }
+  radioBar.classList.toggle('is-stale', st.radioAge > sim.tuning.radioHoldSec);
+
+  btnTuning.classList.toggle('is-open', tuningPanel.getIsOpen());
 
   // Structural fingerprint to avoid unnecessary DOM rebuilds on 60fps frames
   const fp = [
@@ -258,7 +441,9 @@ function renderGatesAndStrips(): void {
     btn.type = 'button';
     btn.className = 'gate-pill';
     btn.style.borderColor = info.color;
-    btn.style.background = occFlight ? `${info.color}38` : 'rgba(15, 28, 58, 0.88)';
+    btn.style.background = occFlight
+      ? `linear-gradient(180deg, ${info.color}55, ${info.color}30), #122146`
+      : 'rgba(15, 28, 58, 0.96)';
     btn.title = occFlight
       ? `點擊選取 ${occFlight.callsign}`
       : `點擊指派已選到場機前往 ${gid} (${info.nameZh}專屬門)`;
@@ -409,17 +594,22 @@ function renderCommandDeck(): void {
 
 function showResultModal(): void {
   const st = sim.state;
+  const t3 = sim.tuning.targetScore3Star;
+  const t2 = Math.round(t3 * (1400 / 2200));
+  const t1 = Math.round(t3 * (600 / 2200));
   const stars =
     st.isGameOver
       ? 0
-      : st.score >= STAGE_1_TARGETS[2]
+      : st.score >= t3
       ? 3
-      : st.score >= STAGE_1_TARGETS[1]
+      : st.score >= t2
       ? 2
-      : st.score >= STAGE_1_TARGETS[0]
+      : st.score >= t1
       ? 1
       : 1;
 
+  attachCatFallback(resultCat);
+  resultCat.src = catImgs[st.isVictory ? 'victory' : 'alert'].src;
   resultTitle.textContent = st.isVictory ? '🎉 Stage 1 執勤圓滿達成！' : '💦 塔台壓力過高';
   resultStars.textContent = stars === 3 ? '★★★' : stars === 2 ? '★★☆' : stars === 1 ? '★☆☆' : '☆☆☆';
   resultSubtitle.textContent = st.isVictory

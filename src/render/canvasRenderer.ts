@@ -8,6 +8,8 @@ import {
   WORLD_WIDTH,
 } from '../game/map';
 import { Flight, GameState, Vec2 } from '../game/types';
+import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
+import { assets, AssetKey } from './assets';
 import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
 import { BODY_FRAMES, Expression, PlaneSpriteAtlas } from './planeSprites';
 
@@ -16,6 +18,7 @@ const OUTLINE = '#2a221d';
 
 export class IslandCanvasRenderer {
   public zoomMode: 'NORMAL' | 'ZOOM_ISLAND' = 'NORMAL';
+  public tuning: GameTuning = { ...DEFAULT_TUNING };
   private readonly sprites = new PlaneSpriteAtlas();
 
   public toggleZoom(): 'NORMAL' | 'ZOOM_ISLAND' {
@@ -30,7 +33,7 @@ export class IslandCanvasRenderer {
     const worldPt = this.screenToWorld(sx, sy);
 
     let best: Flight | null = null;
-    let bestDist = 42;
+    let bestDist = this.tuning.clickHitRadiusPx;
     for (const f of state.flights) {
       if (f.phase === 'RADAR_INBOUND' || f.phase === 'COMPLETED') continue;
       const hitPos = { x: f.pos.x, y: f.pos.y - f.altitude * 16 };
@@ -45,9 +48,9 @@ export class IslandCanvasRenderer {
 
   private screenToWorld(sx: number, sy: number): Vec2 {
     if (this.zoomMode === 'NORMAL') return { x: sx, y: sy };
-    const cx = 590;
-    const cy = 445;
-    const z = 1.26;
+    const cx = 575;
+    const cy = 465;
+    const z = this.tuning.islandZoomScale;
     return {
       x: cx + (sx - cx) / z,
       y: cy + (sy - cy) / z,
@@ -74,10 +77,11 @@ export class IslandCanvasRenderer {
 
     // Apply subtle zoom-in toward island if toggled
     if (this.zoomMode === 'ZOOM_ISLAND') {
+      const z = this.tuning.islandZoomScale;
       ctx.save();
-      ctx.translate(590, 445);
-      ctx.scale(1.26, 1.26);
-      ctx.translate(-590, -445);
+      ctx.translate(575, 465);
+      ctx.scale(z, z);
+      ctx.translate(-575, -465);
     }
 
     // 2. Kawaii 2.5D Isometric Island, Runway, Taxiways, Gates, Terminal, Towers
@@ -179,7 +183,12 @@ export class IslandCanvasRenderer {
     const elevation = f.altitude * 16;
     const drawX = f.pos.x;
     const drawY = f.pos.y - elevation;
-    const modelScale = f.model === 'DH8B' ? 0.88 : f.model === 'B777' ? 1.18 : 1.0;
+    const modelScale =
+      f.model === 'DH8B'
+        ? this.tuning.dh8bVisualScale
+        : f.model === 'B777'
+        ? this.tuning.b777VisualScale
+        : this.tuning.b737VisualScale;
 
     // Drop shadow: shrinks and fades with altitude
     {
@@ -192,15 +201,25 @@ export class IslandCanvasRenderer {
       ctx.restore();
     }
 
-    // Golden selection star ring
+    // Golden star selection ring
     if (isSelected) {
-      ctx.save();
-      ctx.strokeStyle = '#ffe552';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(drawX, drawY, 27 * modelScale + Math.sin(nowSec * 6) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      const ringImg = assets.get('vfx_select_ring');
+      if (ringImg) {
+        const size = 74 * modelScale;
+        ctx.save();
+        ctx.translate(drawX, drawY);
+        ctx.rotate(nowSec * 0.7);
+        ctx.drawImage(ringImg, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.strokeStyle = '#ffe552';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(drawX, drawY, 27 * modelScale + Math.sin(nowSec * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // SOS blinking red aura
@@ -210,21 +229,21 @@ export class IslandCanvasRenderer {
       ctx.strokeStyle = `rgba(255, 72, 72, ${pulse})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(drawX, drawY, 24 * modelScale, 0, Math.PI * 2);
+      ctx.arc(drawX, drawY, 25 * modelScale, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Sprite-based chibi plane: body frame + face overlay + procedural motion
+    // Sprite-based chibi plane + procedural motion
     const anim = this.animatePlane(f, nowSec);
     const facingLeft = Math.cos(f.heading) < -0.15;
-    const bodySprite = this.sprites.body({
-      airline: f.airline,
-      model: f.model,
-      vip: f.special === 'VIP',
-      gearDown: anim.gearDown,
-      frame: anim.frame,
-    });
+    const planeKey: AssetKey =
+      f.special === 'VIP'
+        ? 'plane_vip'
+        : f.special === 'SOS'
+        ? 'plane_sos'
+        : (`plane_${f.airline}_${f.model}` as AssetKey);
+    const spriteImg = assets.get(planeKey);
 
     ctx.save();
     ctx.translate(drawX, drawY + anim.bob);
@@ -237,30 +256,86 @@ export class IslandCanvasRenderer {
     ctx.translate(0, -13);
 
     if (anim.speedLines > 0) this.drawSpeedLines(ctx, nowSec + anim.seed, anim.speedLines);
-    PlaneSpriteAtlas.blit(ctx, bodySprite);
-    PlaneSpriteAtlas.blit(ctx, this.sprites.face(anim.expression));
+
+    if (spriteImg) {
+      if (anim.gearDown) this.drawGearOverlay(ctx);
+
+      const baseW = 62;
+      const baseH = baseW * (spriteImg.naturalHeight / spriteImg.naturalWidth);
+      ctx.drawImage(spriteImg, -baseW / 2, -baseH / 2 - 2, baseW, baseH);
+
+      if (f.model === 'DH8B' && anim.engineOn) {
+        this.drawPropBlur(ctx, nowSec + anim.seed);
+      }
+
+      if (f.special === 'SOS') {
+        const siren = 0.35 + 0.65 * Math.abs(Math.sin(nowSec * 9));
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 70, 70, ${0.42 * siren})`;
+        ctx.beginPath();
+        ctx.arc(7, -16, 8 + siren * 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      const bodySprite = this.sprites.body({
+        airline: f.airline,
+        model: f.model,
+        vip: f.special === 'VIP',
+        gearDown: anim.gearDown,
+        frame: anim.frame,
+      });
+      PlaneSpriteAtlas.blit(ctx, bodySprite);
+      PlaneSpriteAtlas.blit(ctx, this.sprites.face(anim.expression));
+    }
+
     this.drawNavLights(ctx, f, nowSec + anim.seed, anim.engineOn);
     ctx.restore();
 
-    // Mood effects in screen space
-    if (anim.expression === 'happy') this.drawSparkles(ctx, drawX, drawY + anim.bob, nowSec + anim.seed, modelScale);
+    // Mood VFX overlays in screen space
+    if (anim.expression === 'happy') {
+      const burstImg = assets.get('vfx_star_burst');
+      if (burstImg) {
+        const pulse = 0.88 + 0.16 * Math.sin((nowSec + anim.seed) * 7);
+        const sz = 28 * modelScale * pulse;
+        const bx = drawX - (facingLeft ? -18 : 18) * modelScale;
+        const by = drawY + anim.bob - 20 * modelScale;
+        ctx.save();
+        ctx.globalAlpha = 0.92;
+        ctx.drawImage(burstImg, bx - sz / 2, by - sz / 2, sz, sz);
+        ctx.restore();
+      } else {
+        this.drawSparkles(ctx, drawX, drawY + anim.bob, nowSec + anim.seed, modelScale);
+      }
+    }
     if (anim.expression === 'sleepy') this.drawSnooze(ctx, drawX, drawY, nowSec + anim.seed, modelScale);
-    if (f.visualMood === 'sweat') {
-      const drip = ((nowSec + anim.seed) * 1.6) % 1;
-      const sx = drawX + (facingLeft ? -16 : 16) * modelScale;
-      const sy = drawY + anim.bob - 18 * modelScale + drip * 8;
-      ctx.save();
-      ctx.globalAlpha = 1 - drip * 0.6;
-      ctx.fillStyle = '#6bd4ff';
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - 5);
-      ctx.quadraticCurveTo(sx + 4, sy + 3, sx, sy + 5);
-      ctx.quadraticCurveTo(sx - 4, sy + 3, sx, sy - 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+    if (f.visualMood === 'sweat' || f.special === 'SOS' || f.phase === 'GO_AROUND') {
+      const sweatImg = assets.get('vfx_sweat');
+      if (sweatImg) {
+        const bobSweat = Math.sin((nowSec + anim.seed) * 6) * 2;
+        const sz = 20 * modelScale;
+        const sx = drawX + (facingLeft ? -19 : 19) * modelScale;
+        const sy = drawY + anim.bob - 15 * modelScale + bobSweat;
+        ctx.save();
+        ctx.drawImage(sweatImg, sx - sz / 2, sy - sz / 2, sz, sz);
+        ctx.restore();
+      } else {
+        const drip = ((nowSec + anim.seed) * 1.6) % 1;
+        const sx = drawX + (facingLeft ? -16 : 16) * modelScale;
+        const sy = drawY + anim.bob - 18 * modelScale + drip * 8;
+        ctx.save();
+        ctx.globalAlpha = 1 - drip * 0.6;
+        ctx.fillStyle = '#6bd4ff';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 5);
+        ctx.quadraticCurveTo(sx + 4, sy + 3, sx, sy + 5);
+        ctx.quadraticCurveTo(sx - 4, sy + 3, sx, sy - 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Callsign badge pill above plane
@@ -270,7 +345,7 @@ export class IslandCanvasRenderer {
     ctx.font = 'bold 11px "Fredoka", "Noto Sans TC", sans-serif';
     const w = ctx.measureText(label).width + 18;
     const bx = drawX - w / 2;
-    const by = drawY - 33 * modelScale;
+    const by = drawY - 35 * modelScale;
 
     ctx.fillStyle = isSelected ? '#ffe76b' : 'rgba(22, 33, 56, 0.85)';
     ctx.strokeStyle = isSelected ? '#9b6409' : info.color;
@@ -294,6 +369,54 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
+  private drawGearOverlay(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineCap = 'round';
+    for (const [gx, gy] of [
+      [-6, 15.5],
+      [-1, 16.5],
+      [12.5, 14.5],
+    ]) {
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 6);
+      ctx.lineTo(gx, gy);
+      ctx.stroke();
+
+      ctx.fillStyle = '#332d2b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#d4dce6';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawPropBlur(ctx: CanvasRenderingContext2D, t: number): void {
+    ctx.save();
+    const spin = 0.28 + 0.14 * Math.sin(t * 42);
+    for (const [px, py, rx, ry] of [
+      [-1.5, -1.5, 3.2, 10.5],
+      [23.5, -6, 2.5, 8.2],
+    ]) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${spin})`;
+      ctx.strokeStyle = `rgba(42, 34, 29, ${spin * 0.7})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private animatePlane(f: Flight, nowSec: number) {
     let seed = 0;
     for (let i = 0; i < f.id.length; i++) seed = (seed * 31 + f.id.charCodeAt(i)) % 997;
@@ -313,7 +436,8 @@ export class IslandCanvasRenderer {
     if (f.phase === 'CLIMB_OUT' || f.phase === 'GO_AROUND') pitch = -0.16;
     else if (f.phase === 'TAKEOFF_ROLL') {
       const p = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
-      pitch = p > 0.6 ? -0.18 * Math.min(1, (p - 0.6) / 0.25) : 0;
+      const pitchStart = Math.max(0.2, this.tuning.takeoffLiftoffAt - 0.12);
+      pitch = p > pitchStart ? -0.18 * Math.min(1, (p - pitchStart) / 0.25) : 0;
     } else if (f.phase === 'FINAL') pitch = 0.05;
 
     // Elastic squash on touchdown, gentle breathing at the gate
@@ -350,7 +474,7 @@ export class IslandCanvasRenderer {
     ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) {
       const phase = (t * 3 + i * 0.37) % 1;
-      const x0 = -24 - phase * 22;
+      const x0 = -28 - phase * 22;
       const y = -7 + i * 7;
       ctx.globalAlpha = 1 - phase;
       ctx.beginPath();
@@ -371,7 +495,7 @@ export class IslandCanvasRenderer {
       ctx.shadowColor = '#ff4040';
       ctx.shadowBlur = 8;
       ctx.beginPath();
-      ctx.arc(-2, -(f.model === 'B777' ? 13.5 : 13), 1.8, 0, Math.PI * 2);
+      ctx.arc(-2, -(f.model === 'B777' ? 14 : 13.5), 1.8, 0, Math.PI * 2);
       ctx.fill();
     }
     if (strobe && f.altitude > 0.04) {
@@ -379,7 +503,7 @@ export class IslandCanvasRenderer {
       ctx.shadowColor = '#ffffff';
       ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(-13, 11, 1.7, 0, Math.PI * 2);
+      ctx.arc(-14, 11, 1.7, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -429,14 +553,21 @@ export class IslandCanvasRenderer {
   }
 
   private drawSmokes(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const puffImg = assets.get('vfx_smoke_puff');
     for (const s of state.smokes) {
       const alpha = Math.max(0, 1 - s.age / s.duration);
       ctx.save();
-      ctx.globalAlpha = alpha * 0.75;
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
-      ctx.fill();
+      if (puffImg) {
+        const size = s.radius * 3.2;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.drawImage(puffImg, s.x - size / 2, s.y - size / 2, size, size * (puffImg.naturalHeight / puffImg.naturalWidth));
+      } else {
+        ctx.globalAlpha = alpha * 0.75;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

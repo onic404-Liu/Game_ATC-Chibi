@@ -68,23 +68,28 @@ export const AIRCRAFT_MODELS: Record<'DH8B' | 'B737' | 'B777', ModelSpec> = {
   },
 };
 
-// Gently tilted 2.5D isometric island coordinate mapper
-const ISLAND_CENTER = { x: 595, y: 455 };
-const ISLAND_W = 760;
-const ISLAND_H = 210;
-const ISLAND_SKEW = -48;
-const ISLAND_TILT = (-4.5 * Math.PI) / 180;
-const COS_TILT = Math.cos(ISLAND_TILT);
-const SIN_TILT = Math.sin(ISLAND_TILT);
+// Calibrated 2.5D isometric island coordinate mapper aligned to island_airport.png (cropped 906x496 from 70,52)
+export const ISLAND_SCALE = 0.98;
+export const ISLAND_PLACEMENT = {
+  x: 132,
+  y: 238,
+  w: 906 * ISLAND_SCALE,
+  h: 496 * ISLAND_SCALE,
+};
+
+const P0_WORLD = {
+  x: ISLAND_PLACEMENT.x + (515.5 - 70) * ISLAND_SCALE,
+  y: ISLAND_PLACEMENT.y + (266.5 - 52) * ISLAND_SCALE,
+};
+const U_WORLD = { x: 652.0 * ISLAND_SCALE, y: -147.5 * ISLAND_SCALE };
+const V_WORLD = { x: 221.3 * ISLAND_SCALE, y: 294.2 * ISLAND_SCALE };
 
 export function islandToWorld(u: number, v: number): Vec2 {
   const du = u - 0.5;
   const dv = v - 0.5;
-  const rx = du * ISLAND_W + dv * ISLAND_SKEW;
-  const ry = dv * ISLAND_H;
   return {
-    x: ISLAND_CENTER.x + rx * COS_TILT - ry * SIN_TILT,
-    y: ISLAND_CENTER.y + rx * SIN_TILT + ry * COS_TILT,
+    x: P0_WORLD.x + du * U_WORLD.x + dv * V_WORLD.x,
+    y: P0_WORLD.y + du * U_WORLD.y + dv * V_WORLD.y,
   };
 }
 
@@ -105,31 +110,31 @@ export interface GroundNode {
 export const GROUND_NODES: Record<string, GroundNode> = {
   // Runway points (v = 0.27)
   RWY_09_TH: { id: 'RWY_09_TH', pos: islandToWorld(0.10, 0.27), neighbors: ['RWY_C1', 'RWY_C2'], kind: 'runway' },
-  RWY_C1: { id: 'RWY_C1', pos: islandToWorld(0.15, 0.27), neighbors: ['RWY_09_TH', 'RWY_C2', 'C1'], kind: 'runway' },
-  RWY_C2: { id: 'RWY_C2', pos: islandToWorld(0.39, 0.27), neighbors: ['RWY_C1', 'RWY_C3', 'C2'], kind: 'runway' },
-  RWY_C3: { id: 'RWY_C3', pos: islandToWorld(0.61, 0.27), neighbors: ['RWY_C2', 'RWY_C4', 'C3'], kind: 'runway' },
-  RWY_C4: { id: 'RWY_C4', pos: islandToWorld(0.85, 0.27), neighbors: ['RWY_C3', 'RWY_27_TH', 'C4'], kind: 'runway' },
+  RWY_C1: { id: 'RWY_C1', pos: islandToWorld(0.165, 0.27), neighbors: ['RWY_09_TH', 'RWY_C2', 'C1'], kind: 'runway' },
+  RWY_C2: { id: 'RWY_C2', pos: islandToWorld(0.389, 0.27), neighbors: ['RWY_C1', 'RWY_C3', 'C2'], kind: 'runway' },
+  RWY_C3: { id: 'RWY_C3', pos: islandToWorld(0.611, 0.27), neighbors: ['RWY_C2', 'RWY_C4', 'C3'], kind: 'runway' },
+  RWY_C4: { id: 'RWY_C4', pos: islandToWorld(0.833, 0.27), neighbors: ['RWY_C3', 'RWY_27_TH', 'C4'], kind: 'runway' },
   RWY_27_TH: { id: 'RWY_27_TH', pos: islandToWorld(0.90, 0.27), neighbors: ['RWY_C4'], kind: 'runway' },
 
-  // Holding short nodes on connectors (v = 0.375)
-  HOLD_09: { id: 'HOLD_09', pos: islandToWorld(0.15, 0.38), neighbors: ['RWY_C1', 'C1'], kind: 'hold' },
-  HOLD_27: { id: 'HOLD_27', pos: islandToWorld(0.85, 0.38), neighbors: ['RWY_C4', 'C4'], kind: 'hold' },
+  // Holding short nodes on connectors (v = 0.38)
+  HOLD_09: { id: 'HOLD_09', pos: islandToWorld(0.165, 0.38), neighbors: ['RWY_C1', 'C1'], kind: 'hold' },
+  HOLD_27: { id: 'HOLD_27', pos: islandToWorld(0.833, 0.38), neighbors: ['RWY_C4', 'C4'], kind: 'hold' },
 
   // Parallel taxiway nodes (v = 0.50)
-  C1: { id: 'C1', pos: islandToWorld(0.15, 0.50), neighbors: ['HOLD_09', 'TX_G1'], kind: 'taxiway' },
-  TX_G1: { id: 'TX_G1', pos: islandToWorld(0.24, 0.50), neighbors: ['C1', 'C2', 'G1'], kind: 'taxiway' },
-  C2: { id: 'C2', pos: islandToWorld(0.39, 0.50), neighbors: ['TX_G1', 'TX_G2', 'RWY_C2'], kind: 'taxiway' },
-  TX_G2: { id: 'TX_G2', pos: islandToWorld(0.42, 0.50), neighbors: ['C2', 'TX_G3', 'G2'], kind: 'taxiway' },
-  TX_G3: { id: 'TX_G3', pos: islandToWorld(0.58, 0.50), neighbors: ['TX_G2', 'C3', 'G3'], kind: 'taxiway' },
-  C3: { id: 'C3', pos: islandToWorld(0.61, 0.50), neighbors: ['TX_G3', 'TX_G4', 'RWY_C3'], kind: 'taxiway' },
-  TX_G4: { id: 'TX_G4', pos: islandToWorld(0.75, 0.50), neighbors: ['C3', 'C4', 'G4'], kind: 'taxiway' },
-  C4: { id: 'C4', pos: islandToWorld(0.85, 0.50), neighbors: ['TX_G4', 'HOLD_27'], kind: 'taxiway' },
+  C1: { id: 'C1', pos: islandToWorld(0.165, 0.50), neighbors: ['HOLD_09', 'TX_G1'], kind: 'taxiway' },
+  TX_G1: { id: 'TX_G1', pos: islandToWorld(0.20, 0.50), neighbors: ['C1', 'C2', 'G1'], kind: 'taxiway' },
+  C2: { id: 'C2', pos: islandToWorld(0.389, 0.50), neighbors: ['TX_G1', 'TX_G2', 'RWY_C2'], kind: 'taxiway' },
+  TX_G2: { id: 'TX_G2', pos: islandToWorld(0.40, 0.50), neighbors: ['C2', 'TX_G3', 'G2'], kind: 'taxiway' },
+  TX_G3: { id: 'TX_G3', pos: islandToWorld(0.60, 0.50), neighbors: ['TX_G2', 'C3', 'G3'], kind: 'taxiway' },
+  C3: { id: 'C3', pos: islandToWorld(0.611, 0.50), neighbors: ['TX_G3', 'TX_G4', 'RWY_C3'], kind: 'taxiway' },
+  TX_G4: { id: 'TX_G4', pos: islandToWorld(0.80, 0.50), neighbors: ['C3', 'C4', 'G4'], kind: 'taxiway' },
+  C4: { id: 'C4', pos: islandToWorld(0.833, 0.50), neighbors: ['TX_G4', 'HOLD_27'], kind: 'taxiway' },
 
   // Gates (v = 0.72)
-  G1: { id: 'G1', pos: islandToWorld(0.24, 0.72), neighbors: ['TX_G1'], kind: 'gate' },
-  G2: { id: 'G2', pos: islandToWorld(0.42, 0.72), neighbors: ['TX_G2'], kind: 'gate' },
-  G3: { id: 'G3', pos: islandToWorld(0.58, 0.72), neighbors: ['TX_G3'], kind: 'gate' },
-  G4: { id: 'G4', pos: islandToWorld(0.75, 0.72), neighbors: ['TX_G4'], kind: 'gate' },
+  G1: { id: 'G1', pos: islandToWorld(0.20, 0.72), neighbors: ['TX_G1'], kind: 'gate' },
+  G2: { id: 'G2', pos: islandToWorld(0.40, 0.72), neighbors: ['TX_G2'], kind: 'gate' },
+  G3: { id: 'G3', pos: islandToWorld(0.60, 0.72), neighbors: ['TX_G3'], kind: 'gate' },
+  G4: { id: 'G4', pos: islandToWorld(0.80, 0.72), neighbors: ['TX_G4'], kind: 'gate' },
 };
 
 export const GATE_ORDER: GateId[] = ['G1', 'G2', 'G3', 'G4'];
@@ -179,9 +184,12 @@ export function findGroundPath(startId: string, endId: string, allowRunway = fal
 }
 
 // Holding racetrack oval above the island (safe from top HUD & top-right radar)
-const HOLD_CENTER = { x: 475, y: 278 };
-const HOLD_RX = 185;
-const HOLD_RY = 34;
+const HOLD_CENTER = { x: 395, y: 196 };
+const HOLD_RX = 165;
+const HOLD_RY = 27;
+const HOLD_TILT = (-6 * Math.PI) / 180;
+const COS_HOLD = Math.cos(HOLD_TILT);
+const SIN_HOLD = Math.sin(HOLD_TILT);
 
 export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number } {
   const angle = ((t % 1) + 1) % 1 * Math.PI * 2;
@@ -191,11 +199,11 @@ export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number 
   const dy = Math.cos(angle) * HOLD_RY;
 
   const pos = {
-    x: HOLD_CENTER.x + lx * COS_TILT - ly * SIN_TILT,
-    y: HOLD_CENTER.y + lx * SIN_TILT + ly * COS_TILT,
+    x: HOLD_CENTER.x + lx * COS_HOLD - ly * SIN_HOLD,
+    y: HOLD_CENTER.y + lx * SIN_HOLD + ly * COS_HOLD,
   };
-  const vx = dx * COS_TILT - dy * SIN_TILT;
-  const vy = dx * SIN_TILT + dy * COS_TILT;
+  const vx = dx * COS_HOLD - dy * SIN_HOLD;
+  const vy = dx * SIN_HOLD + dy * COS_HOLD;
 
   return {
     pos,
@@ -222,10 +230,10 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
   exitNode: string;
 } {
   if (runway === '09') {
-    const entry = islandToWorld(-0.28, 0.27);
-    const finalStart = islandToWorld(-0.08, 0.27);
-    const touchdown = islandToWorld(0.16, 0.27);
-    const rolloutEnd = islandToWorld(0.61, 0.27); // exits cleanly at C3 (or C2)
+    const entry = islandToWorld(-0.16, 0.27);
+    const finalStart = islandToWorld(-0.02, 0.27);
+    const touchdown = islandToWorld(0.165, 0.27);
+    const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
     const mid = {
       x: (fromPos.x + entry.x) * 0.5 - 35,
       y: Math.min(fromPos.y, entry.y) - 18,
@@ -238,10 +246,10 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
       exitNode: 'C3',
     };
   } else {
-    const entry = islandToWorld(1.24, 0.27);
-    const finalStart = islandToWorld(1.06, 0.27);
-    const touchdown = islandToWorld(0.84, 0.27);
-    const rolloutEnd = islandToWorld(0.39, 0.27); // exits cleanly at C2
+    const entry = islandToWorld(1.16, 0.27);
+    const finalStart = islandToWorld(1.02, 0.27);
+    const touchdown = islandToWorld(0.833, 0.27);
+    const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
     const mid = {
       x: (fromPos.x + entry.x) * 0.5 + 35,
       y: Math.min(fromPos.y, entry.y) - 18,

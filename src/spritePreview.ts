@@ -1,6 +1,24 @@
 import { IslandCanvasRenderer } from './render/canvasRenderer';
+import { ASSET_URLS, assets } from './render/assets';
 import { PlaneSpriteAtlas } from './render/planeSprites';
 import { Flight, FlightPhase } from './game/types';
+
+assets.preloadCanvasAssets();
+
+const libGrid = document.getElementById('library-grid');
+if (libGrid) {
+  for (const [key, url] of Object.entries(ASSET_URLS)) {
+    const card = document.createElement('div');
+    card.className = 'lib-card';
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = key;
+    const lbl = document.createElement('div');
+    lbl.textContent = key;
+    card.append(img, lbl);
+    libGrid.appendChild(card);
+  }
+}
 
 const atlas = new PlaneSpriteAtlas();
 const sheet = atlas.buildSheet();
@@ -27,7 +45,8 @@ const demo: [string, Partial<Flight>][] = [
   ['觸地', { phase: 'LANDING_ROLL', altitude: 0, model: 'B777' }],
   ['滑行', { phase: 'TAXI_IN', altitude: 0, airline: 'GRN' }],
   ['整備中', { phase: 'TURNAROUND', altitude: 0, airline: 'BLU' }],
-  ['開心', { phase: 'TAXI_OUT', altitude: 0, visualMood: 'happy', airline: 'RBW', special: 'VIP' }],
+  ['開心 VIP', { phase: 'TAXI_OUT', altitude: 0, visualMood: 'happy', airline: 'CRN', special: 'VIP' }],
+  ['緊急 SOS', { phase: 'FINAL', altitude: 0.4, model: 'B737', airline: 'RBW', special: 'SOS' }],
   ['爬升', { phase: 'CLIMB_OUT', altitude: 0.9, model: 'B777', airline: 'CRN' }],
 ];
 const flights = demo.map(([, d], i) => ({
@@ -44,11 +63,11 @@ function tick(now: number) {
   last = now;
   ctx.clearRect(0, 0, live.width, live.height);
   flights.forEach((f, i) => {
-    f.pos = { x: 70 + (i % 5) * 180, y: 120 + Math.floor(i / 5) * 160 + f.altitude * 16 };
+    f.pos = { x: 85 + (i % 5) * 180, y: 105 + Math.floor(i / 5) * 150 + f.altitude * 16 };
     f.blinkTimer -= dt;
     if (f.blinkTimer < -0.15) f.blinkTimer = 2 + Math.random() * 2;
     if ((f.phase as FlightPhase) === 'LANDING_ROLL') f.phaseTimer = (f.phaseTimer + dt) % 1.6;
-    renderer.drawFlight(ctx, f, false, now / 1000);
+    renderer.drawFlight(ctx, f, i === 0, now / 1000);
   });
   requestAnimationFrame(tick);
 }

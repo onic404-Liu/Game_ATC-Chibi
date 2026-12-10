@@ -1,5 +1,6 @@
-import { AIRLINES, GATE_ORDER, GROUND_NODES, islandToWorld, WORLD_HEIGHT, WORLD_WIDTH } from '../game/map';
+import { AIRLINES, GATE_ORDER, GROUND_NODES, ISLAND_PLACEMENT, islandToWorld, RUNWAY_HEADING_09, WORLD_HEIGHT, WORLD_WIDTH } from '../game/map';
 import { GameState, Vec2 } from '../game/types';
+import { assets, AssetKey } from './assets';
 
 /**
  * Static-ish scenery for the island airport: sky, sea, island, airfield,
@@ -156,8 +157,111 @@ function drawCloud(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: num
   ctx.restore();
 }
 
+function drawSpriteBoat(
+  ctx: CanvasRenderingContext2D,
+  key: AssetKey,
+  x: number,
+  y: number,
+  scaleX: 1 | -1,
+  t: number,
+  width: number,
+  withSmoke: boolean
+): void {
+  const img = assets.get(key);
+  if (!img) return;
+  const h = width * (img.naturalHeight / img.naturalWidth);
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle water wake
+  const wakeDir = withSmoke ? -scaleX : scaleX;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const p = (t * 0.75 + i / 3) % 1;
+    ctx.globalAlpha = 0.85 * (1 - p);
+    const bx = wakeDir * (14 + p * 26);
+    ctx.beginPath();
+    ctx.moveTo(bx, 10 - p * 4);
+    ctx.lineTo(bx + wakeDir * 7, 11 - p * 6);
+    ctx.moveTo(bx, 14 + p * 3);
+    ctx.lineTo(bx + wakeDir * 7, 15 + p * 5);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.rotate(Math.sin(t * 2.0) * 0.04);
+  ctx.scale(scaleX, 1);
+
+  if (withSmoke) {
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 0.65 + i / 3) % 1;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.72 * (1 - p)})`;
+      ctx.beginPath();
+      ctx.arc(-6 - p * 12, -h * 0.45 - p * 14, 2.2 + p * 3.8, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  ctx.drawImage(img, -width / 2, -h * 0.62, width, h);
+  ctx.restore();
+}
+
 export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number): void {
-  // Sky
+  const bg = assets.get('bg_ocean');
+  if (bg) {
+    ctx.drawImage(bg, -180, 0, 1380, WORLD_HEIGHT);
+
+    // Drifting clouds
+    const cloudLg = assets.get('vfx_cloud_lg');
+    const cloudSm = assets.get('vfx_cloud_sm');
+    if (cloudLg) {
+      const cx1 = ((t * 7) % 1380) - 130;
+      ctx.drawImage(cloudLg, cx1, 116, 126, 126 * (cloudLg.naturalHeight / cloudLg.naturalWidth));
+    }
+    if (cloudSm) {
+      const cx2 = ((t * 4.5 + 480) % 1380) - 110;
+      ctx.drawImage(cloudSm, cx2, 148, 92, 92 * (cloudSm.naturalHeight / cloudSm.naturalWidth));
+      const cx3 = 960 - ((t * 3.2) % 1160);
+      ctx.drawImage(cloudSm, cx3, 124, 78, 78 * (cloudSm.naturalHeight / cloudSm.naturalWidth));
+    }
+
+    // Water sparkles
+    ctx.fillStyle = '#ffffff';
+    for (const s of SPARKLES) {
+      const k = Math.sin(t * 2.2 + s.phase);
+      if (k < 0.55) continue;
+      ctx.globalAlpha = (k - 0.55) / 0.45;
+      star4(ctx, s.x, s.y, s.size * (k + 0.2));
+    }
+    ctx.globalAlpha = 1;
+
+    // Animated harbor tugboat & island ferry
+    drawSpriteBoat(
+      ctx,
+      'prop_tugboat',
+      128 + Math.sin(t * 0.55) * 18,
+      575 + Math.cos(t * 0.9) * 3,
+      Math.cos(t * 0.55) >= 0 ? 1 : -1,
+      t,
+      64,
+      true
+    );
+    drawSpriteBoat(
+      ctx,
+      'prop_ferry',
+      975 - Math.sin(t * 0.45) * 20,
+      690 + Math.sin(t * 1.1) * 3,
+      Math.cos(t * 0.45) >= 0 ? 1 : -1,
+      t + 2,
+      74,
+      false
+    );
+    return;
+  }
+
+  // Fallback procedural sky & sea
   const sky = ctx.createLinearGradient(0, 0, 0, 260);
   sky.addColorStop(0, '#7cccfb');
   sky.addColorStop(0.6, '#bde8ff');
@@ -397,6 +501,27 @@ function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, dir: 1 | 
 // ---------- island ----------
 
 export function drawIsland(ctx: CanvasRenderingContext2D, t: number): void {
+  const islandImg = assets.get('island_airport');
+  if (islandImg) {
+    // Subtle animated shoreline foam glow behind the island
+    ctx.save();
+    const outer = islandRect(-0.015, -0.015, 1.015, 1.03);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.28 + Math.sin(t * 2.1) * 0.14})`;
+    ctx.lineWidth = 8 + Math.sin(t * 2.1) * 2.5;
+    traceRoundedPoly(ctx, outer, 12, 0.11);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.drawImage(
+      islandImg,
+      ISLAND_PLACEMENT.x,
+      ISLAND_PLACEMENT.y,
+      ISLAND_PLACEMENT.w,
+      ISLAND_PLACEMENT.h
+    );
+    return;
+  }
+
   const outer = islandRect(-0.02, -0.02, 1.02, 1.04);
   const lagoon = islandRect(-0.06, -0.12, 1.06, 1.14);
 
@@ -522,83 +647,9 @@ function asphalt(ctx: CanvasRenderingContext2D, pts: Vec2[], width: number, colo
 }
 
 export function drawAirfield(ctx: CanvasRenderingContext2D, state: GameState, t: number): void {
-  // Apron slab with expansion joints
-  const apron = islandRect(0.16, 0.56, 0.84, 0.85);
-  const ag = ctx.createLinearGradient(0, apron[0].y, 0, apron[2].y);
-  ag.addColorStop(0, '#b3bfcc');
-  ag.addColorStop(1, '#94a3b4');
-  ctx.save();
-  ctx.fillStyle = ag;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.5;
-  polyPath(ctx, apron);
-  ctx.fill();
-  ctx.stroke();
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let u = 0.2; u < 0.84; u += 0.06) {
-    const a = islandToWorld(u, 0.56);
-    const b = islandToWorld(u, 0.85);
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-  }
-  for (const v of [0.64, 0.74]) {
-    const a = islandToWorld(0.16, v);
-    const b = islandToWorld(0.84, v);
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-  }
-  ctx.stroke();
-  ctx.restore();
-
-  // Taxiways
   const N = GROUND_NODES;
-  const taxiColor = '#5a6475';
-  asphalt(ctx, [N.C1.pos, N.C4.pos], 16, taxiColor);
-  for (const k of ['1', '2', '3', '4']) asphalt(ctx, [N[`RWY_C${k}`].pos, N[`C${k}`].pos], 14, taxiColor);
-
-  // Taxi centrelines
-  ctx.save();
-  ctx.strokeStyle = '#ffd659';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([7, 5]);
-  ctx.beginPath();
-  ctx.moveTo(N.C1.pos.x, N.C1.pos.y);
-  ctx.lineTo(N.C4.pos.x, N.C4.pos.y);
-  for (const [a, b] of [
-    ['RWY_C1', 'C1'],
-    ['RWY_C2', 'C2'],
-    ['RWY_C3', 'C3'],
-    ['RWY_C4', 'C4'],
-    ['TX_G1', 'G1'],
-    ['TX_G2', 'G2'],
-    ['TX_G3', 'G3'],
-    ['TX_G4', 'G4'],
-  ]) {
-    ctx.moveTo(N[a].pos.x, N[a].pos.y);
-    ctx.lineTo(N[b].pos.x, N[b].pos.y);
-  }
-  ctx.stroke();
-  ctx.restore();
-
-  // Blue taxiway edge lights
-  ctx.fillStyle = '#5ab4ff';
-  for (let u = 0.17; u < 0.85; u += 0.045) {
-    for (const v of [0.47, 0.53]) {
-      const p = islandToWorld(u, v);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.6, 0, TAU);
-      ctx.fill();
-    }
-  }
-
-  // Runway
   const rs = islandToWorld(0.05, 0.27);
   const re = islandToWorld(0.95, 0.27);
-  asphalt(ctx, [rs, re], 34, '#6c7484');
-  asphalt(ctx, [rs, re], 28, '#414956');
   const len = Math.hypot(re.x - rs.x, re.y - rs.y);
   const d = { x: (re.x - rs.x) / len, y: (re.y - rs.y) / len };
   const n = { x: -d.y, y: d.x };
@@ -606,110 +657,193 @@ export function drawAirfield(ctx: CanvasRenderingContext2D, state: GameState, t:
     const p = islandToWorld(u, 0.27);
     return { x: p.x + n.x * off, y: p.y + n.y * off };
   };
-  const bar = (u: number, off: number, length: number, width: number) => {
-    const c = at(u, off);
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(c.x - (d.x * length) / 2, c.y - (d.y * length) / 2);
-    ctx.lineTo(c.x + (d.x * length) / 2, c.y + (d.y * length) / 2);
-    ctx.stroke();
-  };
 
-  ctx.save();
-  ctx.strokeStyle = 'rgba(248, 251, 255, 0.9)';
-  ctx.lineCap = 'butt';
-  // Edge lines
-  for (const off of [-11.5, 11.5]) {
-    const a = at(0.06, off);
-    const b = at(0.94, off);
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-  // Threshold piano keys & touchdown zones
-  for (const [uKeys, uTdz] of [
-    [0.062, 0.135],
-    [0.938, 0.865],
-  ]) {
-    for (const off of [-9, -6, -3, 3, 6, 9]) bar(uKeys, off, 11, 1.8);
-    for (const off of [-6, 6]) bar(uTdz, off, 12, 2.6);
-  }
-  // Centreline
-  ctx.lineWidth = 2.4;
-  ctx.setLineDash([14, 12]);
-  const c0 = at(0.17);
-  const c1 = at(0.83);
-  ctx.beginPath();
-  ctx.moveTo(c0.x, c0.y);
-  ctx.lineTo(c1.x, c1.y);
-  ctx.stroke();
-  ctx.restore();
+  const hasIslandArt = Boolean(assets.get('island_airport'));
 
-  // Runway numbers
+  if (!hasIslandArt) {
+    // Fallback procedural apron, taxiways, and runway asphalt
+    const apron = islandRect(0.16, 0.56, 0.84, 0.85);
+    const ag = ctx.createLinearGradient(0, apron[0].y, 0, apron[2].y);
+    ag.addColorStop(0, '#b3bfcc');
+    ag.addColorStop(1, '#94a3b4');
+    ctx.save();
+    ctx.fillStyle = ag;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.5;
+    polyPath(ctx, apron);
+    ctx.fill();
+    ctx.stroke();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let u = 0.2; u < 0.84; u += 0.06) {
+      const a = islandToWorld(u, 0.56);
+      const b = islandToWorld(u, 0.85);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    for (const v of [0.64, 0.74]) {
+      const a = islandToWorld(0.16, v);
+      const b = islandToWorld(0.84, v);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    const taxiColor = '#5a6475';
+    asphalt(ctx, [N.C1.pos, N.C4.pos], 16, taxiColor);
+    for (const k of ['1', '2', '3', '4']) asphalt(ctx, [N[`RWY_C${k}`].pos, N[`C${k}`].pos], 14, taxiColor);
+
+    ctx.save();
+    ctx.strokeStyle = '#ffd659';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(N.C1.pos.x, N.C1.pos.y);
+    ctx.lineTo(N.C4.pos.x, N.C4.pos.y);
+    for (const [a, b] of [
+      ['RWY_C1', 'C1'],
+      ['RWY_C2', 'C2'],
+      ['RWY_C3', 'C3'],
+      ['RWY_C4', 'C4'],
+      ['TX_G1', 'G1'],
+      ['TX_G2', 'G2'],
+      ['TX_G3', 'G3'],
+      ['TX_G4', 'G4'],
+    ]) {
+      ctx.moveTo(N[a].pos.x, N[a].pos.y);
+      ctx.lineTo(N[b].pos.x, N[b].pos.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#5ab4ff';
+    for (let u = 0.17; u < 0.85; u += 0.045) {
+      for (const v of [0.47, 0.53]) {
+        const p = islandToWorld(u, v);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.6, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    asphalt(ctx, [rs, re], 34, '#6c7484');
+    asphalt(ctx, [rs, re], 28, '#414956');
+    const bar = (u: number, off: number, length: number, width: number) => {
+      const c = at(u, off);
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(c.x - (d.x * length) / 2, c.y - (d.y * length) / 2);
+      ctx.lineTo(c.x + (d.x * length) / 2, c.y + (d.y * length) / 2);
+      ctx.stroke();
+    };
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 251, 255, 0.9)';
+    ctx.lineCap = 'butt';
+    for (const off of [-11.5, 11.5]) {
+      const a = at(0.06, off);
+      const b = at(0.94, off);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    for (const [uKeys, uTdz] of [
+      [0.062, 0.135],
+      [0.938, 0.865],
+    ]) {
+      for (const off of [-9, -6, -3, 3, 6, 9]) bar(uKeys, off, 11, 1.8);
+      for (const off of [-6, 6]) bar(uTdz, off, 12, 2.6);
+    }
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([14, 12]);
+    const c0 = at(0.17);
+    const c1 = at(0.83);
+    ctx.beginPath();
+    ctx.moveTo(c0.x, c0.y);
+    ctx.lineTo(c1.x, c1.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Runway designation numbers (crisp operational overlay on active end)
   const rec = state.wind.recommendedRunway;
   for (const [u, text] of [
-    [0.095, '09'],
-    [0.905, '27'],
+    [0.108, '09'],
+    [0.892, '27'],
   ] as const) {
     const p = at(u);
     const active = rec === text;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(Math.atan2(d.y, d.x));
+    ctx.rotate(RUNWAY_HEADING_09);
     ctx.font = `bold 12px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(30, 34, 42, 0.85)';
+    ctx.strokeText(text, 0, 0);
     if (active) {
       ctx.shadowColor = '#ffe875';
-      ctx.shadowBlur = 8 + Math.sin(t * 4) * 4;
+      ctx.shadowBlur = 10 + Math.sin(t * 4) * 4;
     }
-    ctx.fillStyle = active ? '#ffe875' : '#ffffff';
+    ctx.fillStyle = active ? '#ffe875' : 'rgba(255, 255, 255, 0.88)';
     ctx.fillText(text, 0, 0);
     ctx.restore();
   }
 
-  // Runway edge lights + chasing approach lights on the active end
-  for (let u = 0.07; u <= 0.931; u += 0.045) {
-    for (const off of [-15.5, 15.5]) {
-      const p = at(u, off);
-      ctx.fillStyle = '#fff4c2';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.7, 0, TAU);
-      ctx.fill();
+  // Runway edge lights + green threshold + chasing rabbit approach lights on active end
+  if (!hasIslandArt) {
+    for (let u = 0.07; u <= 0.931; u += 0.045) {
+      for (const off of [-15.5, 15.5]) {
+        const p = at(u, off);
+        ctx.fillStyle = '#fff4c2';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.7, 0, TAU);
+        ctx.fill();
+      }
     }
   }
   const activeEnd = rec === '09' ? 0.05 : 0.95;
   const outward = rec === '09' ? -1 : 1;
   for (const off of [-12, -6, 0, 6, 12]) {
     const p = at(activeEnd, off);
+    ctx.save();
     ctx.fillStyle = '#7dff9a';
+    ctx.shadowColor = '#5dff82';
+    ctx.shadowBlur = 5;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.8, 0, TAU);
+    ctx.arc(p.x, p.y, 2, 0, TAU);
     ctx.fill();
+    ctx.restore();
   }
   const rabbit = Math.floor(t * 8) % 6;
   for (let i = 0; i < 5; i++) {
-    const p = at(activeEnd + outward * (0.012 + i * 0.011));
+    const p = at(activeEnd + outward * (0.015 + i * 0.014));
     const lit = 4 - i === rabbit;
+    ctx.save();
     ctx.fillStyle = lit ? '#ffffff' : 'rgba(255, 240, 170, 0.55)';
     if (lit) {
       ctx.shadowColor = '#ffffff';
       ctx.shadowBlur = 10;
     }
     ctx.beginPath();
-    ctx.arc(p.x, p.y, lit ? 3 : 1.8, 0, TAU);
+    ctx.arc(p.x, p.y, lit ? 3.2 : 1.9, 0, TAU);
     ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.restore();
   }
 
-  // Hold-short markings (2 solid + 2 dashed)
+  // Pulsing amber Hold-short markings
+  const holdPulse = 0.72 + 0.28 * Math.sin(t * 3.5);
   for (const hId of ['HOLD_09', 'HOLD_27'] as const) {
     const hp = N[hId].pos;
     ctx.save();
-    ctx.strokeStyle = '#ffcf40';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = `rgba(255, 210, 64, ${holdPulse})`;
+    ctx.lineWidth = 1.8;
     const lines: [number, number[]][] = [
       [-3, []],
       [-0.5, []],
@@ -726,12 +860,31 @@ export function drawAirfield(ctx: CanvasRenderingContext2D, state: GameState, t:
     ctx.restore();
   }
 
-  drawWindsock(ctx, islandToWorld(0.11, 0.42), state.wind.directionDeg, t);
+  drawWindsock(ctx, islandToWorld(0.06, 0.40), state.wind.directionDeg, t);
 }
 
 function drawWindsock(ctx: CanvasRenderingContext2D, pos: Vec2, windDirDeg: number, t: number): void {
   // Wind 090° blows east→west: sock streams left (-1); 270° streams right (+1)
   const dir = Math.cos(((windDirDeg - 90) * Math.PI) / 180) >= 0 ? -1 : 1;
+  const sockImg = assets.get('prop_windsock');
+  if (sockImg) {
+    const w = 36;
+    const h = w * (sockImg.naturalHeight / sockImg.naturalWidth);
+    const anchorX = w * 0.12;
+    const anchorY = h * 0.96;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.fillStyle = 'rgba(30, 60, 20, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(dir * 9, 1, 13, 3.2, 0, 0, TAU);
+    ctx.fill();
+    ctx.scale(dir, 1);
+    ctx.rotate(Math.sin(t * 5.2) * 0.03);
+    ctx.drawImage(sockImg, -anchorX, -anchorY, w, h);
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.fillStyle = 'rgba(30, 60, 20, 0.25)';
@@ -778,27 +931,45 @@ function drawWindsock(ctx: CanvasRenderingContext2D, pos: Vec2, windDirDeg: numb
 
 export function drawTerminal(ctx: CanvasRenderingContext2D, state: GameState, t: number): void {
   const tilt = (-4.5 * Math.PI) / 180;
+  const gateU: Record<string, number> = { G1: 0.2, G2: 0.4, G3: 0.6, G4: 0.8 };
+  const hasIslandArt = Boolean(assets.get('island_airport'));
 
-  // Gate stands
+  // Gate stands + jetbridges + turnaround rings
   for (const gid of GATE_ORDER) {
     const gate = state.gates[gid];
     const info = AIRLINES[gate.airline];
+    const u = gateU[gid];
     const p = gate.pos;
     ctx.save();
-    ctx.fillStyle = gate.occupiedBy ? `${info.color}4d` : `${info.color}2b`;
-    ctx.strokeStyle = info.color;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, 25, 13, tilt, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    // stop bar
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(p.x - 6, p.y + 8.5);
-    ctx.lineTo(p.x + 6, p.y + 8);
-    ctx.stroke();
+
+    if (!hasIslandArt || gate.occupiedBy || gate.reservedBy) {
+      ctx.fillStyle = gate.occupiedBy ? `${info.color}4d` : gate.reservedBy ? `${info.color}2a` : `${info.color}22`;
+      ctx.strokeStyle = gate.occupiedBy ? info.color : `${info.color}aa`;
+      ctx.lineWidth = hasIslandArt ? 2.5 : 3;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 24, 12.5, tilt, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (!hasIslandArt) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 6, p.y + 8.5);
+      ctx.lineTo(p.x + 6, p.y + 8);
+      ctx.stroke();
+    }
+
+    if (hasIslandArt) {
+      const jbImg = assets.get('prop_jetbridge');
+      if (jbImg) {
+        const jPos = islandToWorld(u + 0.048, 0.77);
+        const jw = 46;
+        const jh = jw * (jbImg.naturalHeight / jbImg.naturalWidth);
+        ctx.drawImage(jbImg, jPos.x - jw * 0.5, jPos.y - jh * 0.52, jw, jh);
+      }
+    }
 
     if (gate.occupiedBy) {
       const plane = state.flights.find((f) => f.id === gate.occupiedBy);
@@ -815,164 +986,161 @@ export function drawTerminal(ctx: CanvasRenderingContext2D, state: GameState, t:
         ctx.beginPath();
         ctx.arc(p.x, p.y - 6, 28, -Math.PI / 2, -Math.PI / 2 + pct * TAU);
         ctx.stroke();
-        drawServiceCart(ctx, p, t, info.color);
+        drawServiceCart(ctx, islandToWorld(u + 0.055, 0.71), t, info.color);
       }
     }
     ctx.restore();
   }
 
-  // Terminal building
-  const tl = islandToWorld(0.18, 0.82);
-  const tr = islandToWorld(0.82, 0.82);
-  const br = islandToWorld(0.82, 0.94);
-  const bl = islandToWorld(0.18, 0.94);
-  const H = 16;
+  if (!hasIslandArt) {
+    // Fallback procedural Terminal building & jetbridges
+    const tl = islandToWorld(0.18, 0.82);
+    const tr = islandToWorld(0.82, 0.82);
+    const br = islandToWorld(0.82, 0.94);
+    const bl = islandToWorld(0.18, 0.94);
+    const H = 16;
 
-  // Drop shadow on the grass
-  ctx.fillStyle = 'rgba(30, 60, 20, 0.22)';
-  polyPath(ctx, [
-    { x: bl.x - 2, y: bl.y + 2 },
-    { x: br.x + 8, y: br.y + 2 },
-    { x: br.x + 14, y: br.y + 8 },
-    { x: bl.x + 4, y: bl.y + 8 },
-  ]);
-  ctx.fill();
+    ctx.fillStyle = 'rgba(30, 60, 20, 0.22)';
+    polyPath(ctx, [
+      { x: bl.x - 2, y: bl.y + 2 },
+      { x: br.x + 8, y: br.y + 2 },
+      { x: br.x + 14, y: br.y + 8 },
+      { x: bl.x + 4, y: bl.y + 8 },
+    ]);
+    ctx.fill();
 
-  // Front façade
-  const wall = ctx.createLinearGradient(0, tl.y - H, 0, bl.y);
-  wall.addColorStop(0, '#eef4fb');
-  wall.addColorStop(1, '#c9d7e6');
-  ctx.fillStyle = wall;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3;
-  polyPath(ctx, [bl, br, { x: tr.x, y: tr.y - H }, { x: tl.x, y: tl.y - H }]);
-  ctx.fill();
-  ctx.stroke();
-
-  // Glass curtain wall with moving reflection
-  const lerp = (a: Vec2, b: Vec2, k: number) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
-  const gTop = (k: number) => {
-    const p = lerp(bl, br, k);
-    return { x: p.x, y: p.y - H + 2 };
-  };
-  const gBot = (k: number) => {
-    const p = lerp(bl, br, k);
-    return { x: p.x, y: p.y - 3 };
-  };
-  ctx.save();
-  polyPath(ctx, [gTop(0.03), gTop(0.97), gBot(0.97), gBot(0.03)]);
-  const glass = ctx.createLinearGradient(0, bl.y - H, 0, bl.y);
-  glass.addColorStop(0, '#8fd8ff');
-  glass.addColorStop(1, '#3f8fd0');
-  ctx.fillStyle = glass;
-  ctx.fill();
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.lineWidth = 6;
-  const sweep = ((t * 0.12) % 1.4) - 0.2;
-  for (const k of [sweep, sweep + 0.05]) {
-    const p = gBot(k);
-    ctx.beginPath();
-    ctx.moveTo(p.x - 4, p.y + 3);
-    ctx.lineTo(p.x + 6, p.y - 14);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(42, 60, 90, 0.5)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let k = 0.03; k <= 0.97; k += 0.047) {
-    const a = gTop(k);
-    const b = gBot(k);
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-  }
-  ctx.stroke();
-  ctx.restore();
-
-  // Roof with parapet + rooftop units
-  const roof = ctx.createLinearGradient(0, tl.y - H, 0, bl.y - H);
-  roof.addColorStop(0, '#dbe6f2');
-  roof.addColorStop(1, '#aebfd3');
-  ctx.fillStyle = roof;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3;
-  polyPath(ctx, [
-    { x: tl.x - 4, y: tl.y - H },
-    { x: tr.x + 4, y: tr.y - H },
-    { x: br.x + 2, y: br.y - H - 2 },
-    { x: bl.x - 2, y: bl.y - H - 2 },
-  ]);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(tl.x - 1, tl.y - H + 2);
-  ctx.lineTo(tr.x + 1, tr.y - H + 2);
-  ctx.stroke();
-  for (const u of [0.33, 0.5, 0.67]) {
-    const p = islandToWorld(u, 0.9);
-    ctx.fillStyle = '#c3cfdc';
+    const wall = ctx.createLinearGradient(0, tl.y - H, 0, bl.y);
+    wall.addColorStop(0, '#eef4fb');
+    wall.addColorStop(1, '#c9d7e6');
+    ctx.fillStyle = wall;
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.roundRect(p.x - 6, p.y - H - 8, 12, 6, 1.5);
+    ctx.lineWidth = 3;
+    polyPath(ctx, [bl, br, { x: tr.x, y: tr.y - H }, { x: tl.x, y: tl.y - H }]);
     ctx.fill();
     ctx.stroke();
+
+    const lerp = (a: Vec2, b: Vec2, k: number) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+    const gTop = (k: number) => {
+      const p = lerp(bl, br, k);
+      return { x: p.x, y: p.y - H + 2 };
+    };
+    const gBot = (k: number) => {
+      const p = lerp(bl, br, k);
+      return { x: p.x, y: p.y - 3 };
+    };
     ctx.save();
-    ctx.translate(p.x, p.y - H - 5);
-    ctx.rotate(t * 6);
-    ctx.strokeStyle = '#6b7a8c';
-    ctx.lineWidth = 1.2;
+    polyPath(ctx, [gTop(0.03), gTop(0.97), gBot(0.97), gBot(0.03)]);
+    const glass = ctx.createLinearGradient(0, bl.y - H, 0, bl.y);
+    glass.addColorStop(0, '#8fd8ff');
+    glass.addColorStop(1, '#3f8fd0');
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 6;
+    const sweep = ((t * 0.12) % 1.4) - 0.2;
+    for (const k of [sweep, sweep + 0.05]) {
+      const p = gBot(k);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4, p.y + 3);
+      ctx.lineTo(p.x + 6, p.y - 14);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(42, 60, 90, 0.5)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(-2, 0);
-    ctx.lineTo(2, 0);
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, 2);
+    for (let k = 0.03; k <= 0.97; k += 0.047) {
+      const a = gTop(k);
+      const b = gBot(k);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
     ctx.stroke();
     ctx.restore();
-  }
 
-  // Jet bridges reaching from the terminal toward each stand
-  for (const gid of GATE_ORDER) {
-    const u = { G1: 0.24, G2: 0.42, G3: 0.58, G4: 0.75 }[gid];
-    const a = islandToWorld(u + 0.045, 0.83);
-    const b = islandToWorld(u + 0.045, 0.71);
-    ctx.save();
+    const roof = ctx.createLinearGradient(0, tl.y - H, 0, bl.y - H);
+    roof.addColorStop(0, '#dbe6f2');
+    roof.addColorStop(1, '#aebfd3');
+    ctx.fillStyle = roof;
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y - 16);
-    ctx.lineTo(b.x, b.y - 7);
-    ctx.stroke();
-    ctx.strokeStyle = '#e3e9f1';
-    ctx.lineWidth = 6.5;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(110, 200, 255, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(b.x, b.y - 7);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-    ctx.fillStyle = '#9aa8b8';
-    ctx.beginPath();
-    ctx.arc(b.x, b.y - 7, 4, 0, TAU);
+    ctx.lineWidth = 3;
+    polyPath(ctx, [
+      { x: tl.x - 4, y: tl.y - H },
+      { x: tr.x + 4, y: tr.y - H },
+      { x: br.x + 2, y: br.y - H - 2 },
+      { x: bl.x - 2, y: bl.y - H - 2 },
+    ]);
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(tl.x - 1, tl.y - H + 2);
+    ctx.lineTo(tr.x + 1, tr.y - H + 2);
+    ctx.stroke();
+    for (const u of [0.33, 0.5, 0.67]) {
+      const p = islandToWorld(u, 0.9);
+      ctx.fillStyle = '#c3cfdc';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(p.x - 6, p.y - H - 8, 12, 6, 1.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(p.x, p.y - H - 5);
+      ctx.rotate(t * 6);
+      ctx.strokeStyle = '#6b7a8c';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-2, 0);
+      ctx.lineTo(2, 0);
+      ctx.moveTo(0, -2);
+      ctx.lineTo(0, 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const gid of GATE_ORDER) {
+      const u = gateU[gid];
+      const a = islandToWorld(u + 0.045, 0.83);
+      const b = islandToWorld(u + 0.045, 0.71);
+      ctx.save();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - 16);
+      ctx.lineTo(b.x, b.y - 7);
+      ctx.stroke();
+      ctx.strokeStyle = '#e3e9f1';
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(110, 200, 255, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y - 7);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.fillStyle = '#9aa8b8';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y - 7, 4, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
-  // Gate badges on the roof
+  // Gate badges along the apron/terminal edge
   for (const gid of GATE_ORDER) {
     const gate = state.gates[gid];
-    const u = { G1: 0.24, G2: 0.42, G3: 0.58, G4: 0.75 }[gid];
-    const bp = islandToWorld(u, 0.88);
+    const u = gateU[gid];
+    const bp = islandToWorld(u, hasIslandArt ? 0.84 : 0.88);
     ctx.save();
-    ctx.translate(bp.x, bp.y - 15);
+    ctx.translate(bp.x, bp.y - (hasIslandArt ? 4 : 15));
     ctx.fillStyle = 'rgba(42, 34, 29, 0.3)';
     ctx.beginPath();
     ctx.roundRect(-17, -7, 36, 19, 6);
@@ -998,10 +1166,28 @@ export function drawTerminal(ctx: CanvasRenderingContext2D, state: GameState, t:
 }
 
 /** Tiny baggage tug that shuttles beside a plane during turnaround. */
-function drawServiceCart(ctx: CanvasRenderingContext2D, gate: Vec2, t: number, color: string): void {
-  const k = Math.sin(t * 1.3 + gate.x * 0.01);
-  const x = gate.x + 30 + k * 6;
-  const y = gate.y + 6 - k * 0.5;
+function drawServiceCart(ctx: CanvasRenderingContext2D, pos: Vec2, t: number, color: string): void {
+  const k = Math.sin(t * 1.3 + pos.x * 0.01);
+  const cartImg = assets.get('prop_service_cart');
+  if (cartImg) {
+    const w = 34;
+    const h = w * (cartImg.naturalHeight / cartImg.naturalWidth);
+    const x = pos.x + k * 6;
+    const y = pos.y - k * 1.4;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(k >= 0 ? -1 : 1, 1);
+    ctx.fillStyle = 'rgba(20, 35, 50, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 13, 3.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.drawImage(cartImg, -w / 2, -h * 0.85, w, h);
+    ctx.restore();
+    return;
+  }
+
+  const x = pos.x + k * 6;
+  const y = pos.y + 6 - k * 0.5;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k > 0 ? 1 : -1, 1);
@@ -1140,6 +1326,97 @@ function drawPalm(ctx: CanvasRenderingContext2D, p: Vec2, t: number, lean: numbe
 }
 
 export function drawTowersAndFlora(ctx: CanvasRenderingContext2D, t: number): void {
+  if (assets.get('island_airport')) {
+    const treesImg = assets.get('prop_trees');
+    if (treesImg) {
+      const p = islandToWorld(0.37, 0.13);
+      const w = 66;
+      const h = w * (treesImg.naturalHeight / treesImg.naturalWidth);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(Math.sin(t * 1.4) * 0.02);
+      ctx.drawImage(treesImg, -w * 0.5, -h * 0.92, w, h);
+      ctx.restore();
+    }
+
+    const towerImg = assets.get('prop_control_tower');
+    if (towerImg) {
+      const p = islandToWorld(0.53, 0.14);
+      const w = 64;
+      const h = w * (towerImg.naturalHeight / towerImg.naturalWidth);
+      const anchorX = w * 0.38;
+      const anchorY = h * 0.98;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(30, 60, 20, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(6, 2, 26, 6, 0, 0, TAU);
+      ctx.fill();
+      ctx.drawImage(towerImg, -anchorX, -anchorY, w, h);
+
+      // Pulsing red aviation beacon at antenna tip
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      const bx = w * 0.14;
+      const by = -h * 0.94;
+      const glow = ctx.createRadialGradient(bx, by, 0, bx, by, 13);
+      glow.addColorStop(0, `rgba(255, 85, 75, ${0.68 * pulse})`);
+      glow.addColorStop(1, 'rgba(255, 85, 75, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(bx, by, 13, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = pulse > 0.5 ? '#ff5a50' : '#b8433d';
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.5, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const beaconImg = assets.get('prop_beacon_tower');
+    if (beaconImg) {
+      const p = islandToWorld(0.91, 0.43);
+      const w = 44;
+      const h = w * (beaconImg.naturalHeight / beaconImg.naturalWidth);
+      const anchorX = w * 0.49;
+      const anchorY = h * 0.98;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(30, 60, 20, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(3, 2, 16, 5, 0, 0, TAU);
+      ctx.fill();
+      ctx.drawImage(beaconImg, -anchorX, -anchorY, w, h);
+
+      // Blinking beacon inside lantern glass
+      const on = (t * 1.1) % 1 < 0.55;
+      const bx = w * 0.01;
+      const by = -h * 0.72;
+      if (on) {
+        const glow = ctx.createRadialGradient(bx, by, 0, bx, by, 12);
+        glow.addColorStop(0, 'rgba(255, 110, 80, 0.65)');
+        glow.addColorStop(1, 'rgba(255, 110, 80, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(bx, by, 12, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    const bushImg = assets.get('prop_bush');
+    if (bushImg) {
+      const w = 40;
+      const h = w * (bushImg.naturalHeight / bushImg.naturalWidth);
+      for (const p of [islandToWorld(0.24, 0.96), islandToWorld(0.79, 0.95)]) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.drawImage(bushImg, -w * 0.5, -h * 0.85, w, h);
+        ctx.restore();
+      }
+    }
+    return;
+  }
+
   drawRoundTree(ctx, islandToWorld(0.32, 0.11), t);
   drawRoundTree(ctx, islandToWorld(0.37, 0.13), t, 0.9);
   drawRoundTree(ctx, islandToWorld(0.09, 0.8), t, 0.95);
@@ -1392,7 +1669,33 @@ export function drawThundercloud(ctx: CanvasRenderingContext2D, state: GameState
     ctx.stroke();
   }
 
-  // Puffy storm cloud: dark base, lighter top
+  const tcImg = assets.get('vfx_thundercloud');
+  if (tcImg) {
+    const w = 108;
+    const h = w * (tcImg.naturalHeight / tcImg.naturalWidth);
+    const bob = Math.sin(t * 2.5) * 2.5;
+    if (flash) {
+      ctx.save();
+      ctx.shadowColor = '#fff08a';
+      ctx.shadowBlur = 18;
+      ctx.drawImage(tcImg, -w / 2, 8 - h / 2 + bob, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(tcImg, -w / 2, 8 - h / 2 + bob, w, h);
+    }
+
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(30, 24, 18, 0.85)';
+    ctx.strokeText(`⚡雷雨雲 (${Math.ceil(tc.timer)}s)`, 0, -48);
+    ctx.fillStyle = '#ffe87a';
+    ctx.fillText(`⚡雷雨雲 (${Math.ceil(tc.timer)}s)`, 0, -48);
+    ctx.restore();
+    return;
+  }
+
+  // Fallback procedural storm cloud
   const shape: [number, number, number][] = [
     [-28, 6, 22],
     [-4, -8, 28],
