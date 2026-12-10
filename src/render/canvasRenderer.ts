@@ -239,7 +239,7 @@ export class IslandCanvasRenderer {
     const facingLeft = Math.cos(f.heading) < -0.15;
     const planeKey: AssetKey =
       f.special === 'VIP'
-        ? 'plane_vip'
+        ? 'plane_vip_crown'
         : f.special === 'SOS'
         ? 'plane_sos'
         : (`plane_${f.airline}_${f.model}` as AssetKey);
@@ -270,6 +270,14 @@ export class IslandCanvasRenderer {
 
       if (f.special === 'SOS') {
         const siren = 0.35 + 0.65 * Math.abs(Math.sin(nowSec * 9));
+        const sirenImg = assets.get('vfx_sos_siren');
+        if (sirenImg) {
+          const sz = 15 + siren * 4;
+          ctx.save();
+          ctx.globalAlpha = 0.55 + 0.45 * siren;
+          ctx.drawImage(sirenImg, 7 - sz / 2, -24 - sz / 2, sz, sz);
+          ctx.restore();
+        }
         ctx.save();
         ctx.fillStyle = `rgba(255, 70, 70, ${0.42 * siren})`;
         ctx.beginPath();
@@ -306,6 +314,23 @@ export class IslandCanvasRenderer {
         ctx.restore();
       } else {
         this.drawSparkles(ctx, drawX, drawY + anim.bob, nowSec + anim.seed, modelScale);
+      }
+    }
+    {
+      const faceKey: AssetKey | null =
+        anim.expression === 'sleepy'
+          ? 'face_sleepy'
+          : f.phase === 'GO_AROUND'
+          ? 'face_surprised'
+          : f.visualMood === 'sweat'
+          ? 'face_worried'
+          : anim.expression === 'happy'
+          ? 'face_happy'
+          : null;
+      const faceImg = faceKey ? assets.get(faceKey) : null;
+      if (faceImg) {
+        const sz = 15 * modelScale;
+        ctx.drawImage(faceImg, drawX - sz / 2, drawY + anim.bob - 31 * modelScale - sz / 2, sz, sz);
       }
     }
     if (anim.expression === 'sleepy') this.drawSnooze(ctx, drawX, drawY, nowSec + anim.seed, modelScale);
@@ -370,6 +395,19 @@ export class IslandCanvasRenderer {
   }
 
   private drawGearOverlay(ctx: CanvasRenderingContext2D): void {
+    const gearImg = assets.get('vfx_gear');
+    if (gearImg) {
+      for (const [gx, gy] of [
+        [-6, 15.5],
+        [-1, 16.5],
+        [12.5, 14.5],
+      ]) {
+        const h = 12;
+        const w = h * (gearImg.naturalWidth / gearImg.naturalHeight);
+        ctx.drawImage(gearImg, gx - w / 2, gy + 3 - h, w, h);
+      }
+      return;
+    }
     ctx.save();
     ctx.strokeStyle = OUTLINE;
     ctx.lineCap = 'round';
@@ -400,6 +438,25 @@ export class IslandCanvasRenderer {
   }
 
   private drawPropBlur(ctx: CanvasRenderingContext2D, t: number): void {
+    const blurImg = assets.get('vfx_prop_blur');
+    if (blurImg) {
+      const spin = 0.55 + 0.25 * Math.sin(t * 42);
+      ctx.save();
+      ctx.globalAlpha = spin;
+      for (const [px, py, sz] of [
+        [-1.5, -1.5, 22],
+        [23.5, -6, 17],
+      ]) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(t * 30);
+        ctx.scale(0.4, 1);
+        ctx.drawImage(blurImg, -sz / 2, -sz / 2, sz, sz);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
     ctx.save();
     const spin = 0.28 + 0.14 * Math.sin(t * 42);
     for (const [px, py, rx, ry] of [

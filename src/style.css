@@ -1444,3 +1444,51 @@ dialog::backdrop {
 
 .nofail-btn { margin-top: 6px; border-color: #7ad98a; }
 .nofail-btn.is-on { background: linear-gradient(180deg, #2f9e4f 0%, #1c6b34 100%); border-color: #c9ffd6; }
+
+/* ---- Supplementary sprite skins ---- */
+.btn-sprite-zoom { background-image: var(--img-btn-zoom); }
+.btn-sprite-pause.show-play { background-image: var(--img-btn-play); }
+.btn-sprite-audio.sfx-only { background-image: var(--img-btn-bell); }
+.btn-sprite-audio.is-muted { background-image: var(--img-btn-mute); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3)); }
+.cmd-gold::before { background-image: var(--img-cmd-gold); filter: none; }
+
+.wind-pill {
+  background: var(--img-wind-pill) center / 100% 100% no-repeat;
+  border: none;
+  box-shadow: none;
+  padding: 8px 16px;
+}
+.radio-bar {
+  background: var(--img-radio-box) center / 100% 100% no-repeat;
+  border: none;
+  padding: 12px 18px;
+}
+.flight-strip {
+  background: var(--strip-img) center / 100% 100% no-repeat;
+  border: none;
+  box-shadow: none;
+  padding: 8px 12px 8px 22px;
+}
+.gate-pill {
+  background: var(--gate-img) center / 100% 100% no-repeat;
+  border: none;
+}
+.gate-pill.is-occupied { filter: brightness(1.25) saturate(1.2); }
+.result-stars { display: flex; justify-content: center; gap: 6px; font-size: 0; }
+.result-star {
+  width: 52px; height: 52px;
+  background: var(--img-star-empty) center / contain no-repeat;
+}
+.result-star.is-full { background-image: var(--img-star-full); filter: drop-shadow(0 2px 4px rgba(120, 80, 0, 0.5)); }
+
+#result-dialog-title {
+  background: var(--img-title-banner) center / 100% 100% no-repeat;
+  color: #fff7e0;
+  text-shadow: 0 2px 0 #4a2a10;
+  padding: 26px 70px;
+  font-size: 20px;
+  text-align: center;
+}
+.result-badge-img { height: 64px; width: auto; align-self: center; }
+.result-badge-img[hidden] { display: none; }
+.result-seal { height: 56px; }

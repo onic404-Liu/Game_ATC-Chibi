@@ -449,6 +449,53 @@ def main() -> None:
     extract_one(panels, (20, 700, 505, 975), 'ui_cmd_slate.png', max_width=320)
     extract_one(panels, (510, 680, 1004, 995), 'ui_cat_bubble.png', max_width=360)
 
+    # 9. Supplementary sheets (bkq2...): VIP/VFX/faces, result UI, HUD bases, buttons
+    sup0 = Image.open(UPLOAD_DIR / 'Gemini_Generated_Image_bkq2r5bkq2r5bkq2.jpeg')
+    extract_one(sup0, (10, 70, 330, 290), 'plane_vip_crown.png', max_width=300)
+    extract_one(sup0, (390, 80, 630, 265), 'vfx_crown.png', max_side=160)
+    extract_one(sup0, (730, 60, 980, 290), 'vfx_sos_siren.png', square_center=True, max_side=128)
+    extract_one(sup0, (70, 400, 270, 625), 'vfx_gear.png', max_side=160)
+    extract_one(sup0, (385, 385, 640, 635), 'vfx_prop_blur.png', square_center=True, max_side=200)
+    extract_one(sup0, (735, 435, 970, 600), 'face_sleepy.png', square_center=True, max_side=96)
+    extract_one(sup0, (35, 770, 310, 920), 'face_worried.png', square_center=True, max_side=96)
+    extract_one(sup0, (390, 740, 650, 935), 'face_surprised.png', square_center=True, max_side=96)
+    extract_one(sup0, (735, 775, 970, 935), 'face_happy.png', square_center=True, max_side=96)
+
+    sup1 = Image.open(UPLOAD_DIR / 'Gemini_Generated_Image_bkq2r5bkq2r5bkq2_(1).jpeg')
+    extract_one(sup1, (70, 50, 395, 355), 'ui_star_full.png', square_center=True, max_side=96)
+    extract_one(sup1, (630, 50, 955, 355), 'ui_star_empty.png', square_center=True, max_side=96)
+    extract_one(sup1, (55, 405, 410, 675), 'ui_trophy.png', max_side=200)
+    extract_one(sup1, (650, 395, 935, 675), 'ui_seal.png', square_center=True, max_side=140)
+    extract_one(sup1, (75, 705, 950, 985), 'ui_title_banner.png', max_width=520)
+
+    sup2 = Image.open(UPLOAD_DIR / 'Gemini_Generated_Image_bkq2r5bkq2r5bkq2_(2).jpeg')
+    for fname, box in (
+        ('ui_strip_CRN.png', (40, 85, 500, 260)),
+        ('ui_strip_BLU.png', (520, 85, 980, 260)),
+        ('ui_strip_GRN.png', (40, 285, 500, 460)),
+        ('ui_strip_RBW.png', (520, 285, 980, 460)),
+    ):
+        extract_one(sup2, box, fname, max_width=300)
+    for fname, box in (
+        ('ui_gate_CRN.png', (40, 505, 255, 720)),
+        ('ui_gate_BLU.png', (285, 505, 500, 720)),
+        ('ui_gate_GRN.png', (525, 505, 740, 720)),
+        ('ui_gate_RBW.png', (770, 505, 985, 720)),
+    ):
+        extract_one(sup2, box, fname, square_center=True, fixed_size=(96, 96))
+    extract_one(sup2, (40, 770, 500, 925), 'ui_wind_pill.png', max_width=240)
+    extract_one(sup2, (525, 760, 980, 935), 'ui_radio_box.png', max_width=320)
+
+    sup3 = Image.open(UPLOAD_DIR / 'Gemini_Generated_Image_bkq2r5bkq2r5bkq2_(3).jpeg')
+    for fname, box in (
+        ('ui_btn_zoom.png', (70, 90, 290, 310)),
+        ('ui_btn_play.png', (290, 90, 510, 310)),
+        ('ui_btn_bell.png', (510, 90, 730, 310)),
+        ('ui_btn_mute.png', (730, 90, 950, 310)),
+    ):
+        extract_one(sup3, box, fname, square_center=True, fixed_size=(128, 128))
+    extract_one(sup3, (70, 720, 950, 945), 'ui_cmd_gold.png', max_width=320)
+
 
 if __name__ == '__main__':
     main()
