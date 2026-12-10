@@ -47,6 +47,7 @@ export class FlightMenu {
       btn.className = `cmd-btn cmd-${c.variant}`;
       btn.disabled = !c.enabled;
       btn.setAttribute('role', 'menuitem');
+      btn.dataset.slot = String(idx + 1);
       if (c.previewGate) btn.dataset.previewGate = c.previewGate;
 
       const key = document.createElement('span');

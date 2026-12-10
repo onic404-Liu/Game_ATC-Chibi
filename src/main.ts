@@ -1,6 +1,7 @@
 import './style.css';
 import { SoundEngine } from './audio/sound';
-import { AIRLINES, GATE_ORDER } from './game/map';
+import { AIRLINES, GATE_ORDER, gateWithShape } from './game/map';
+import { nextStepFor, stripRoute } from './game/nextStep';
 import { AtcSimulation } from './game/simulation';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { createStressFeedback } from './ui/stressFeedback';
@@ -10,15 +11,21 @@ import { CatMood, Flight, GateId, WindState } from './game/types';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
-import { renderSectorRadar } from './render/radarRenderer';
+import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
 import { RadioHistory } from './ui/radioHistory';
 import { TuningPanelController } from './ui/tuningPanel';
+import { setTutorialAutoStart, shouldAutoStartTutorial, Tutorial, getTutorialPref } from './ui/tutorial';
 
 installStageScale(document.getElementById('app') as HTMLElement);
 applyUiAssetCssVars();
 assets.preloadCanvasAssets();
+
+// 資料條底圖載入失敗時退回純色底（顏色取自航空公司淺色）
+const stripArtProbe = new Image();
+stripArtProbe.onerror = () => (document.getElementById('app') as HTMLElement).classList.add('no-strip-art');
+stripArtProbe.src = ASSET_URLS.ui_strip_CRN;
 
 const initialTuning = loadTuning();
 const sound = new SoundEngine();
@@ -98,6 +105,8 @@ const badgeAudio = document.getElementById('badge-audio') as HTMLSpanElement;
 const badgeFast = document.getElementById('badge-fast') as HTMLSpanElement;
 
 const helpDialog = document.getElementById('help-dialog') as HTMLDialogElement;
+const btnTutorialReplay = document.getElementById('btn-tutorial-replay') as HTMLButtonElement;
+const chkTutorialAuto = document.getElementById('chk-tutorial-auto') as HTMLInputElement;
 const resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
 const resultCat = document.getElementById('result-cat') as HTMLImageElement;
 const resultTitle = document.getElementById('result-dialog-title') as HTMLElement;
@@ -124,15 +133,20 @@ function applyTuning(next: GameTuning): void {
   lastUiFingerprint = '';
 }
 
+/** 重開本關：換新盤面並清掉各種殘留的提示、語音。 */
+function resetStage(): void {
+  sim.reset();
+  stressFeedback.clear();
+  sound.clearSpeech();
+  resultShown = false;
+  lastUiFingerprint = '';
+}
+
 const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
   onChange: (next) => applyTuning(next),
   onResetStage: () => {
     sound.play('click');
-    sim.reset();
-    stressFeedback.clear();
-    sound.clearSpeech();
-    resultShown = false;
-    lastUiFingerprint = '';
+    resetStage();
   },
   onSpawnHolding: (model) => {
     sim.debugSpawnHolding(model);
@@ -221,6 +235,25 @@ const stressImgs: Record<StressTier, HTMLImageElement> = {
 let lastCatMood: CatMood = 'normal';
 let lastStressTier: StressTier = 'happy';
 
+const tutorial = new Tutorial({
+  sim,
+  shell: document.getElementById('app') as HTMLElement,
+  viewport: document.querySelector('.viewport-area') as HTMLElement,
+  canvas: islandCanvas,
+  renderer,
+  catImageUrl: ASSET_URLS.cat_normal,
+  restartStage: resetStage,
+  refreshUi: () => {
+    lastUiFingerprint = '';
+  },
+});
+
+btnTutorialReplay.addEventListener('click', () => {
+  helpDialog.close();
+  tutorial.start();
+});
+chkTutorialAuto.addEventListener('change', () => setTutorialAutoStart(chkTutorialAuto.checked));
+
 // UI interaction handlers
 islandCanvas.addEventListener('click', (e) => {
   const hit = renderer.hitTestFlight(islandCanvas, e.clientX, e.clientY, sim.state);
@@ -233,18 +266,28 @@ islandCanvas.addEventListener('click', (e) => {
   }
 });
 
+radarCanvas.addEventListener('click', (e) => {
+  const hit = hitTestRadar(radarCanvas, e.clientX, e.clientY, sim.state);
+  if (hit) {
+    sim.selectFlight(hit.id);
+    lastUiFingerprint = '';
+  }
+});
+radarCanvas.style.cursor = 'pointer';
+
 btnPause.addEventListener('click', () => {
+  if (tutorial.active) return; // 引導中由引導控制暫停
   sim.togglePause();
   lastUiFingerprint = '';
 });
 
 btnRestart.addEventListener('click', () => {
   sound.play('click');
-  sim.reset();
-  stressFeedback.clear();
-  sound.clearSpeech();
-  resultShown = false;
-  lastUiFingerprint = '';
+  if (tutorial.active) {
+    tutorial.start();
+    return;
+  }
+  resetStage();
 });
 
 const handleSpeedCycle = () => {
@@ -279,7 +322,9 @@ btnZoom.addEventListener('click', () => {
 
 btnHelp.addEventListener('click', () => {
   sound.play('click');
+  if (tutorial.active) return;
   if (!sim.state.isPaused) sim.togglePause();
+  chkTutorialAuto.checked = getTutorialPref() !== 'off';
   helpDialog.showModal();
   lastUiFingerprint = '';
 });
@@ -304,13 +349,7 @@ helpDialog.addEventListener('close', () => {
 resultDialog.addEventListener('close', () => {
   const val = resultDialog.returnValue;
   resultDialog.returnValue = '';
-  if (val === 'replay') {
-    sim.reset();
-    stressFeedback.clear();
-    sound.clearSpeech();
-    resultShown = false;
-    lastUiFingerprint = '';
-  }
+  if (val === 'replay') resetStage();
 });
 
 // Keyboard shortcuts: Space pause, 1-4 execute context command, T toggle tuning panel
@@ -329,6 +368,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space') {
     e.preventDefault();
+    if (tutorial.active) return;
     sim.togglePause();
     lastUiFingerprint = '';
   } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -353,7 +393,22 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
+const PHASE_ZH: Record<string, string> = {
+  RDR: '雷達',
+  APP: '盤旋',
+  FIN: '進場',
+  'G/A': '重飛',
+  GND: '地面',
+  DEL: '待推',
+  TWR: '起飛',
+};
+
 function getPhaseTag(f: Flight): string {
+  const tag = getPhaseAbbr(f);
+  return PHASE_ZH[tag] ? `${PHASE_ZH[tag]} ${tag}` : tag;
+}
+
+function getPhaseAbbr(f: Flight): string {
   switch (f.phase) {
     case 'RADAR_INBOUND':
       return 'RDR';
@@ -462,7 +517,7 @@ function syncDomHud(): void {
     st.wind.recommendedRunway,
     st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
-    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}`).join('|'),
+    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}`).join('|'),
     GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}`).join('|'),
   ].join('#');
 
@@ -506,7 +561,7 @@ function renderGatesAndStrips(): void {
     const idSpan = document.createElement('span');
     idSpan.className = 'gate-pill-id';
     idSpan.style.color = info.color;
-    idSpan.textContent = gid;
+    idSpan.textContent = gateWithShape(gid);
 
     const flSpan = document.createElement('span');
     flSpan.className = 'gate-pill-flight';
@@ -536,6 +591,8 @@ function renderGatesAndStrips(): void {
     btn.type = 'button';
     btn.className = 'flight-strip' + (st.selectedFlightId === f.id ? ' is-selected' : '');
     btn.style.setProperty('--strip-img', `var(--img-strip-${f.airline})`);
+    btn.dataset.flightId = f.id;
+    btn.style.setProperty('--strip-fallback', info.lightBg);
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', st.selectedFlightId === f.id ? 'true' : 'false');
 
@@ -591,10 +648,17 @@ function renderGatesAndStrips(): void {
 
     const meta = document.createElement('span');
     meta.className = 'strip-meta';
-    meta.textContent = f.assignedGate ? `${f.assignedGate}` : `RWY ${f.assignedRunway}`;
+    meta.textContent = stripRoute(f);
+    meta.title = '停機位 > 跑道';
 
     bottom.append(status, meta);
-    btn.append(top, bottom);
+
+    const step = nextStepFor(sim, f);
+    const next = document.createElement('div');
+    next.className = `strip-next is-${step.kind}`;
+    next.textContent = `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+
+    btn.append(top, bottom, next);
 
     btn.addEventListener('click', () => {
       sim.selectFlight(f.id);
@@ -697,6 +761,7 @@ function frame(now: number): void {
   const dt = (now - prevTime) / 1000;
   prevTime = now;
 
+  tutorial.tick();
   sim.step(dt);
   const nowSec = now / 1000;
 
@@ -709,4 +774,5 @@ function frame(now: number): void {
 }
 
 syncDomHud();
+if (shouldAutoStartTutorial()) tutorial.start();
 requestAnimationFrame(frame);

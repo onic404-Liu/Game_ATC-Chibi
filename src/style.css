@@ -1769,3 +1769,84 @@ dialog::backdrop {
 .rh-event { border-left-color: #ffd24d; margin-left: 14px; color: #ffeaa6; }
 .rh-event .rh-zh::before { content: '▶ '; }
 .rh-warn { border-left-color: #ff6b6b; }
+
+/* ===== 資料條：下一步提示、純色退回底 ===== */
+.strip-next {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #3b3128;
+}
+.strip-next.is-you {
+  background: #2fbf6a;
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.strip-next.is-auto { opacity: 0.8; }
+.strip-meta { font-weight: 900; letter-spacing: 0.3px; }
+
+.game-shell.no-strip-art .flight-strip {
+  background: var(--strip-fallback, #fff3c4);
+  border: 2.5px solid #241b16;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+}
+.game-shell.no-strip-art .gate-pill { background: rgba(15, 28, 58, 0.85); border: 2px solid rgba(255, 255, 255, 0.3); }
+
+/* ===== 新手引導 ===== */
+.tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+.tutorial-overlay[hidden] { display: none; }
+.tutorial-spot {
+  position: absolute;
+  border: 3px solid #ffe866;
+  box-shadow: 0 0 14px 2px rgba(255, 232, 102, 0.85);
+  animation: tutorial-pulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.tutorial-spot[hidden] { display: none; }
+.tutorial-spot.is-dimmer { box-shadow: 0 0 0 4000px rgba(8, 14, 32, 0.45), 0 0 14px 2px rgba(255, 232, 102, 0.85); }
+@keyframes tutorial-pulse {
+  0%, 100% { border-color: #ffe866; }
+  50% { border-color: #fff7b8; }
+}
+.tutorial-card {
+  position: absolute;
+  width: 400px;
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff8e6;
+  color: #2a1f16;
+  border: 3px solid #241b16;
+  border-radius: 16px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 10px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+.tutorial-cat { width: 58px; height: 58px; border-radius: 50%; border: 2.5px solid #241b16; background: #d9f6ff; flex-shrink: 0; object-fit: cover; }
+.tutorial-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tutorial-title { font-size: 15px; font-weight: 900; color: #b4501a; }
+.tutorial-body { font-size: 12.5px; font-weight: 700; line-height: 1.5; white-space: pre-line; }
+.tutorial-hint { font-size: 12.5px; font-weight: 900; color: #0d7a3d; background: #dff7e8; border-radius: 8px; padding: 4px 8px; }
+.tutorial-hint[hidden] { display: none; }
+.tutorial-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tutorial-progress { margin-right: auto; font-size: 11px; font-weight: 800; opacity: 0.6; }
+.tutorial-skip, .tutorial-next {
+  font-family: inherit; font-size: 12px; font-weight: 900; cursor: pointer;
+  border-radius: 999px; padding: 5px 14px; border: 2px solid #241b16;
+}
+.tutorial-skip { background: #fff; color: #5a4a3a; }
+.tutorial-next { background: #ffd24d; color: #2a1f16; }
+.tutorial-next[hidden] { display: none; }
+.tutorial-on .pause-badge { display: none; }
+.help-tutorial { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; font-weight: 700; }
+.help-tutorial label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* 雷達可點選班機（右上角容器預設不收滑鼠事件，這裡單獨打開） */
+#radar-canvas { pointer-events: auto; cursor: pointer; }

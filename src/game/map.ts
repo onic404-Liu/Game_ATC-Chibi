@@ -146,6 +146,13 @@ export const RUNWAY_EXIT_WAIT_NODE: Record<RunwayId, string> = { '09': 'WAIT_C3'
 
 export const GATE_ORDER: GateId[] = ['G1', 'G2', 'G3', 'G4'];
 
+/** 機門的形狀記號（除了顏色以外的第二種辨識線索，對色盲友善）。 */
+export const GATE_SHAPE: Record<GateId, string> = { G1: '●', G2: '▲', G3: '■', G4: '◆' };
+
+export function gateWithShape(g: GateId): string {
+  return `${g}${GATE_SHAPE[g]}`;
+}
+
 export const GATE_TO_TAXI_NODE: Record<GateId, string> = {
   G1: 'TX_G1',
   G2: 'TX_G2',

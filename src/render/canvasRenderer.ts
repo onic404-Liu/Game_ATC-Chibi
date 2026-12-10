@@ -50,8 +50,13 @@ export class IslandCanvasRenderer {
 
   /** 世界座標（含高度偏移）換算為畫布元素內的版面像素（舞台座標，不受 CSS 縮放影響）。 */
   public flightToCanvasPx(f: Flight, layoutW: number, layoutH: number): Vec2 {
-    let x = f.pos.x;
-    let y = f.pos.y - f.altitude * 16;
+    return this.worldToCanvasPx({ x: f.pos.x, y: f.pos.y - f.altitude * 16 }, layoutW, layoutH);
+  }
+
+  /** 任意世界座標換算為畫布元素內的版面像素（會套用目前的縮放模式）。 */
+  public worldToCanvasPx(p: Vec2, layoutW: number, layoutH: number): Vec2 {
+    let x = p.x;
+    let y = p.y;
     if (this.zoomMode === 'ZOOM_ISLAND') {
       const z = this.tuning.islandZoomScale;
       x = 575 + (x - 575) * z;
