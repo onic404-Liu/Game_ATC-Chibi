@@ -53,6 +53,8 @@ function mkStrategy(kind, rng, delay) {
     const rec = s.state.wind.recommendedRunway;
     const other = rec === '09' ? '27' : '09';
     if (f.phase === 'HOLDING') {
+      // 高手：不自己限流，只要指令可按就放（交給模擬判定間距），逆風跑道優先
+      if (kind === 'expert') return en.find((c) => c.label === `進場 RWY ${rec}`) ?? en.find((c) => c.label === `進場 RWY ${other}`);
       if (kind === 'ignorant') { const rw = rng() < 0.5 ? '09' : '27'; return en.find((c) => c.label === `進場 RWY ${rw}`) ?? en.find((c) => c.label.startsWith('進場')); }
       const rw = [rec, other].find((r) => !busy(s, f, r));
       return rw && en.find((c) => c.label === `進場 RWY ${rw}`);
@@ -74,8 +76,8 @@ function mkStrategy(kind, rng, delay) {
 }
 
 const configs = [];
-for (const seed of [1, 2, 3, 4, 5, 6]) {
-  for (const strat of ['competent', 'lazy', 'ignorant', 'random']) {
+for (const seed of (process.env.SEEDS ?? '1,2,3,4,5,6').split(',').map(Number)) {
+  for (const strat of ['expert', 'competent', 'lazy', 'ignorant', 'random']) {
     for (const scale of [1, 3]) configs.push({ seed, strat, scale });
   }
 }
@@ -88,9 +90,9 @@ for (const cfg of configs) {
   const tag = `${strat}#${seed}x${scale}`;
   const rng = mulberry32(seed * 101 + strat.length);
   Math.random = mulberry32(seed * 7919 + 13);
-  const delay = strat === 'lazy' ? 8 : strat === 'competent' ? 0.5 : 2;
+  const delay = strat === 'lazy' ? 8 : strat === 'competent' ? 0.5 : strat === 'expert' ? 0 : 2;
   const pick = mkStrategy(strat, rng, delay);
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: process.env.NOFAIL !== '0', baseTimeScale: scale }, seed);
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: process.env.NOFAIL !== '0', baseTimeScale: scale, ...JSON.parse(process.env.TUNE ?? '{}') }, seed);
   const seen = new Map();
   const phaseSince = new Map();
   const overlapSince = new Map();
@@ -145,7 +147,9 @@ for (const cfg of configs) {
   }
   const st = s.state;
   try { const r = buildReview(st); if (!r.rows.length && !r.advice) fail(`${tag} 結算回顧是空的`); } catch (e) { fail(`${tag} 結算回顧例外：${e.message}`); }
-  evalRows.push({ tag, strat, seed, scale, score: st.score, stress: Math.round(st.stress), peak: Math.round(st.report.peakStress), L: st.stats.landings, T: st.stats.takeoffs, GA: st.stats.goArounds, aborts: st.report.takeoffAborts, over: st.isGameOver, win: st.isVictory, t: Math.round(st.elapsedTime) });
+  const srcs = Object.entries(st.report.stressAdded).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${Math.round(v)}`).join(' ');
+  const gar = JSON.stringify(st.report.forcedGoAroundReasons);
+  evalRows.push({ gar, srcs, tag, strat, seed, scale, score: st.score, stress: Math.round(st.stress), peak: Math.round(st.report.peakStress), L: st.stats.landings, T: st.stats.takeoffs, GA: st.stats.goArounds, aborts: st.report.takeoffAborts, over: st.isGameOver, win: st.isVictory, t: Math.round(st.elapsedTime) });
 }
 Math.random = realRandom;
 console.error = origErr; console.warn = origWarn;
@@ -159,6 +163,7 @@ for (const strat of by('strat')) {
   console.log(`${strat.padEnd(10)} 得分 平均 ${avg('score')}（最低 ${Math.min(...scores)}／最高 ${Math.max(...scores)}）降落 ${avg('L')} 起飛 ${avg('T')} 重飛 ${avg('GA')} 中止 ${avg('aborts')} 壓力峰值 ${avg('peak')}  達 2200：${r.filter((x) => x.score >= 2200).length}/${r.length} 撐完全程：${r.filter((x) => x.win).length}/${r.length}`);
 }
 if (process.env.VERBOSE) console.table(evalRows);
+if (process.env.SRC) for (const r of evalRows.filter((x) => x.strat === process.env.SRC && x.scale === 1)) console.log(r.tag, `t=${r.t}`, `score=${r.score}`, r.srcs, r.gar);
 console.log(JSON.stringify({ runs: configs.length }));
 if (violations.length) { console.log('違規：\n' + violations.join('\n')); process.exit(1); }
 console.log('PASS：浸泡測試無死鎖、無重疊、無 NaN、無例外、無 console 錯誤');
