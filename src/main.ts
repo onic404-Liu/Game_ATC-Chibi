@@ -789,6 +789,9 @@ function showResultModal(): void {
     <p class="result-advice">💡 ${review.advice}</p>
   `;
   resultDialog.showModal();
+  // 「再挑戰」按鈕有 autofocus，會把很長的結算視窗捲到最底，一打開就看不到標題與得分；強制回到最上面
+  resultDialog.scrollTop = 0;
+  requestAnimationFrame(() => { resultDialog.scrollTop = 0; });
 }
 
 function positionFlightMenu(): void {
