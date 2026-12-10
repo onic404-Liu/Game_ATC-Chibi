@@ -5,6 +5,7 @@ import { SpawnSpec } from '../stage1';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
+import { spokenCallsign } from './phraseology';
 import { setCat } from './effects';
 
 export function processStageScript(ctx: SimContext, dt: number): void {
@@ -99,7 +100,8 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
   pushRadio(ctx, 
     'RADAR',
     `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，預計 ${Math.ceil(ctx.tuning.radarInboundSec)} 秒後進入盤旋區。`,
-    `${sp.callsign} on radar.`,
-    sp.special === 'SOS' ? 'warn' : 'info'
+    `Island approach, ${spokenCallsign(sp.callsign)}, ${sp.special === 'SOS' ? 'mayday, low fuel, requesting priority' : 'inbound'}.`,
+    sp.special === 'SOS' ? 'warn' : 'info',
+    'pilot'
   );
 }

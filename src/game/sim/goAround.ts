@@ -1,10 +1,27 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
 import { distance, GROUND_NODES } from '../map';
 import { SimContext } from './types';
-import { pushRadio, emitSound } from './radio';
+import { pushExchange, emitSound } from './radio';
+import { spokenCallsign } from './phraseology';
 import { addPopup, setCat } from './effects';
 import { addStress } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
+
+/** 貓咪解說：為什麼要重飛、下次怎麼避免（無線電只記發生了什麼）。 */
+const GO_AROUND_WHY: Record<string, string> = {
+  '遇雷雨雲遮蔽': '雷雨雲裡亂流和閃電都危險，不能穿過去降落。看到雲在進場路線上，就先讓班機盤旋或改用另一條跑道。',
+  '跑道佔用中': '跑道上還有飛機沒清出去，後機不能降落！下次等前機離開跑道再放行，或讓後機多盤旋一下。',
+  '停機坪無空位': '降落後沒有空機門可以停，會堵在地面。先推出停好的班機騰出機門，再放行降落。',
+  '空中安全間距不足': '兩架飛機靠太近了，後面那架要拉起來拉開距離。進場時可以讓後機減速，拉出安全間距。',
+};
+
+/** 重飛原因的英文念法（機師/塔台通報用）。 */
+const REASON_SPOKEN: Record<string, string> = {
+  '遇雷雨雲遮蔽': 'weather ahead',
+  '跑道佔用中': 'runway occupied',
+  '停機坪無空位': 'no gate available',
+  '空中安全間距不足': 'traffic separation',
+};
 
 export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: boolean, reason: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
@@ -30,17 +47,27 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
     ctx.state.stats.goArounds++;
     const reasons = ctx.state.report.forcedGoAroundReasons;
     reasons[reason] = (reasons[reason] ?? 0) + 1;
-    setCat(ctx, 'alert', `哎呀！${f.callsign} ${reason}，已自動安全重飛！注意跑道淨空與間距喔！`, 6);
+    setCat(ctx, 'alert', GO_AROUND_WHY[reason] ?? `${reason}，不能硬降，所以塔台自動叫它重飛。`, 6);
   }
 
   addPopup(ctx, f.pos, voluntary ? '主動重飛!' : '重飛! GO AROUND!', '#ff5b5b');
   emitSound(ctx, 'goAround');
-  pushRadio(ctx, 
-    'TWR',
-    `[TWR] ${f.callsign} ${reason}，執行重飛爬升回盤旋區！`,
-    `${f.callsign}, going around!`,
-    'warn'
-  );
+  const cs = spokenCallsign(f.callsign);
+  const why = REASON_SPOKEN[reason];
+  pushExchange(ctx, {
+    sender: 'TWR',
+    callsign: f.callsign,
+    tower: {
+      text: voluntary ? `[TWR] ${f.callsign}，重飛！` : `[TWR] ${f.callsign}，重飛！${reason}。`,
+      spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：重飛。`,
+      spoken: `Going around, ${cs}.`,
+    },
+    action: `${f.callsign} 拉起爬升，回到盤旋區`,
+    tone: 'warn',
+  });
 }
 
 export function checkAirborneSafety(ctx: SimContext): void {

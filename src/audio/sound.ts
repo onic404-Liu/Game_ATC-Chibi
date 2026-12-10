@@ -6,8 +6,21 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   public mode: AudioMode = 'ALL';
   public speechRate = 1.12;
+  /** 保留舊的調校欄位（相容），佇列播放不再使用冷卻。 */
   public speechCooldownMs = 2400;
-  private lastSpokenAt = 0;
+  /** 訊息排隊超過這麼久還沒輪到就丟棄（過期不念）。 */
+  public speechMaxAgeMs = 8000;
+  public speechMaxQueue = 6;
+  private speechQueue: Array<{ text: string; role: 'tower' | 'pilot' | 'event'; queuedAt: number }> = [];
+  private speaking = false;
+  private speechTimer: ReturnType<typeof setTimeout> | null = null;
+  private englishVoices: SpeechSynthesisVoice[] = [];
+  private voicesLoaded = false;
+  private voiceListUnavailable = false;
+
+  constructor() {
+    this.initVoices();
+  }
 
   private ensureContext(): AudioContext | null {
     if (this.mode === 'MUTED') return null;
@@ -26,8 +39,8 @@ export class SoundEngine {
   public cycleMode(): AudioMode {
     const order: AudioMode[] = ['ALL', 'SFX_ONLY', 'MUTED'];
     this.mode = order[(order.indexOf(this.mode) + 1) % order.length];
-    if (this.mode === 'MUTED' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (this.mode !== 'ALL') {
+      this.clearSpeech();
     }
     if (this.mode !== 'MUTED') {
       this.play('click');
@@ -35,22 +48,103 @@ export class SoundEngine {
     return this.mode;
   }
 
-  public speakRadio(text: string): void {
+  /** 語音狀態：供 UI 顯示是否能聽到英文語音。 */
+  public get speechStatus(): 'ready' | 'loading' | 'no-english-voice' | 'unsupported' {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return 'unsupported';
+    if (!this.voicesLoaded) return 'loading';
+    return this.englishVoices.length > 0 || this.voiceListUnavailable ? 'ready' : 'no-english-voice';
+  }
+
+  /** 清掉尚未播報的語音（重新開始遊戲、靜音時使用）。 */
+  public clearSpeech(): void {
+    this.speechQueue.length = 0;
+    this.speaking = false;
+    if (this.speechTimer) {
+      clearTimeout(this.speechTimer);
+      this.speechTimer = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** 排隊播放：依序念完，只丟棄已過期的訊息，不會截斷正在念的句子。 */
+  public speakRadio(text: string, role: 'tower' | 'pilot' | 'event' = 'tower'): void {
     if (this.mode !== 'ALL') return;
+    if (this.speechStatus === 'unsupported' || this.speechStatus === 'no-english-voice') return;
+
+    this.speechQueue.push({ text, role, queuedAt: performance.now() });
+    // 積壓太多時，先丟最舊的系統/通報訊息，其次才是最舊的指令。
+    while (this.speechQueue.length > this.speechMaxQueue) {
+      const idx = this.speechQueue.findIndex((q) => q.role === 'event');
+      this.speechQueue.splice(idx >= 0 ? idx : 0, 1);
+    }
+    this.pumpSpeech();
+  }
+
+  private initVoices(): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const load = () => {
+      const all = synth.getVoices();
+      if (all.length === 0) return;
+      this.voicesLoaded = true;
+      const en = all.filter((v) => v.lang.toLowerCase().startsWith('en'));
+      const rank = (v: SpeechSynthesisVoice) => (v.lang === 'en-US' ? 0 : v.lang === 'en-GB' ? 1 : 2) + (v.localService ? 0 : 0.5);
+      this.englishVoices = en.sort((a, b) => rank(a) - rank(b));
+    };
+    load();
+    synth.addEventListener?.('voiceschanged', load);
+    // 部分瀏覽器永遠不回報語音清單：2 秒後視為「清單不可得」，仍以預設語音嘗試念。
+    setTimeout(() => {
+      if (!this.voicesLoaded) {
+        this.voicesLoaded = true;
+        this.englishVoices = [];
+        this.voiceListUnavailable = true;
+      }
+    }, 2000);
+  }
+
+  private pumpSpeech(): void {
+    if (this.speaking) return;
     const now = performance.now();
-    if (now - this.lastSpokenAt < this.speechCooldownMs) return;
-    this.lastSpokenAt = now;
+    while (this.speechQueue.length > 0 && now - this.speechQueue[0].queuedAt > this.speechMaxAgeMs) {
+      this.speechQueue.shift();
+    }
+    const item = this.speechQueue.shift();
+    if (!item) return;
 
     try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
+      const utter = new SpeechSynthesisUtterance(item.text);
       utter.lang = 'en-US';
+      const voices = this.englishVoices;
+      if (voices.length > 0) {
+        // 塔台與機師盡量用不同聲音；只有一個語音時用音高區分。
+        utter.voice = item.role === 'pilot' && voices.length > 1 ? voices[1] : voices[0];
+        utter.lang = utter.voice.lang;
+      }
       utter.rate = this.speechRate;
-      utter.pitch = 1.05;
+      utter.pitch = item.role === 'pilot' ? 1.2 : item.role === 'tower' ? 0.92 : 1.0;
       utter.volume = 0.45;
+      this.speaking = true;
+      const done = () => {
+        if (this.speechTimer) clearTimeout(this.speechTimer);
+        this.speechTimer = null;
+        this.speaking = false;
+        this.pumpSpeech();
+      };
+      utter.onend = done;
+      utter.onerror = done;
+      // 保險：onend 沒觸發時（部分瀏覽器的已知問題）自行前進。
+      const words = item.text.split(/\s+/).length;
+      this.speechTimer = setTimeout(done, (1500 + (words * 420) / this.speechRate) * 1.8);
       window.speechSynthesis.speak(utter);
     } catch {
+      this.speaking = false;
       // Gracefully ignore speech synthesis errors in restricted environments
     }
   }

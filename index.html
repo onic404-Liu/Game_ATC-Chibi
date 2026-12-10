@@ -104,7 +104,16 @@
         <section class="radio-bar" aria-live="polite">
           <span class="radio-badge">RADIO LIVE</span>
           <span id="radio-text" class="radio-text">[TWR] 海島塔台開機！RBW301 已在 RWY 09 跑道頭待命起飛。</span>
+          <span class="radio-expand" aria-hidden="true">▲ 歷史</span>
         </section>
+        <aside id="radio-history" class="radio-history" aria-label="無線電歷史對話" hidden>
+          <header class="radio-history-head">
+            <strong>無線電紀錄</strong>
+            <span class="radio-history-status"></span>
+            <button type="button" class="radio-history-close" aria-label="收合">✕</button>
+          </header>
+          <div class="radio-history-list"></div>
+        </aside>
 
         <!-- Bottom-Right Viewport Tools (Zoom + Quick Speed) -->
         <div class="viewport-tools">

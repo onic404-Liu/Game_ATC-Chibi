@@ -3,13 +3,16 @@ import { buildApproachWaypoints, findGroundPath, GATE_TO_TAXI_NODE } from '../ma
 import { RunwayId, SpeedMode } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
-import { pushRadio, emitSound } from './radio';
+import { pushExchange, emitSound } from './radio';
+import { setCat } from './effects';
+import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
 import { assignBestGate, isRunwayOccupied } from './airportResources';
 
 export function clearToApproach(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || (f.phase !== 'HOLDING' && f.phase !== 'APPROACH')) return;
 
+  const isChange = f.phase === 'APPROACH';
   f.assignedRunway = runway;
   const plan = buildApproachWaypoints(f.pos, runway);
   f.waypoints = [...plan.approach, plan.touchdown];
@@ -23,13 +26,37 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
   }
 
   const isHeadwind = runway === ctx.state.wind.recommendedRunway;
+  const cs = spokenCallsign(f.callsign);
+  const rw = spokenRunway(runway);
   emitSound(ctx, 'click');
-  pushRadio(ctx, 
-    'APP',
-    `[APP] ${f.callsign} 核准進場跑道 ${runway} (${isHeadwind ? '逆風' : '順風'})。`,
-    `${f.callsign}, cleared approach runway ${runway}.`,
-    isHeadwind ? 'success' : 'info'
-  );
+  pushExchange(ctx, {
+    sender: 'APP',
+    callsign: f.callsign,
+    tower: {
+      text: isChange
+        ? `[APP] ${f.callsign}，改降跑道 ${runway}，核准降落。`
+        : `[APP] ${f.callsign}，核准降落跑道 ${runway}。`,
+      spoken: `${cs}, ${isChange ? `change to runway ${rw}, ` : ''}cleared to land runway ${rw}.`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：核准降落 ${runway}。`,
+      spoken: `Cleared to land ${rw}, ${cs}.`,
+    },
+    action: `${f.callsign} 轉向對準 RWY ${runway} 進場`,
+    tone: isHeadwind ? 'success' : 'info',
+  });
+  adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind);
+}
+
+/** 貓咪只講「為什麼」：逆風/順風的差別。不蓋掉正在顯示的警告。 */
+function adviseRunwayChoice(ctx: SimContext, callsign: string, runway: RunwayId, isHeadwind: boolean): void {
+  if (ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0) return;
+  const w = ctx.state.wind;
+  if (isHeadwind) {
+    setCat(ctx, 'happy', `RWY ${runway} 迎著風向 ${String(w.directionDeg).padStart(3, '0')}° 的風：逆風可以縮短著陸/起飛滾行距離，所以有獎勵！`, 4.5);
+  } else {
+    setCat(ctx, 'normal', `${callsign} 這條 RWY ${runway} 是順風：飛機會被風推著跑，滾行更長、也更不穩。風向 ${String(w.directionDeg).padStart(3, '0')}°，換邊比較安全喔。`, 5);
+  }
 }
 
 export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: SpeedMode): void {
@@ -37,8 +64,20 @@ export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: Spe
   if (!f) return;
   f.speedMode = speedMode;
   emitSound(ctx, 'click');
-  const txt = speedMode === 'FAST' ? '加速保持間距' : speedMode === 'SLOW' ? '減速拉開距離' : '恢復標準航速';
-  pushRadio(ctx, 'APP', `[APP] ${f.callsign} ${txt}。`, `${f.callsign}, ${speedMode.toLowerCase()} speed.`, 'info');
+  const cs = spokenCallsign(f.callsign);
+  const phrase = {
+    FAST: { zh: '加速', spoken: 'increase speed', ack: 'Increasing speed', act: '開始加速' },
+    SLOW: { zh: '減速', spoken: 'reduce speed', ack: 'Reducing speed', act: '開始減速，拉開間距' },
+    NORMAL: { zh: '恢復標準航速', spoken: 'resume normal speed', ack: 'Resuming normal speed', act: '回到標準航速' },
+  }[speedMode];
+  pushExchange(ctx, {
+    sender: 'APP',
+    callsign: f.callsign,
+    tower: { text: `[APP] ${f.callsign}，${phrase.zh}。`, spoken: `${cs}, ${phrase.spoken}.` },
+    pilot: { text: `[${f.callsign}] 復誦：${phrase.zh}。`, spoken: `${phrase.ack}, ${cs}.` },
+    action: `${f.callsign} ${phrase.act}`,
+    tone: 'info',
+  });
 }
 
 export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayId): void {
@@ -64,12 +103,22 @@ export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayI
   f.taxiTargetNode = targetHold;
 
   emitSound(ctx, 'click');
-  pushRadio(ctx, 
-    'GND',
-    `[GND] ${f.callsign} 核准後推，滑行前往跑道 ${runway} 待命。`,
-    `${f.callsign}, pushback approved, taxi to runway ${runway}.`,
-    'info'
-  );
+  const cs = spokenCallsign(f.callsign);
+  const rw = spokenRunway(runway);
+  pushExchange(ctx, {
+    sender: 'GND',
+    callsign: f.callsign,
+    tower: {
+      text: `[GND] ${f.callsign}，核准後推，滑行至跑道 ${runway} 等待線。`,
+      spoken: `${cs}, pushback approved, taxi to holding point runway ${rw}.`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：後推，滑行至跑道 ${runway} 等待線。`,
+      spoken: `Pushback approved, taxi to holding point runway ${rw}, ${cs}.`,
+    },
+    action: `${f.callsign} 開始後推，機門 ${f.assignedGate ?? ''} 已釋出`,
+    tone: 'info',
+  });
 }
 
 export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: RunwayId): void {
@@ -85,7 +134,22 @@ export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: Runw
   f.statusText = `改道滑往 RWY ${runway}`;
 
   emitSound(ctx, 'click');
-  pushRadio(ctx, 'GND', `[GND] ${f.callsign} 改道滑行至跑道 ${runway}。`, `${f.callsign}, taxi to runway ${runway}.`, 'info');
+  const cs = spokenCallsign(f.callsign);
+  const rw = spokenRunway(runway);
+  pushExchange(ctx, {
+    sender: 'GND',
+    callsign: f.callsign,
+    tower: {
+      text: `[GND] ${f.callsign}，改滑往跑道 ${runway} 等待線。`,
+      spoken: `${cs}, taxi to holding point runway ${rw}.`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：滑往跑道 ${runway} 等待線。`,
+      spoken: `Taxi to holding point runway ${rw}, ${cs}.`,
+    },
+    action: `${f.callsign} 離開等待線，改道滑往 RWY ${runway}`,
+    tone: 'info',
+  });
 }
 
 export function clearTakeoff(ctx: SimContext, flightId: string): void {
@@ -102,10 +166,22 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
 
   const isHeadwind = f.assignedRunway === ctx.state.wind.recommendedRunway;
   emitSound(ctx, 'takeoff');
-  pushRadio(ctx, 
-    'TWR',
-    `[TWR] ${f.callsign} 跑道 ${f.assignedRunway} 風向 ${String(ctx.state.wind.directionDeg).padStart(3, '0')}° ${ctx.state.wind.speedKt} 節，核准起飛！`,
-    `${f.callsign}, runway ${f.assignedRunway}, cleared for takeoff.`,
-    isHeadwind ? 'success' : 'info'
-  );
+  const cs = spokenCallsign(f.callsign);
+  const rw = spokenRunway(f.assignedRunway);
+  const w = ctx.state.wind;
+  pushExchange(ctx, {
+    sender: 'TWR',
+    callsign: f.callsign,
+    tower: {
+      text: `[TWR] ${f.callsign}，風 ${String(w.directionDeg).padStart(3, '0')}° ${w.speedKt} 節，跑道 ${f.assignedRunway}，核准起飛。`,
+      spoken: `${cs}, ${spokenWind(w.directionDeg, w.speedKt)}, runway ${rw}, cleared for takeoff.`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：跑道 ${f.assignedRunway} 核准起飛。`,
+      spoken: `Cleared for takeoff runway ${rw}, ${cs}.`,
+    },
+    action: `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`,
+    tone: isHeadwind ? 'success' : 'info',
+  });
+  adviseRunwayChoice(ctx, f.callsign, f.assignedRunway, isHeadwind);
 }

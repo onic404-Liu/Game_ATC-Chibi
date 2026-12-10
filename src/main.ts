@@ -10,6 +10,7 @@ import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
 import { installStageScale } from './ui/stageScale';
+import { RadioHistory } from './ui/radioHistory';
 import { TuningPanelController } from './ui/tuningPanel';
 
 installStageScale(document.getElementById('app') as HTMLElement);
@@ -28,7 +29,7 @@ const sim = new AtcSimulation(
   STAGE_1,
   {
     onSound: (cue) => sound.play(cue),
-    onRadioSpeak: (text) => sound.speakRadio(text),
+    onRadioSpeak: (text, role) => sound.speakRadio(text, role),
   },
   initialTuning
 );
@@ -53,6 +54,8 @@ const catPortrait = document.getElementById('cat-portrait') as HTMLImageElement;
 const catMessage = document.getElementById('cat-message') as HTMLElement;
 const radioBar = document.querySelector('.radio-bar') as HTMLElement;
 const radioText = document.getElementById('radio-text') as HTMLElement;
+const radioHistoryPanel = document.getElementById('radio-history') as HTMLElement;
+const radioHistory = new RadioHistory(radioBar, radioText, radioHistoryPanel, () => sound.speechStatus);
 
 const gatesRow = document.getElementById('gates-row') as HTMLDivElement;
 const stripsList = document.getElementById('flight-strips-list') as HTMLDivElement;
@@ -108,6 +111,7 @@ const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
   onResetStage: () => {
     sound.play('click');
     sim.reset();
+    sound.clearSpeech();
     resultShown = false;
     lastUiFingerprint = '';
   },
@@ -215,6 +219,7 @@ btnPause.addEventListener('click', () => {
 btnRestart.addEventListener('click', () => {
   sound.play('click');
   sim.reset();
+  sound.clearSpeech();
   resultShown = false;
   lastUiFingerprint = '';
 });
@@ -278,6 +283,7 @@ resultDialog.addEventListener('close', () => {
   resultDialog.returnValue = '';
   if (val === 'replay') {
     sim.reset();
+    sound.clearSpeech();
     resultShown = false;
     lastUiFingerprint = '';
   }
@@ -399,9 +405,7 @@ function syncDomHud(): void {
   }
   catMessage.textContent = st.catMessage;
 
-  if (st.radioLog[0]) {
-    radioText.textContent = st.radioLog[0].text;
-  }
+  radioHistory.render(st.radioLog);
   radioBar.classList.toggle('is-stale', st.radioAge > sim.tuning.radioHoldSec);
 
   btnTuning.classList.toggle('is-open', tuningPanel.getIsOpen());

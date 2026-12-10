@@ -125,12 +125,33 @@ export interface SmokePuff {
   color: string;
 }
 
+/** tower=塔台指令、pilot=機師復誦/呼叫、event=發生了什麼（動作開始、著陸等）。 */
+export type RadioRole = 'tower' | 'pilot' | 'event';
+
 export interface RadioMessage {
   id: number;
   sender: string;
+  /** 中文字幕。 */
   text: string;
+  /** 英文語音內容（ICAO 風格），空字串代表不發聲。 */
   spokenText: string;
   tone: 'info' | 'success' | 'warn';
+  role: RadioRole;
+  /** 發生時的模擬時間（秒）。 */
+  time: number;
+  /** 同一組「指令→復誦→動作」共用的編號，單獨訊息為 0。 */
+  exchangeId: number;
+}
+
+/** 尚未到播報時間的無線電訊息（復誦、動作開始）。due 為模擬時間（秒）。 */
+export interface QueuedRadio {
+  due: number;
+  sender: string;
+  text: string;
+  spokenText: string;
+  tone: RadioMessage['tone'];
+  role: RadioRole;
+  exchangeId: number;
 }
 
 export interface ThundercloudState {
@@ -186,6 +207,7 @@ export interface GameState {
   smokes: SmokePuff[];
   thundercloud: ThundercloudState;
   radioLog: RadioMessage[];
+  radioQueue: QueuedRadio[];
   radioAge: number;
   catMood: CatMood;
   catMessage: string;

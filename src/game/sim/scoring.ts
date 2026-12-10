@@ -3,6 +3,7 @@ import { Flight, StressSource } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
+import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, setCat } from './effects';
 
 export function awardLandingScore(ctx: SimContext, f: Flight): void {
@@ -36,7 +37,7 @@ export function awardLandingScore(ctx: SimContext, f: Flight): void {
   f.moodTimer = ctx.tuning.planeMoodSec;
   const label = isHeadwind ? `+${pts} ★逆風 x${ctx.state.combo}` : `+${pts} 著陸`;
   addPopup(ctx, f.pos, label, isHeadwind ? '#ffe04d' : '#7ef7b4');
-  pushRadio(ctx, 'TWR', `[TWR] ${f.callsign} 安全著陸 RWY ${f.assignedRunway} (${label})。`, `${f.callsign}, welcome.`, 'success');
+  pushRadio(ctx, 'TWR', `[TWR] ${f.callsign} 已著陸 RWY ${f.assignedRunway}，歡迎回到海島。`, `${spokenCallsign(f.callsign)}, runway ${spokenRunway(f.assignedRunway)}, welcome. Taxi to gate.`, 'success', 'tower');
 }
 
 export function awardTakeoffScore(ctx: SimContext, f: Flight): void {
