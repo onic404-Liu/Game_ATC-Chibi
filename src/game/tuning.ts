@@ -11,6 +11,7 @@ export interface GameTuning {
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
   holdingOrbitSpeed: number;
+  sosHoldingSpeedMult: number;
   approachSpeed: number;
   climbOutSpeed: number;
   goAroundSpeed: number;
@@ -62,12 +63,15 @@ export interface GameTuning {
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: number;
+  holdingGapPx: number;
+  approachGapPx: number;
   finalCheckDistPx: number;
   thunderRadiusPx: number;
   thunderDurationSec: number;
   holdingPatienceSec: number;
   sosPatienceSec: number;
   groundPatienceSec: number;
+  taxiAssignPatienceSec: number;
   waitStressRateMult: number;
   voluntaryGoAroundStress: number;
   forcedGoAroundStress: number;
@@ -83,6 +87,19 @@ export interface GameTuning {
   targetScore3Star: number;
   clickHitRadiusPx: number;
   islandZoomScale: number;
+
+  // 風與順風後果
+  windTurnDegPerSec: number;
+  windChangeKtPerSec: number;
+  tailwindLockKt: number;
+  tailwindAbortStartKt: number;
+  tailwindAbortPerKt: number;
+  tailwindAbortMaxChance: number;
+  takeoffAbortStopSec: number;
+  takeoffAbortStress: number;
+  tailwindLandingRollPerKt: number;
+  tailwindGoAroundStartKt: number;
+  tailwindGoAroundPerKt: number;
 }
 
 export const DEFAULT_TUNING: Readonly<GameTuning> = {
@@ -95,7 +112,8 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   radarInboundSec: 5.5,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: 0.02,
+  holdingOrbitSpeed: 0.035,
+  sosHoldingSpeedMult: 1.3,
   approachSpeed: 30,
   climbOutSpeed: 50,
   goAroundSpeed: 40,
@@ -147,12 +165,15 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: 52,
+  holdingGapPx: 56,
+  approachGapPx: 70,
   finalCheckDistPx: 82,
   thunderRadiusPx: 95,
   thunderDurationSec: 21,
   holdingPatienceSec: 30,
   sosPatienceSec: 18,
   groundPatienceSec: 29,
+  taxiAssignPatienceSec: 15,
   waitStressRateMult: 1.0,
   voluntaryGoAroundStress: 8,
   forcedGoAroundStress: 20,
@@ -168,6 +189,18 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   targetScore3Star: 2200,
   clickHitRadiusPx: 42,
   islandZoomScale: 1.24,
+
+  windTurnDegPerSec: 12,
+  windChangeKtPerSec: 2,
+  tailwindLockKt: 15,
+  tailwindAbortStartKt: 3,
+  tailwindAbortPerKt: 0.05,
+  tailwindAbortMaxChance: 0.8,
+  takeoffAbortStopSec: 2.4,
+  takeoffAbortStress: 8,
+  tailwindLandingRollPerKt: 0.1,
+  tailwindGoAroundStartKt: 10,
+  tailwindGoAroundPerKt: 0.15,
 };
 
 export const TUNING_CATEGORIES: ReadonlyArray<{ id: TuningCategory; label: string }> = [
@@ -222,6 +255,7 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
 
   // 2. flight
   { kind: 'number', key: 'holdingOrbitSpeed', category: 'flight', label: '空中盤旋角速度', section: '空中飛行速度', min: 0.02, max: 0.25, step: 0.004, unit: '圈/秒' },
+  { kind: 'number', key: 'sosHoldingSpeedMult', category: 'flight', label: 'SOS 已預約離場時的盤旋加速倍率（優先離場）', min: 1.0, max: 2.0, step: 0.05, unit: 'x' },
   { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 30, max: 240, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 50, max: 320, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'goAroundSpeed', category: 'flight', label: '重飛拉起航速', min: 40, max: 260, step: 5, unit: 'px/s' },
@@ -274,6 +308,8 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
 
   // 6. balance
   { kind: 'number', key: 'airSeparationPx', category: 'balance', label: '空中進場防撞安全間距', section: '防撞與氣象安全判定', min: 16, max: 120, step: 2, unit: 'px' },
+  { kind: 'number', key: 'holdingGapPx', category: 'balance', label: '盤旋最小前後間距（後機不得超車）', min: 30, max: 120, step: 2, unit: 'px' },
+  { kind: 'number', key: 'approachGapPx', category: 'balance', label: '進場最小前後間距（同跑道，沿航線量）', min: 30, max: 160, step: 2, unit: 'px' },
   { kind: 'number', key: 'finalCheckDistPx', category: 'balance', label: '五邊落地前淨空檢查距離', min: 30, max: 160, step: 2, unit: 'px' },
   { kind: 'number', key: 'thunderRadiusPx', category: 'balance', label: '雷雨雲警戒範圍半徑', min: 30, max: 170, step: 5, unit: 'px' },
   { kind: 'number', key: 'thunderDurationSec', category: 'balance', label: '雷雨雲持續秒數', min: 5, max: 60, step: 1, unit: '秒' },
@@ -281,12 +317,25 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'holdingPatienceSec', category: 'balance', label: '一般班機盤旋耐心秒數', section: '等待耐心與塔台壓力', min: 6, max: 90, step: 1, unit: '秒' },
   { kind: 'number', key: 'sosPatienceSec', category: 'balance', label: 'SOS 緊急班機盤旋耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'groundPatienceSec', category: 'balance', label: '地面待命後推／起飛耐心秒數', min: 6, max: 90, step: 1, unit: '秒' },
+  { kind: 'number', key: 'taxiAssignPatienceSec', category: 'balance', label: '落地後等待指定機門耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'waitStressRateMult', category: 'balance', label: '超時等待壓力累積倍率', min: 0.0, max: 3.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'voluntaryGoAroundStress', category: 'balance', label: '主動指令重飛增加壓力', min: 0, max: 35, step: 1, unit: '%' },
   { kind: 'number', key: 'forcedGoAroundStress', category: 'balance', label: '自動強制重飛增加壓力', min: 0, max: 50, step: 1, unit: '%' },
   { kind: 'number', key: 'headwindStressRelief', category: 'balance', label: '逆風起降減壓幅度', min: 0, max: 15, step: 1, unit: '%' },
   { kind: 'number', key: 'colorMatchStressRelief', category: 'balance', label: '同色機門停靠減壓幅度', min: 0, max: 20, step: 1, unit: '%' },
   { kind: 'number', key: 'sosStressRelief', category: 'balance', label: 'SOS 安全降落減壓幅度', min: 0, max: 40, step: 1, unit: '%' },
+
+  { kind: 'number', key: 'windTurnDegPerSec', category: 'balance', label: '風向轉動速度', section: '風向與順風後果', min: 2, max: 60, step: 1, unit: '度/秒' },
+  { kind: 'number', key: 'windChangeKtPerSec', category: 'balance', label: '風速變化速度', min: 0.5, max: 10, step: 0.5, unit: '節/秒' },
+  { kind: 'number', key: 'tailwindLockKt', category: 'balance', label: '順風超過此值：該跑道暫停使用', min: 6, max: 40, step: 1, unit: '節' },
+  { kind: 'number', key: 'tailwindAbortStartKt', category: 'balance', label: '順風超過此值才可能中止起飛', min: 0, max: 15, step: 1, unit: '節' },
+  { kind: 'number', key: 'tailwindAbortPerKt', category: 'balance', label: '中止起飛機率：每多 1 節順風', min: 0, max: 0.2, step: 0.01, unit: '機率' },
+  { kind: 'number', key: 'tailwindAbortMaxChance', category: 'balance', label: '中止起飛機率上限', min: 0, max: 1, step: 0.05, unit: '機率' },
+  { kind: 'number', key: 'takeoffAbortStopSec', category: 'balance', label: '中止起飛煞停所需時間', min: 0.5, max: 8, step: 0.1, unit: '秒' },
+  { kind: 'number', key: 'takeoffAbortStress', category: 'balance', label: '中止起飛增加壓力', min: 0, max: 30, step: 1, unit: '%' },
+  { kind: 'number', key: 'tailwindLandingRollPerKt', category: 'balance', label: '順風降落滾行時間：每節加長', min: 0, max: 0.3, step: 0.01, unit: '倍率' },
+  { kind: 'number', key: 'tailwindGoAroundStartKt', category: 'balance', label: '順風超過此值落地才可能被迫重飛', min: 0, max: 30, step: 1, unit: '節' },
+  { kind: 'number', key: 'tailwindGoAroundPerKt', category: 'balance', label: '順風重飛機率：每多 1 節', min: 0, max: 0.5, step: 0.01, unit: '機率' },
 
   { kind: 'number', key: 'colorMatchBonusPts', category: 'balance', label: '同色機門獎勵分數', section: '計分倍率與操控鏡頭', min: 0, max: 500, step: 10, unit: '分' },
   { kind: 'number', key: 'headwindLandingBonusPts', category: 'balance', label: '逆風降落額外加分', min: 0, max: 300, step: 10, unit: '分' },

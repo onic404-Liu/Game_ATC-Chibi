@@ -111,8 +111,8 @@ export const GROUND_NODES: Record<string, GroundNode> = {
   // Runway points (v = 0.27)
   RWY_09_TH: { id: 'RWY_09_TH', pos: islandToWorld(0.10, 0.27), neighbors: ['RWY_C1', 'RWY_C2'], kind: 'runway' },
   RWY_C1: { id: 'RWY_C1', pos: islandToWorld(0.165, 0.27), neighbors: ['RWY_09_TH', 'RWY_C2', 'C1'], kind: 'runway' },
-  RWY_C2: { id: 'RWY_C2', pos: islandToWorld(0.389, 0.27), neighbors: ['RWY_C1', 'RWY_C3', 'C2'], kind: 'runway' },
-  RWY_C3: { id: 'RWY_C3', pos: islandToWorld(0.611, 0.27), neighbors: ['RWY_C2', 'RWY_C4', 'C3'], kind: 'runway' },
+  RWY_C2: { id: 'RWY_C2', pos: islandToWorld(0.389, 0.27), neighbors: ['RWY_C1', 'RWY_C3', 'WAIT_C2'], kind: 'runway' },
+  RWY_C3: { id: 'RWY_C3', pos: islandToWorld(0.611, 0.27), neighbors: ['RWY_C2', 'RWY_C4', 'WAIT_C3'], kind: 'runway' },
   RWY_C4: { id: 'RWY_C4', pos: islandToWorld(0.833, 0.27), neighbors: ['RWY_C3', 'RWY_27_TH', 'C4'], kind: 'runway' },
   RWY_27_TH: { id: 'RWY_27_TH', pos: islandToWorld(0.90, 0.27), neighbors: ['RWY_C4'], kind: 'runway' },
 
@@ -121,29 +121,67 @@ export const GROUND_NODES: Record<string, GroundNode> = {
   HOLD_27: { id: 'HOLD_27', pos: islandToWorld(0.833, 0.38), neighbors: ['RWY_C4', 'C4'], kind: 'hold' },
 
   // Parallel taxiway nodes (v = 0.50)
-  C1: { id: 'C1', pos: islandToWorld(0.165, 0.50), neighbors: ['HOLD_09', 'TX_G1'], kind: 'taxiway' },
-  TX_G1: { id: 'TX_G1', pos: islandToWorld(0.20, 0.50), neighbors: ['C1', 'C2', 'G1'], kind: 'taxiway' },
-  C2: { id: 'C2', pos: islandToWorld(0.389, 0.50), neighbors: ['TX_G1', 'TX_G2', 'RWY_C2'], kind: 'taxiway' },
-  TX_G2: { id: 'TX_G2', pos: islandToWorld(0.40, 0.50), neighbors: ['C2', 'TX_G3', 'G2'], kind: 'taxiway' },
-  TX_G3: { id: 'TX_G3', pos: islandToWorld(0.60, 0.50), neighbors: ['TX_G2', 'C3', 'G3'], kind: 'taxiway' },
-  C3: { id: 'C3', pos: islandToWorld(0.611, 0.50), neighbors: ['TX_G3', 'TX_G4', 'RWY_C3'], kind: 'taxiway' },
-  TX_G4: { id: 'TX_G4', pos: islandToWorld(0.80, 0.50), neighbors: ['C3', 'C4', 'G4'], kind: 'taxiway' },
-  C4: { id: 'C4', pos: islandToWorld(0.833, 0.50), neighbors: ['TX_G4', 'HOLD_27'], kind: 'taxiway' },
+  C1: { id: 'C1', pos: islandToWorld(0.165, 0.50), neighbors: ['HOLD_09', 'TX_G1', 'B_W'], kind: 'taxiway' },
+  TX_G1: { id: 'TX_G1', pos: islandToWorld(0.20, 0.50), neighbors: ['C1', 'X1', 'B_G1'], kind: 'taxiway' },
+  C2: { id: 'C2', pos: islandToWorld(0.389, 0.50), neighbors: ['X1', 'TX_G2', 'WAIT_C2'], kind: 'taxiway' },
+  TX_G2: { id: 'TX_G2', pos: islandToWorld(0.40, 0.50), neighbors: ['C2', 'X2', 'B_G2'], kind: 'taxiway' },
+  TX_G3: { id: 'TX_G3', pos: islandToWorld(0.60, 0.50), neighbors: ['X2', 'C3', 'B_G3'], kind: 'taxiway' },
+  C3: { id: 'C3', pos: islandToWorld(0.611, 0.50), neighbors: ['TX_G3', 'X3', 'WAIT_C3'], kind: 'taxiway' },
+  TX_G4: { id: 'TX_G4', pos: islandToWorld(0.80, 0.50), neighbors: ['X3', 'C4', 'B_G4'], kind: 'taxiway' },
+  C4: { id: 'C4', pos: islandToWorld(0.833, 0.50), neighbors: ['TX_G4', 'HOLD_27', 'B_E'], kind: 'taxiway' },
 
-  // Gates (v = 0.72)
-  G1: { id: 'G1', pos: islandToWorld(0.20, 0.72), neighbors: ['TX_G1'], kind: 'gate' },
-  G2: { id: 'G2', pos: islandToWorld(0.40, 0.72), neighbors: ['TX_G2'], kind: 'gate' },
-  G3: { id: 'G3', pos: islandToWorld(0.60, 0.72), neighbors: ['TX_G3'], kind: 'gate' },
-  G4: { id: 'G4', pos: islandToWorld(0.80, 0.72), neighbors: ['TX_G4'], kind: 'gate' },
+  // 落地後等待指示點：落在出口連接道上，不擋住平行滑行道，離跑道端約 52px（大於地面禮讓間距）
+  WAIT_C2: { id: 'WAIT_C2', pos: islandToWorld(0.389, 0.415), neighbors: ['RWY_C2', 'C2'], kind: 'connector' },
+  WAIT_C3: { id: 'WAIT_C3', pos: islandToWorld(0.611, 0.415), neighbors: ['RWY_C3', 'C3'], kind: 'connector' },
+
+  // 平行滑行道上的交叉連接道（v 0.50 → 0.62）：讓兩條平行道可以互相切換
+  X1: { id: 'X1', pos: islandToWorld(0.30, 0.50), neighbors: ['TX_G1', 'C2', 'B_X1'], kind: 'taxiway' },
+  X2: { id: 'X2', pos: islandToWorld(0.50, 0.50), neighbors: ['TX_G2', 'TX_G3', 'B_X2'], kind: 'taxiway' },
+  X3: { id: 'X3', pos: islandToWorld(0.70, 0.50), neighbors: ['C3', 'TX_G4', 'B_X3'], kind: 'taxiway' },
+
+  // 機坪滑行道 B（v = 0.62）：從機門前方橫向通過，不碰跑道；兩端接回 A 道的最外側
+  B_W: { id: 'B_W', pos: islandToWorld(0.165, 0.62), neighbors: ['C1', 'B_G1'], kind: 'taxiway' },
+  B_G1: { id: 'B_G1', pos: islandToWorld(0.20, 0.62), neighbors: ['B_W', 'TX_G1', 'B_X1', 'G1'], kind: 'taxiway' },
+  B_X1: { id: 'B_X1', pos: islandToWorld(0.30, 0.62), neighbors: ['B_G1', 'X1', 'B_G2'], kind: 'taxiway' },
+  B_G2: { id: 'B_G2', pos: islandToWorld(0.40, 0.62), neighbors: ['B_X1', 'TX_G2', 'B_X2', 'G2'], kind: 'taxiway' },
+  B_X2: { id: 'B_X2', pos: islandToWorld(0.50, 0.62), neighbors: ['B_G2', 'X2', 'B_G3'], kind: 'taxiway' },
+  B_G3: { id: 'B_G3', pos: islandToWorld(0.60, 0.62), neighbors: ['B_X2', 'TX_G3', 'B_X3', 'G3'], kind: 'taxiway' },
+  B_X3: { id: 'B_X3', pos: islandToWorld(0.70, 0.62), neighbors: ['B_G3', 'X3', 'B_G4'], kind: 'taxiway' },
+  B_G4: { id: 'B_G4', pos: islandToWorld(0.80, 0.62), neighbors: ['B_X3', 'TX_G4', 'B_E', 'G4'], kind: 'taxiway' },
+  B_E: { id: 'B_E', pos: islandToWorld(0.833, 0.62), neighbors: ['B_G4', 'C4'], kind: 'taxiway' },
+
+  // Gates (v = 0.72)：機門是死路，只能從門前的 B_Gx 路口進出
+  G1: { id: 'G1', pos: islandToWorld(0.20, 0.72), neighbors: ['B_G1'], kind: 'gate' },
+  G2: { id: 'G2', pos: islandToWorld(0.40, 0.72), neighbors: ['B_G2'], kind: 'gate' },
+  G3: { id: 'G3', pos: islandToWorld(0.60, 0.72), neighbors: ['B_G3'], kind: 'gate' },
+  G4: { id: 'G4', pos: islandToWorld(0.80, 0.72), neighbors: ['B_G4'], kind: 'gate' },
 };
 
+/** 各跑道落地後的出口：滑出跑道後先停在這個等待點（還沒被指定機門時）。 */
+export const RUNWAY_EXIT_WAIT_NODE: Record<RunwayId, string> = { '09': 'WAIT_C3', '27': 'WAIT_C2' };
+
 export const GATE_ORDER: GateId[] = ['G1', 'G2', 'G3', 'G4'];
+
+/** 機門的形狀記號（除了顏色以外的第二種辨識線索，對色盲友善）。 */
+export const GATE_SHAPE: Record<GateId, string> = { G1: '●', G2: '▲', G3: '■', G4: '◆' };
+
+export function gateWithShape(g: GateId): string {
+  return `${g}${GATE_SHAPE[g]}`;
+}
 
 export const GATE_TO_TAXI_NODE: Record<GateId, string> = {
   G1: 'TX_G1',
   G2: 'TX_G2',
   G3: 'TX_G3',
   G4: 'TX_G4',
+};
+
+/** 機門的接駁路口（後推時依序經過；沿路任何一架經過這些節點的班機都會被後推擋住）。 */
+export const GATE_SPUR_NODES: Record<GateId, string[]> = {
+  G1: ['B_G1', 'TX_G1'],
+  G2: ['B_G2', 'TX_G2'],
+  G3: ['B_G3', 'TX_G3'],
+  G4: ['B_G4', 'TX_G4'],
 };
 
 export const GATE_AIRLINE: Record<GateId, AirlineCode> = {
@@ -153,34 +191,75 @@ export const GATE_AIRLINE: Record<GateId, AirlineCode> = {
   G4: 'RBW',
 };
 
+function nodeDist(a: string, b: string): number {
+  const pa = GROUND_NODES[a].pos;
+  const pb = GROUND_NODES[b].pos;
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y);
+}
+
+/** 機坪滑行道 B 限速（機門前人車多）：在 B 道上的滑行速度是一般滑行道的這個比例。 */
+export const APRON_LANE_SPEED_MULT = 0.8;
+
+/** 這一段滑行道的速度倍率：兩端都在 B 道上才算（接駁段仍是一般速度）。 */
+export function edgeSpeedMult(a: string | null, b: string): number {
+  return a !== null && a.startsWith('B_') && b.startsWith('B_') ? APRON_LANE_SPEED_MULT : 1;
+}
+
+/** 走這一段需要的相對時間（距離 ÷ 速度倍率），最短路徑以時間而不是單純距離計。 */
+function edgeCost(a: string, b: string): number {
+  return nodeDist(a, b) / edgeSpeedMult(a, b);
+}
+
 /**
- * Shortest BFS path along ground taxiway graph.
- * Excludes runway nodes unless explicitly allowed (used for exit/entry).
+ * 沿滑行道網路的最短路徑（以滑行時間計，Dijkstra）。
+ * 除非終點本身，否則不穿越跑道節點；blocked 內的節點也不經過（用來避免繞回頭路）。
  */
-export function findGroundPath(startId: string, endId: string, allowRunway = false): string[] {
+export function findGroundPath(startId: string, endId: string, allowRunway = false, blocked: ReadonlySet<string> = new Set()): string[] {
   if (startId === endId) return [startId];
-  const queue: string[][] = [[startId]];
-  const visited = new Set<string>([startId]);
-
-  while (queue.length > 0) {
-    const path = queue.shift()!;
-    const current = path[path.length - 1];
-    const node = GROUND_NODES[current];
-    if (!node) continue;
-
-    for (const next of node.neighbors) {
-      if (visited.has(next)) continue;
-      const nextNode = GROUND_NODES[next];
-      if (!nextNode) continue;
-      if (!allowRunway && nextNode.kind === 'runway' && next !== endId) continue;
-
-      const nextPath = [...path, next];
-      if (next === endId) return nextPath;
-      visited.add(next);
-      queue.push(nextPath);
+  const dist = new Map<string, number>([[startId, 0]]);
+  const prev = new Map<string, string>();
+  const todo = new Set<string>([startId]);
+  while (todo.size > 0) {
+    let cur = '';
+    let best = Infinity;
+    for (const id of todo) {
+      const d = dist.get(id)!;
+      if (d < best) {
+        best = d;
+        cur = id;
+      }
+    }
+    todo.delete(cur);
+    if (cur === endId) break;
+    for (const next of GROUND_NODES[cur].neighbors) {
+      const nn = GROUND_NODES[next];
+      if (!nn || blocked.has(next)) continue;
+      if (!allowRunway && nn.kind === 'runway' && next !== endId) continue;
+      const nd = best + edgeCost(cur, next);
+      if (nd < (dist.get(next) ?? Infinity) - 1e-9) {
+        dist.set(next, nd);
+        prev.set(next, cur);
+        todo.add(next);
+      }
     }
   }
-  return [startId, endId];
+  if (!prev.has(endId)) return [startId, endId];
+  const path = [endId];
+  while (path[0] !== startId) path.unshift(prev.get(path[0])!);
+  return path;
+}
+
+/**
+ * 滑行路線 = 節點 id 清單（含起點）。可指定必經節點 via（日後拖拉改路線就是改 via）：
+ * 依序把「起點→via…→終點」每段最短路線接起來。
+ */
+export function planGroundRoute(startId: string, endId: string, via: string[] = []): string[] {
+  const stops = [startId, ...via, endId];
+  const route: string[] = [startId];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    route.push(...findGroundPath(stops[i], stops[i + 1]).slice(1));
+  }
+  return route;
 }
 
 // Holding racetrack oval above the island (safe from top HUD & top-right radar)
@@ -219,10 +298,16 @@ export function getHoldingPreviewPoints(segments = 48): Vec2[] {
   return pts;
 }
 
+/** 盤旋橢圓上唯一的「離場點」（橢圓右端、機頭朝南）：所有進場一律從這裡離開盤旋，不能從橢圓其他位置轉出去。 */
+export const HOLD_EXIT_T = 0;
+export const HOLD_EXIT = sampleHoldingRacetrack(HOLD_EXIT_T);
+
 /**
- * Generates smooth curved approach waypoints from current airborne pos into RWY 09 or RWY 27.
+ * 從離場點出發的固定進場航線（兩條跑道共用同一個出口）。
+ * 09 往西南繞到島的西側再折返對準；27 往東繞到島的東側再折返對準。
+ * 兩條航線出口後立刻分開，不穿過盤旋橢圓，彼此也不交叉。
  */
-export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
+export function buildApproachWaypoints(runway: RunwayId): {
   approach: Vec2[];
   finalStart: Vec2;
   touchdown: Vec2;
@@ -234,12 +319,8 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
     const finalStart = islandToWorld(-0.02, 0.27);
     const touchdown = islandToWorld(0.165, 0.27);
     const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
-    const mid = {
-      x: (fromPos.x + entry.x) * 0.5 - 35,
-      y: Math.min(fromPos.y, entry.y) - 18,
-    };
     return {
-      approach: [mid, entry, finalStart],
+      approach: [{ x: 548, y: 235 }, { x: 400, y: 300 }, { x: 240, y: 350 }, entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,
@@ -250,12 +331,8 @@ export function buildApproachWaypoints(fromPos: Vec2, runway: RunwayId): {
     const finalStart = islandToWorld(1.02, 0.27);
     const touchdown = islandToWorld(0.833, 0.27);
     const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
-    const mid = {
-      x: (fromPos.x + entry.x) * 0.5 + 35,
-      y: Math.min(fromPos.y, entry.y) - 18,
-    };
     return {
-      approach: [mid, entry, finalStart],
+      approach: [{ x: 650, y: 215 }, { x: 800, y: 250 }, entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,

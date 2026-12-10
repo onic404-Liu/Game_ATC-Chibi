@@ -49,7 +49,7 @@ export function createInitialGates(): Record<GateId, GateState> {
   };
 }
 
-export function createFreshState(tuning: GameTuning): GameState {
+export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
   const gates = createInitialGates();
 
   // Initial board matches the approved UI preview:
@@ -75,7 +75,11 @@ export function createFreshState(tuning: GameTuning): GameState {
     assignedRunway: '09',
     assignedGate: 'G1',
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: 'G1',
     holdingAngle: 0,
@@ -111,7 +115,11 @@ export function createFreshState(tuning: GameTuning): GameState {
     assignedRunway: '09',
     assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: 'HOLD_09',
     holdingAngle: 0,
@@ -145,9 +153,13 @@ export function createFreshState(tuning: GameTuning): GameState {
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: '09',
-    assignedGate: 'G2',
+    assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: null,
     holdingAngle: 0.62,
@@ -178,8 +190,10 @@ export function createFreshState(tuning: GameTuning): GameState {
     wind: {
       directionDeg: 90,
       speedKt: 8,
-      recommendedRunway: '09',
       targetDeg: 90,
+      targetKt: 8,
+      recommendedRunway: '09',
+      lockedRunway: null,
     },
     gates,
     flights: [crn102, blu205, rbw301],
@@ -200,8 +214,12 @@ export function createFreshState(tuning: GameTuning): GameState {
         text: '[TWR] 海島塔台開機！RBW301 已在 RWY 09 跑道頭待命起飛。',
         spokenText: 'Island tower open. Rainbow 301 ready for departure runway 09.',
         tone: 'info',
+        role: 'tower',
+        time: 0,
+        exchangeId: 0,
       },
     ],
+    radioQueue: [],
     radioAge: 0,
     catMood: 'normal',
     catMessage: '海風穩定 090°！優先讓同色客機停進對應機門拿雙倍分！',
@@ -216,18 +234,23 @@ export function createFreshState(tuning: GameTuning): GameState {
     },
     triggeredEvents: {},
     report: {
+      stressLog: [],
       stressAdded: {
         FORCED_GO_AROUND: 0,
         VOLUNTARY_GO_AROUND: 0,
         WAIT_HOLDING: 0,
         WAIT_READY_DEP: 0,
         WAIT_HOLD_SHORT: 0,
+        WAIT_TAXI_ASSIGN: 0,
+        TAILWIND_ABORT: 0,
       },
       stressRelieved: 0,
       peakStress: 0,
       peakStressAt: 0,
       forcedGoAroundReasons: {},
       tailwindOps: 0,
+      takeoffAborts: 0,
     },
+    rngState: rngSeed >>> 0,
   };
 }

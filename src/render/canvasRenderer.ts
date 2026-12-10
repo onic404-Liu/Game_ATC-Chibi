@@ -1,13 +1,16 @@
 import {
   AIRLINES,
   buildApproachWaypoints,
+  HOLD_EXIT,
   distance,
   getHoldingPreviewPoints,
   GROUND_NODES,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../game/map';
-import { Flight, GameState, Vec2 } from '../game/types';
+import { Flight, GameState, GateId, Vec2 } from '../game/types';
+import { gateRouteFor, GateRoute } from '../game/sim/gateRoute';
+import { ForkPoint, forkPoints, rerouteAtFork, routeLanes, routeSeconds, trafficOnRoute } from '../game/sim/routeEdit';
 import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
 import { assets, AssetKey } from './assets';
 import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
@@ -20,6 +23,13 @@ export class IslandCanvasRenderer {
   public zoomMode: 'NORMAL' | 'ZOOM_ISLAND' = 'NORMAL';
   public tuning: GameTuning = { ...DEFAULT_TUNING };
   private readonly sprites = new PlaneSpriteAtlas();
+  /** 目前選取班機路線上的分岔點（每格重算；給點選／拖曳命中判斷用）。 */
+  private forkHandles: { flightId: string; gate: GateId; route: GateRoute; forks: ForkPoint[] } | null = null;
+  /** 玩家正在拖曳的分岔點與目前指向的分支（畫黃色預覽路線）。 */
+  public dragFork: { node: string; alt: string | null } | null = null;
+  /** 路線預覽旁的取捨說明（距離、擁擠），給 UI 讀。 */
+  private lastFlights: Flight[] = [];
+  public routeInfo: { seconds: number; lanes: string; traffic: number } | null = null;
 
   public toggleZoom(): 'NORMAL' | 'ZOOM_ISLAND' {
     this.zoomMode = this.zoomMode === 'NORMAL' ? 'ZOOM_ISLAND' : 'NORMAL';
@@ -46,6 +56,46 @@ export class IslandCanvasRenderer {
     return best;
   }
 
+  /** 螢幕座標 → 世界座標（含近景縮放）。 */
+  public clientToWorld(canvas: HTMLCanvasElement, clientX: number, clientY: number): Vec2 {
+    const rect = canvas.getBoundingClientRect();
+    return this.screenToWorld(((clientX - rect.left) / rect.width) * WORLD_WIDTH, ((clientY - rect.top) / rect.height) * WORLD_HEIGHT);
+  }
+
+  /** 點到路線上的分岔小圓點（沒點到回傳 null）。 */
+  public hitTestFork(canvas: HTMLCanvasElement, clientX: number, clientY: number): { flightId: string; gate: GateId; fork: ForkPoint } | null {
+    const h = this.forkHandles;
+    if (!h) return null;
+    const w = this.clientToWorld(canvas, clientX, clientY);
+    let best: ForkPoint | null = null;
+    let bestD = 18;
+    for (const fk of h.forks) {
+      const d = distance(w, GROUND_NODES[fk.node].pos);
+      if (d < bestD) {
+        bestD = d;
+        best = fk;
+      }
+    }
+    return best ? { flightId: h.flightId, gate: h.gate, fork: best } : null;
+  }
+
+  /** 世界座標（含高度偏移）換算為畫布元素內的版面像素（舞台座標，不受 CSS 縮放影響）。 */
+  public flightToCanvasPx(f: Flight, layoutW: number, layoutH: number): Vec2 {
+    return this.worldToCanvasPx({ x: f.pos.x, y: f.pos.y - f.altitude * 16 }, layoutW, layoutH);
+  }
+
+  /** 任意世界座標換算為畫布元素內的版面像素（會套用目前的縮放模式）。 */
+  public worldToCanvasPx(p: Vec2, layoutW: number, layoutH: number): Vec2 {
+    let x = p.x;
+    let y = p.y;
+    if (this.zoomMode === 'ZOOM_ISLAND') {
+      const z = this.tuning.islandZoomScale;
+      x = 575 + (x - 575) * z;
+      y = 465 + (y - 465) * z;
+    }
+    return { x: (x / WORLD_WIDTH) * layoutW, y: (y / WORLD_HEIGHT) * layoutH };
+  }
+
   private screenToWorld(sx: number, sy: number): Vec2 {
     if (this.zoomMode === 'NORMAL') return { x: sx, y: sy };
     const cx = 575;
@@ -57,13 +107,16 @@ export class IslandCanvasRenderer {
     };
   }
 
-  public render(canvas: HTMLCanvasElement, state: GameState, nowSec: number): void {
+  public render(canvas: HTMLCanvasElement, state: GameState, nowSec: number, previewGate: GateId | null = null): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const targetW = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-    const targetH = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    // 舞台以 CSS transform 縮放，getBoundingClientRect 回傳縮放後的實際像素，
+    // 以此決定畫布解析度，縮放時才不會模糊；比例固定為 3:2，不會變形。
+    const box = canvas.getBoundingClientRect();
+    const targetW = Math.max(1, Math.round(box.width * dpr));
+    const targetH = Math.max(1, Math.round(box.height * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
@@ -92,7 +145,8 @@ export class IslandCanvasRenderer {
 
     // 3. Holding Racetrack & Selected Flight Preview Path
     this.drawHoldingPattern(ctx, nowSec);
-    this.drawSelectedFlightGuides(ctx, state, nowSec);
+    this.drawHoldExitFlag(ctx, state, nowSec);
+    this.drawSelectedFlightGuides(ctx, state, nowSec, previewGate);
 
     // 4. Smoke puffs
     this.drawSmokes(ctx, state);
@@ -134,20 +188,80 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+  /** 盤旋橢圓上唯一的離場點：小旗子＋預約班機的跑道與倒數。 */
+  private drawHoldExitFlag(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+    const { x, y } = HOLD_EXIT.pos;
+    const reserved = state.flights.filter((f) => f.phase === 'HOLDING' && f.pendingRunway);
+    ctx.save();
+    // 旗桿與旗面
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 4);
+    ctx.lineTo(x, y - 30);
+    ctx.stroke();
+    const wave = Math.sin(nowSec * 4) * 2;
+    ctx.fillStyle = reserved.length > 0 ? '#ffd23f' : '#ff7a59';
+    ctx.strokeStyle = '#7a3a1c';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 30);
+    ctx.quadraticCurveTo(x + 10, y - 33 + wave, x + 20, y - 26);
+    ctx.quadraticCurveTo(x + 10, y - 22 - wave, x, y - 19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 離場點圓環
+    ctx.strokeStyle = 'rgba(255, 210, 63, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 7 + Math.sin(nowSec * 5) * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20, 40, 70, 0.85)';
+    ctx.fillStyle = '#fff6c9';
+    ctx.strokeText('離場點', x + 24, y - 24);
+    ctx.fillText('離場點', x + 24, y - 24);
+    ctx.restore();
+
+    // 預約中的班機：機上顯示「RWY・倒數秒」
+    for (const f of reserved) {
+      const label = `RWY ${f.pendingRunway}・${Math.ceil(f.exitEtaSec ?? 0)}s`;
+      ctx.save();
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      const tx = f.pos.x;
+      const ty = f.pos.y - f.altitude * 16 - 34;
+      const w = ctx.measureText(label).width + 12;
+      ctx.fillStyle = 'rgba(255, 244, 190, 0.95)';
+      ctx.strokeStyle = '#a56a12';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(tx - w / 2, ty - 12, w, 17, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6b3c00';
+      ctx.fillText(label, tx, ty + 1);
+      ctx.restore();
+    }
+  }
+
+  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
     const sel = state.flights.find((f) => f.id === state.selectedFlightId);
     if (!sel || sel.phase === 'RADAR_INBOUND' || sel.phase === 'COMPLETED') return;
 
     ctx.save();
     if (sel.phase === 'HOLDING') {
-      // Show subtle dotted guide line toward recommended headwind runway!
-      const preview = buildApproachWaypoints(sel.pos, state.wind.recommendedRunway);
-      ctx.strokeStyle = 'rgba(125, 255, 175, 0.55)';
+      // 從離場點出發的固定進場航線：已預約者畫預約的跑道，否則畫推薦的逆風跑道
+      const preview = buildApproachWaypoints(sel.pendingRunway ?? state.wind.recommendedRunway);
+      ctx.strokeStyle = sel.pendingRunway ? 'rgba(255, 229, 92, 0.85)' : 'rgba(125, 255, 175, 0.55)';
       ctx.lineWidth = 2.2;
       ctx.setLineDash([6, 6]);
       ctx.lineDashOffset = -nowSec * 20;
       ctx.beginPath();
-      ctx.moveTo(sel.pos.x, sel.pos.y - sel.altitude * 16);
+      ctx.moveTo(HOLD_EXIT.pos.x, HOLD_EXIT.pos.y);
       for (const wp of [...preview.approach, preview.touchdown]) {
         ctx.lineTo(wp.x, wp.y);
       }
@@ -163,19 +277,142 @@ export class IslandCanvasRenderer {
         ctx.lineTo(wp.x, wp.y);
       }
       ctx.stroke();
-    } else if ((sel.phase === 'TAXI_IN' || sel.phase === 'TAXI_OUT') && sel.taxiPath.length > 0) {
-      ctx.strokeStyle = '#8ef5ff';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(sel.pos.x, sel.pos.y);
-      for (const nid of sel.taxiPath) {
-        const node = GROUND_NODES[nid];
-        if (node) ctx.lineTo(node.pos.x, node.pos.y);
+    } else if (sel.phase === 'TAXI_OUT' && sel.taxiPath.length > 0) {
+      this.strokeGroundRoute(ctx, sel.pos, sel.taxiPath, '#8ef5ff', 3, nowSec);
+    }
+
+    // 落地班機：滑行到停機門的路線預覽（已指定的門＝實線色；滑鼠停在指令上＝黃色預覽）
+    this.forkHandles = null;
+    this.routeInfo = null;
+    this.lastFlights = state.flights;
+    if (sel.isArrival) {
+      const gate = previewGate ?? sel.assignedGate;
+      const route = gate ? gateRouteFor(sel, gate) : null;
+      if (gate && route) {
+        const isPreview = previewGate !== null && previewGate !== sel.assignedGate;
+        const from = route.fromPlane ? sel.pos : null;
+        this.strokeGroundRoute(ctx, from, route.nodes, isPreview ? '#ffe55c' : '#8ef5ff', 3.2, nowSec);
+        const g = GROUND_NODES[gate].pos;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 16 + Math.sin(nowSec * 5) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        this.routeInfo = {
+          seconds: Math.round(routeSeconds(route.nodes, this.tuning.taxiSpeed, from, route.prev)),
+          lanes: routeLanes(route.nodes).join('→'),
+          traffic: trafficOnRoute(state.flights, sel.id, route.nodes),
+        };
+        if (!isPreview && sel.assignedGate === gate) this.drawForkHandles(ctx, sel, gate, route, nowSec);
       }
-      ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /** 路線分岔點：可點（換下一條分支）或拖向另一條路（換路）的小圓點。 */
+  private drawForkHandles(ctx: CanvasRenderingContext2D, sel: Flight, gate: GateId, route: GateRoute, nowSec: number): void {
+    const forks = forkPoints(route.nodes, gate, route.prev);
+    this.forkHandles = { flightId: sel.id, gate, route, forks };
+    if (forks.length === 0) return;
+    if (this.dragFork && !route.nodes.includes(this.dragFork.node)) this.dragFork = null;
+
+    // 拖曳中：把新路線畫成黃色預覽
+    const drag = this.dragFork;
+    if (drag?.alt) {
+      const idx = route.nodes.indexOf(drag.node);
+      const next = rerouteAtFork(route.nodes, idx, drag.alt, gate, idx === 0 ? route.prev : null);
+      if (next) {
+        this.strokeGroundRoute(ctx, route.fromPlane ? sel.pos : null, next, '#ffe55c', 3.6, nowSec);
+        this.routeInfo = {
+          seconds: Math.round(routeSeconds(next, this.tuning.taxiSpeed, route.fromPlane ? sel.pos : null, route.prev)),
+          lanes: routeLanes(next).join('→'),
+          traffic: trafficOnRoute(this.lastFlights, sel.id, next),
+        };
+      }
+    }
+
+    ctx.save();
+    ctx.setLineDash([]);
+    for (const fk of forks) {
+      const p = GROUND_NODES[fk.node].pos;
+      const active = drag?.node === fk.node;
+      // 往每個可走分支伸出一小段淡色箭頭，暗示「往這邊拖」
+      for (const o of fk.options) {
+        const q = GROUND_NODES[o].pos;
+        const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+        const ux = (q.x - p.x) / len;
+        const uy = (q.y - p.y) / len;
+        const chosen = o === route.nodes[fk.index + 1];
+        ctx.strokeStyle = active && drag?.alt === o ? '#ffe55c' : chosen ? 'rgba(142,245,255,0.9)' : 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = chosen ? 2.4 : 2.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x + ux * 7, p.y + uy * 7);
+        ctx.lineTo(p.x + ux * 17, p.y + uy * 17);
+        ctx.stroke();
+        if (!chosen) {
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          ctx.arc(p.x + ux * 19, p.y + uy * 19, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const r = 6.5 + Math.sin(nowSec * 5 + fk.index) * 0.8 + (active ? 2 : 0);
+      ctx.fillStyle = '#fff8d8';
+      ctx.strokeStyle = active ? '#ff9f1c' : '#2a221d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ff9f1c';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 取捨提示：走哪些滑行道、距離、路上有幾架班機
+    const info = this.routeInfo;
+    if (info && forks.length > 0) {
+      const mid = GROUND_NODES[route.nodes[Math.floor(route.nodes.length / 2)]].pos;
+      const text = `${info.lanes || '—'}　約 ${info.seconds} 秒　${info.traffic > 0 ? `路上 ${info.traffic} 架` : '暢通'}`;
+      ctx.font = 'bold 11px "Fredoka", "Noto Sans TC", sans-serif';
+      const w = ctx.measureText(text).width + 14;
+      const x = mid.x - w / 2;
+      const y = mid.y + 20;
+      ctx.fillStyle = 'rgba(30, 38, 58, 0.88)';
+      ctx.strokeStyle = drag?.alt ? '#ffe55c' : '#8ef5ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, mid.x, y + 9.5);
+    }
+    ctx.restore();
+  }
+
+  /** 沿節點畫虛線（from 為 null 時從第一個節點開始）。 */
+  private strokeGroundRoute(ctx: CanvasRenderingContext2D, from: Vec2 | null, nodes: string[], color: string, width: number, nowSec: number): void {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash([5, 5]);
+    ctx.lineDashOffset = -nowSec * 24;
+    ctx.beginPath();
+    let started = false;
+    if (from) {
+      ctx.moveTo(from.x, from.y);
+      started = true;
+    }
+    for (const nid of nodes) {
+      const node = GROUND_NODES[nid];
+      if (!node) continue;
+      if (started) ctx.lineTo(node.pos.x, node.pos.y);
+      else ctx.moveTo(node.pos.x, node.pos.y);
+      started = true;
+    }
+    ctx.stroke();
   }
 
   private drawFlight(ctx: CanvasRenderingContext2D, f: Flight, isSelected: boolean, nowSec: number): void {

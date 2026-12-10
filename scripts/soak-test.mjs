@@ -1,0 +1,169 @@
+// 長時間無頭浸泡測試：多種隨機種子與玩家策略跑完整 Stage 1，檢查
+//  死鎖（班機在不需要玩家的階段停滯過久）、重疊／超車、NaN、例外與 console 錯誤。
+// 同時回報各策略的得分／壓力，供難度評估（node scripts/soak-test.mjs [--eval]）。
+// 用法：node scripts/soak-test.mjs         任何違規會列出並以 exit 1 結束
+import { build } from 'esbuild';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const out = mkdtempSync(join(tmpdir(), 'soak-'));
+await build({
+  entryPoints: ['simulation', 'stage1', 'tuning', 'map'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/review.ts')]),
+  bundle: true, format: 'esm', platform: 'node', outdir: out, outbase: join(root, 'src/game'), logLevel: 'error',
+});
+const imp = (p) => import(pathToFileURL(join(out, p)).href);
+const { AtcSimulation } = await imp('simulation.js');
+const { STAGE_1 } = await imp('stage1.js');
+const { DEFAULT_TUNING } = await imp('tuning.js');
+const { buildReview } = await imp('review.js');
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const realRandom = Math.random;
+const consoleErrors = [];
+const origErr = console.error, origWarn = console.warn;
+console.error = (...a) => { consoleErrors.push(a.join(' ')); };
+console.warn = (...a) => { consoleErrors.push('warn: ' + a.join(' ')); };
+
+const violations = [];
+const dumpGround = (s, tag) => {
+  if (!process.env.DUMP) return;
+  console.log(`--- DUMP ${tag} t=${s.state.elapsedTime.toFixed(1)}`);
+  for (const g of s.state.flights.filter((x) => ['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT', 'TURNAROUND', 'READY_DEP', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(x.phase)))
+    console.log(g.callsign, g.phase, 'rwy', g.assignedRunway, 'gate', g.assignedGate, 'node', g.currentTaxiNode, 'path', g.taxiPath.join(','), 'hold', g.isHoldingGround, g.holdSec.toFixed(0), 'vac', g.vacatingRunway, 'pos', Math.round(g.pos.x), Math.round(g.pos.y), 'tgt', g.taxiTargetNode);
+};
+const fail = (m) => { if (violations.length < 60 && !violations.includes(m)) violations.push(m); };
+const GATES_COLOR = { CRN: 'G1', BLU: 'G2', GRN: 'G3', RBW: 'G4' };
+const GROUND = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
+// 不需要玩家動作、不該停滯的階段（秒）。HOLD_SHORT/TAXI_WAIT/READY_DEP/HOLDING 要玩家動作，用策略延遲另外檢查。
+const MAX_PHASE_SEC = { APPROACH: 120, FINAL: 60, LANDING_ROLL: 40, TAKEOFF_ROLL: 40, CLIMB_OUT: 40, PUSHBACK: 60, TAXI_IN: 150, TURNAROUND: 150, GO_AROUND: 90 };
+
+// ───── 玩家策略 ─────
+// pick(s, f, cmds, ctx) → 要執行的指令或 undefined
+function mkStrategy(kind, rng, delay) {
+  const busy = (s, f, rw) => s.state.flights.some((o) => o.id !== f.id && o.assignedRunway === rw && (['APPROACH', 'FINAL', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(o.phase) || (o.phase === 'HOLDING' && o.pendingRunway === rw)));
+  return (s, f, cmds) => {
+    const en = cmds.filter((c) => c.enabled);
+    if (kind === 'random') return en.length && rng() < 0.5 ? en[Math.floor(rng() * en.length)] : undefined;
+    const rec = s.state.wind.recommendedRunway;
+    const other = rec === '09' ? '27' : '09';
+    if (f.phase === 'HOLDING') {
+      // 高手：不自己限流，只要指令可按就放（交給模擬判定間距），逆風跑道優先
+      if (kind === 'expert') return en.find((c) => c.label === `進場 RWY ${rec}`) ?? en.find((c) => c.label === `進場 RWY ${other}`);
+      if (kind === 'ignorant') { const rw = rng() < 0.5 ? '09' : '27'; return en.find((c) => c.label === `進場 RWY ${rw}`) ?? en.find((c) => c.label.startsWith('進場')); }
+      const rw = [rec, other].find((r) => !busy(s, f, r));
+      return rw && en.find((c) => c.label === `進場 RWY ${rw}`);
+    }
+    if (f.phase === 'TAXI_WAIT') {
+      const open = en.filter((c) => c.label.startsWith('滑行至'));
+      if (kind === 'ignorant') return open[Math.floor(rng() * open.length)];
+      return open.find((c) => c.label.includes(GATES_COLOR[f.airline])) ?? open[0];
+    }
+    if (f.phase === 'HOLD_SHORT') {
+      const go = en.find((c) => c.label.startsWith('核准起飛'));
+      // 逆風策略：這端是順風（或被鎖）就改道另一端
+      if (kind !== 'ignorant' && f.assignedRunway !== rec) { const sw = en.find((c) => c.label.startsWith('改道')); if (sw && s.state.wind.lockedRunway === f.assignedRunway) return sw; }
+      return go ?? en.find((c) => c.label.startsWith('改道') && s.state.wind.lockedRunway === f.assignedRunway);
+    }
+    if (f.phase === 'READY_DEP') return en.find((c) => /後推/.test(c.label)) ?? en[0];
+    return undefined;
+  };
+}
+
+const configs = [];
+for (const seed of (process.env.SEEDS ?? '1,2,3,4,5,6').split(',').map(Number)) {
+  for (const strat of ['expert', 'competent', 'lazy', 'ignorant', 'random']) {
+    for (const scale of [1, 3]) configs.push({ seed, strat, scale });
+  }
+}
+const evalRows = [];
+
+const ONLY = process.env.ONLY;
+for (const cfg of configs) {
+  if (ONLY && ONLY !== `${cfg.strat}#${cfg.seed}x${cfg.scale}`) continue;
+  const { seed, strat, scale } = cfg;
+  const tag = `${strat}#${seed}x${scale}`;
+  const rng = mulberry32(seed * 101 + strat.length);
+  Math.random = mulberry32(seed * 7919 + 13);
+  const delay = strat === 'lazy' ? 8 : strat === 'competent' ? 0.5 : strat === 'expert' ? 0 : 2;
+  const pick = mkStrategy(strat, rng, delay);
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: process.env.NOFAIL !== '0', baseTimeScale: scale, ...JSON.parse(process.env.TUNE ?? '{}') }, seed);
+  const seen = new Map();
+  const phaseSince = new Map();
+  const overlapSince = new Map();
+  let steps = 0;
+  const nonRad = 0;
+  try {
+    for (let tick = 0; tick < 20 * 260 && !s.state.isGameOver && !s.state.isVictory; tick++) {
+      const now = s.state.elapsedTime;
+      if (tick % 5 === 0) {
+        // 隨機注入：SOS／VIP 班機、強風
+        if (rng() < 0.006 && s.state.flights.filter((x) => x.phase === 'HOLDING').length < 6) s.debugSpawnHolding('B737', rng() < 0.5 ? 'SOS' : 'VIP');
+        if (rng() < 0.01) { const w = s.state.wind; w.targetDeg = Math.floor(rng() * 360); w.targetKt = 6 + Math.floor(rng() * 16); }
+        for (const f of s.state.flights) {
+          const key = f.id + f.phase;
+          if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'TAXI_WAIT'].includes(f.phase)) continue;
+          if (f.phase === 'HOLDING' && f.pendingRunway) continue;
+          if (!seen.has(key)) seen.set(key, now);
+          if (now - seen.get(key) < delay) continue;
+          s.selectFlight(f.id);
+          const cmds = s.getContextCommands(f);
+          pick(s, f, cmds)?.onExecute();
+        }
+      }
+      s.step(0.05);
+      steps++;
+      const st = s.state;
+      if (![st.score, st.stress, st.elapsedTime].every(Number.isFinite)) fail(`${tag} t=${now.toFixed(0)} 分數／壓力／時間出現 NaN`);
+      const g = [];
+      for (const f of st.flights) {
+        if (!Number.isFinite(f.pos.x) || !Number.isFinite(f.pos.y) || !Number.isFinite(f.altitude) || !Number.isFinite(f.heading)) fail(`${tag} t=${now.toFixed(0)} ${f.callsign} 座標／高度／航向 NaN（${f.phase}）`);
+        const ps = phaseSince.get(f.id);
+        if (!ps || ps.phase !== f.phase) phaseSince.set(f.id, { phase: f.phase, at: now, reported: false });
+        const lim = MAX_PHASE_SEC[f.phase];
+        const cur = phaseSince.get(f.id);
+        if (lim && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
+        if (GROUND.has(f.phase)) g.push(f);
+        // 地面排隊停滯：需要玩家動作的階段由策略處理，這裡抓「沒有被前車/玩家擋住」的原地互等
+        if ((f.phase === 'TAXI_OUT' || f.phase === 'TAXI_IN') && f.holdSec > 100) { if (!violations.some((v) => v.startsWith(`${tag} ${f.callsign} 地面禮讓卡住`))) dumpGround(s, tag); fail(`${tag} ${f.callsign} 地面禮讓卡住（${f.currentTaxiNode}→${f.taxiPath[0]}，${f.phase}）`); }
+      }
+      for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+        const d = Math.hypot(g[i].pos.x - g[j].pos.x, g[i].pos.y - g[j].pos.y);
+        const ok = `${g[i].id}|${g[j].id}`;
+        if (d < 8) {
+          const first = overlapSince.get(ok) ?? now;
+          overlapSince.set(ok, first);
+          if (now - first > 4) { if (!violations.some((v) => v.startsWith(`${tag} t=`))) dumpGround(s, tag); fail(`${tag} t=${now.toFixed(0)} 地面重疊超過 4s ${g[i].callsign}/${g[j].callsign} d=${d.toFixed(1)}`); }
+        } else overlapSince.delete(ok);
+      }
+    }
+  } catch (e) {
+    fail(`${tag} 例外：${e.stack?.split('\n').slice(0, 3).join(' | ')}`);
+  }
+  const st = s.state;
+  try { const r = buildReview(st); if (!r.rows.length && !r.advice) fail(`${tag} 結算回顧是空的`); } catch (e) { fail(`${tag} 結算回顧例外：${e.message}`); }
+  const srcs = Object.entries(st.report.stressAdded).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${Math.round(v)}`).join(' ');
+  const gar = JSON.stringify(st.report.forcedGoAroundReasons);
+  evalRows.push({ gar, srcs, tag, strat, seed, scale, score: st.score, stress: Math.round(st.stress), peak: Math.round(st.report.peakStress), L: st.stats.landings, T: st.stats.takeoffs, GA: st.stats.goArounds, aborts: st.report.takeoffAborts, over: st.isGameOver, win: st.isVictory, t: Math.round(st.elapsedTime) });
+}
+Math.random = realRandom;
+console.error = origErr; console.warn = origWarn;
+if (consoleErrors.length) for (const m of new Set(consoleErrors)) fail(`console 輸出：${m}`);
+
+const by = (k) => [...new Set(evalRows.map((r) => r[k]))];
+for (const strat of by('strat')) {
+  const r = evalRows.filter((x) => x.strat === strat);
+  const avg = (k) => (r.reduce((a, x) => a + x[k], 0) / r.length).toFixed(0);
+  const scores = r.map((x) => x.score);
+  console.log(`${strat.padEnd(10)} 得分 平均 ${avg('score')}（最低 ${Math.min(...scores)}／最高 ${Math.max(...scores)}）降落 ${avg('L')} 起飛 ${avg('T')} 重飛 ${avg('GA')} 中止 ${avg('aborts')} 壓力峰值 ${avg('peak')}  達 2200：${r.filter((x) => x.score >= 2200).length}/${r.length} 撐完全程：${r.filter((x) => x.win).length}/${r.length}`);
+}
+if (process.env.VERBOSE) console.table(evalRows);
+if (process.env.SRC) for (const r of evalRows.filter((x) => x.strat === process.env.SRC && x.scale === 1)) console.log(r.tag, `t=${r.t}`, `score=${r.score}`, r.srcs, r.gar);
+console.log(JSON.stringify({ runs: configs.length }));
+if (violations.length) { console.log('違規：\n' + violations.join('\n')); process.exit(1); }
+console.log('PASS：浸泡測試無死鎖、無重疊、無 NaN、無例外、無 console 錯誤');

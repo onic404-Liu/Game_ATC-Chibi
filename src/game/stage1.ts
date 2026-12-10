@@ -1,4 +1,4 @@
-import { AircraftModel, AirlineCode, RunwayId, SpecialTag } from './types';
+import { AircraftModel, AirlineCode, SpecialTag } from './types';
 
 export interface SpawnSpec {
   id: string;
@@ -21,7 +21,6 @@ export interface StageScriptEvent {
   spokenText?: string;
   windDeg?: number;
   windKt?: number;
-  recommendedRunway?: RunwayId;
 }
 
 export interface StageDef {
@@ -164,8 +163,8 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     atElapsedSec: 65,
     kind: 'WIND_WARNING',
     catMood: 'alert',
-    catMessage: '氣象預報：海風即將轉向 270°！請開始留意準備改用 RWY 27 起降喔！',
-    radioText: '[ATIS] 注意！海島風向即將於 7 秒後轉變為 270° 12 節。',
+    catMessage: '風向快要換邊了！看右上角風向牌，箭頭會慢慢轉。等風轉到從西邊吹來，逆風的跑道就會變成 RWY 27，先想好要把飛機導向哪一條喔。',
+    radioText: '[ATIS] 注意！海島風向即將於 7 秒後開始轉向 270°，風速增強到 12 節。',
     spokenText: 'Attention all aircraft, wind shift to 270 expected.',
   },
   {
@@ -174,11 +173,10 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     kind: 'WIND_SHIFT',
     windDeg: 270,
     windKt: 12,
-    recommendedRunway: '27',
     catMood: 'alert',
-    catMessage: '風向已轉為 270° / 12 kt！現在改由「RWY 27」起降才享 ★逆風加分與連段喔！',
-    radioText: '[ATIS] 風向更新 270° 12節，建議使用跑道 27 (RWY 27) 起降！',
-    spokenText: 'Wind 270 at 12 knots, runway 27 is now active.',
+    catMessage: '風開始轉向 270° 了，風向牌的箭頭正在慢慢轉。轉過頭之後 RWY 09 會變順風：起飛可能中止、降落滾行變長！等推薦跑道換成 RWY 27 再改用它。',
+    radioText: '[ATIS] 風向開始轉向 270°，12 節。轉向期間請留意推薦跑道更新。',
+    spokenText: 'Wind shifting to 270 at 12 knots.',
   },
   {
     id: 'ev_wave2_speed',
@@ -201,8 +199,8 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     atElapsedSec: 152,
     kind: 'THUNDERCLOUD_START',
     catMood: 'alert',
-    catMessage: '⚡ 雷雨雲飄進 RWY 27 進場區！暫時改走 RWY 09 或先空中盤旋避開雷雨（20秒後消散）！',
-    radioText: '[METEO] 警報！跑道 27 東側進場區出現雷雨胞，建議改用 RWY 09 或盤旋待命！',
+    catMessage: '⚡ 雷雨雲擋住 RWY 27 的進場路線，飛機不能穿過去降落。改走 RWY 09 要吃順風（落地滾行變長、起飛可能中止），也可以讓班機盤旋，約 20 秒後雲會散開，你來選！',
+    radioText: '[METEO] 警報！跑道 27 東側進場區出現雷雨胞，請改用 RWY 09（順風）或盤旋待命！',
     spokenText: 'Weather alert, thunderstorm blocking runway 27 approach.',
   },
   {
@@ -219,9 +217,20 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     atElapsedSec: 173,
     kind: 'THUNDERCLOUD_END',
     catMood: 'happy',
-    catMessage: '雷雨雲消散放晴了！RWY 27 恢復暢通，把握最後時間衝刺 S 級高分吧！',
+    catMessage: '放晴了！RWY 27 可以再用，把握最後時間衝刺 S 級高分吧！',
     radioText: '[METEO] 跑道 27 雷雨胞已消散，進場路線恢復正常運作。',
     spokenText: 'Weather clear, runway 27 approach reopened.',
+  },
+  {
+    id: 'ev_gust',
+    atElapsedSec: 182,
+    kind: 'WIND_SHIFT',
+    windDeg: 270,
+    windKt: 20,
+    catMood: 'alert',
+    catMessage: '強陣風來了！風速衝到 20 節，RWY 09 的順風太強，馬上就會暫時關閉，全部改用 RWY 27。',
+    radioText: '[ATIS] 強陣風 270° 20 節！',
+    spokenText: 'Gusty winds, 270 at 20 knots.',
   },
 ];
 

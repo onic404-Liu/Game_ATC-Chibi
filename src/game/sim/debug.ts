@@ -1,12 +1,12 @@
 // 調校面板用的除錯／測試功能。
-import { AIRLINES, GROUND_NODES, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { GROUND_NODES, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { AircraftModel, Flight, SpecialTag } from '../types';
 import { SimContext } from './types';
 import { nextNumId } from './ids';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
 import { addPopup, setCat } from './effects';
-import { assignBestGate } from './airportResources';
+import { findFreeHoldingAngle } from './separation';
 
 export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special: SpecialTag = 'NONE'): void {
   const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
@@ -27,6 +27,9 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
       bestAngle = candidate;
     }
   }
+  const slot = findFreeHoldingAngle(ctx, { id: '' } as Flight, bestAngle);
+  if (slot === null) return; // 盤旋圈已滿
+  bestAngle = slot;
   const sample = sampleHoldingRacetrack(bestAngle);
   const callsign = `${airline}${700 + (numId % 290)}`;
   const spec = getModelLiveSpec(ctx.tuning, model);
@@ -47,9 +50,13 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: ctx.state.wind.recommendedRunway,
-    assignedGate: AIRLINES[airline].homeGate,
+    assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: null,
     holdingAngle: bestAngle,
@@ -64,7 +71,6 @@ export function debugSpawnHolding(ctx: SimContext, model: AircraftModel, special
     statusText: '空中盤旋 請求進場',
     hasRequestedAlert: true,
   };
-  assignBestGate(ctx, flight);
   ctx.state.flights.push(flight);
   ctx.state.selectedFlightId = flight.id;
   emitSound(ctx, 'newFlight');
@@ -94,6 +100,10 @@ export function debugSpawnTakeoffReady(ctx: SimContext, model: AircraftModel = '
     return;
   }
 
+  // 跑道頭被滑行中的飛機佔著時不疊上去
+  const holdPos = GROUND_NODES[holdNodeId].pos;
+  if (ctx.state.flights.some((f) => Math.hypot(f.pos.x - holdPos.x, f.pos.y - holdPos.y) < 30 && f.phase !== 'COMPLETED' && !f.isArrival)) return;
+
   const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
   const numId = nextNumId();
   const airline = airlines[numId % airlines.length];
@@ -118,7 +128,11 @@ export function debugSpawnTakeoffReady(ctx: SimContext, model: AircraftModel = '
     assignedRunway: rec,
     assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: holdNodeId,
     holdingAngle: 0,

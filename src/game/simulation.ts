@@ -2,7 +2,7 @@ import { StageDef } from './stage1';
 import { DEFAULT_TUNING, GameTuning } from './tuning';
 import { AircraftModel, CommandAction, Flight, GateId, GameState, SpecialTag } from './types';
 import { getContextCommands } from './sim/commands';
-import { clickGatePill } from './sim/airportResources';
+import { clickGatePill, rerouteTaxi } from './sim/airportResources';
 import { debugSpawnHolding, debugSpawnTakeoffReady, debugToggleThundercloud, debugTriggerMessageTest } from './sim/debug';
 import { updateEffects, setCat } from './sim/effects';
 import { updateFlight } from './sim/flightUpdate';
@@ -12,6 +12,7 @@ import { applyTuningChange } from './sim/liveTuning';
 import { emitSound } from './sim/radio';
 import { getSelectedFlight, selectFlight } from './sim/selection';
 import { processStageScript } from './sim/stageScript';
+import { updateWind } from './sim/wind';
 import { SimCallbacks, SimContext } from './sim/types';
 
 export type { SimCallbacks, SoundCue } from './sim/types';
@@ -25,15 +26,23 @@ export class AtcSimulation implements SimContext {
   public tuning: GameTuning;
   public readonly callbacks: SimCallbacks;
 
-  constructor(stage: StageDef, callbacks: SimCallbacks = {}, initialTuning: GameTuning = DEFAULT_TUNING) {
+  private readonly fixedSeed: number | undefined;
+
+  /** seed：指定後每次重開都用同一個隨機種子（測試用）；不指定則每局隨機。 */
+  constructor(stage: StageDef, callbacks: SimCallbacks = {}, initialTuning: GameTuning = DEFAULT_TUNING, seed?: number) {
     this.stage = stage;
     this.callbacks = callbacks;
     this.tuning = { ...initialTuning };
-    this.state = createFreshState(this.tuning);
+    this.fixedSeed = seed;
+    this.state = createFreshState(this.tuning, this.nextSeed());
+  }
+
+  private nextSeed(): number {
+    return this.fixedSeed ?? Math.floor(Math.random() * 0x100000000);
   }
 
   public reset(): void {
-    this.state = createFreshState(this.tuning);
+    this.state = createFreshState(this.tuning, this.nextSeed());
   }
 
   public getSpeedTierMultiplier(): number {
@@ -75,6 +84,11 @@ export class AtcSimulation implements SimContext {
     clickGatePill(this, gateId);
   }
 
+  /** 玩家在分岔點 forkNode 改走 altNode（拖拉路線）。 */
+  public rerouteTaxi(flightId: string, forkNode: string, altNode: string): boolean {
+    return rerouteTaxi(this, flightId, forkNode, altNode);
+  }
+
   public getContextCommands(flight: Flight | null): CommandAction[] {
     return getContextCommands(this, flight);
   }
@@ -91,11 +105,8 @@ export class AtcSimulation implements SimContext {
     // 1. Trigger scripted Stage 1 events & spawns
     processStageScript(this, dt);
 
-    // 2. Smoothly rotate wind toward target
-    const windDiff = this.state.wind.targetDeg - this.state.wind.directionDeg;
-    if (Math.abs(windDiff) > 0.5) {
-      this.state.wind.directionDeg = Math.round(this.state.wind.directionDeg + windDiff * Math.min(1, dt * 1.8));
-    }
+    // 2. Rotate wind toward target; recommended runway follows the actual wind angle
+    updateWind(this, dt);
 
     // 3. Update active flights
     for (const f of this.state.flights) {

@@ -35,7 +35,7 @@ export function applyTuningChange(ctx: SimContext, next: GameTuning): void {
       f.phaseTimer = Math.min(newDur, ratio * newDur);
     } else if (f.phase === 'LANDING_ROLL') {
       const ratio = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
-      const newDur = Math.max(0.25, spec.rollSec / next.landingRollSpeedMult);
+      const newDur = Math.max(0.25, (spec.rollSec / next.landingRollSpeedMult) * (f.rollStretch ?? 1));
       f.phaseDuration = newDur;
       f.phaseTimer = Math.min(newDur, ratio * newDur);
     } else if (f.phase === 'PUSHBACK') {

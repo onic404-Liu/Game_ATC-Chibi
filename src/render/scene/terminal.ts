@@ -1,5 +1,5 @@
 // 航廈、登機橋、機門與地勤車。
-import { AIRLINES, GATE_ORDER, islandToWorld } from '../../game/map';
+import { AIRLINES, GATE_ORDER, gateWithShape, islandToWorld } from '../../game/map';
 import { GameState, Vec2 } from '../../game/types';
 import { assets } from '../assets';
 import { OUTLINE, FONT, TAU, polyPath } from './common';
@@ -235,7 +235,7 @@ export function drawTerminal(ctx: CanvasRenderingContext2D, state: GameState, t:
     ctx.font = `bold 11px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(gid, 0, 0.5);
+    ctx.fillText(gateWithShape(gid), 0, 0.5);
     ctx.restore();
   }
 }

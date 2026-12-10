@@ -2,6 +2,7 @@
 import { CatMood, Vec2 } from '../types';
 import { SimContext } from './types';
 import { nextNumId } from './ids';
+import { flushRadioQueue } from './radio';
 
 export function addPopup(ctx: SimContext, pos: Vec2, text: string, color: string): void {
   ctx.state.popups.push({
@@ -43,6 +44,7 @@ export function updateEffects(ctx: SimContext, dt: number, msgDt: number): void 
   ctx.state.smokes = ctx.state.smokes.filter((s) => s.age < s.duration);
 
   ctx.state.radioAge += msgDt;
+  flushRadioQueue(ctx);
 
   if (ctx.state.catMessageTimer > 0) {
     ctx.state.catMessageTimer -= msgDt;

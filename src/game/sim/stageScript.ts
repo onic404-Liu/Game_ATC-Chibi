@@ -1,10 +1,11 @@
 // 關卡腳本：風向轉變、雷雨雲事件與班機生成。
-import { AIRLINES, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
+import { spokenCallsign } from './phraseology';
 import { setCat } from './effects';
 
 export function processStageScript(ctx: SimContext, dt: number): void {
@@ -14,10 +15,10 @@ export function processStageScript(ctx: SimContext, dt: number): void {
     if (ctx.state.elapsedTime >= ev.atElapsedSec / tempo) {
       ctx.state.triggeredEvents[ev.id] = true;
 
-      if (ev.kind === 'WIND_SHIFT' && ev.windDeg !== undefined && ev.windKt !== undefined && ev.recommendedRunway) {
+      if (ev.kind === 'WIND_SHIFT' && ev.windDeg !== undefined && ev.windKt !== undefined) {
+        // 只設目標：風向／風速會慢慢變過去，推薦跑道由 updateWind 依實際風向算出
         ctx.state.wind.targetDeg = ev.windDeg;
-        ctx.state.wind.speedKt = ev.windKt;
-        ctx.state.wind.recommendedRunway = ev.recommendedRunway;
+        ctx.state.wind.targetKt = ev.windKt;
         emitSound(ctx, 'windShift');
       } else if (ev.kind === 'THUNDERCLOUD_START') {
         ctx.state.thundercloud.active = true;
@@ -33,6 +34,20 @@ export function processStageScript(ctx: SimContext, dt: number): void {
       }
       if (ev.radioText) {
         pushRadio(ctx, 'ATIS', ev.radioText, ev.spokenText ?? '', ev.catMood === 'alert' ? 'warn' : 'info');
+      }
+      if (ev.kind === 'WIND_SHIFT') {
+        // 預約中的班機風向變了：提示是否改選（再下一次指令即可覆蓋預約）
+        for (const f of ctx.state.flights) {
+          if (f.phase === 'HOLDING' && f.pendingRunway && f.pendingRunway !== ctx.state.wind.recommendedRunway) {
+            pushRadio(
+              ctx,
+              'APP',
+              `[APP] ${f.callsign} 已預約的 RWY ${f.pendingRunway} 變成順風，離場前可改選 RWY ${ctx.state.wind.recommendedRunway}。`,
+              `${spokenCallsign(f.callsign)}, wind has shifted, say again if you want to change runway.`,
+              'warn'
+            );
+          }
+        }
       }
     }
   }
@@ -75,9 +90,13 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: ctx.state.wind.recommendedRunway,
-    assignedGate: AIRLINES[sp.airline].homeGate,
+    assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
+    gateRoute: null,
+    holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: null,
     holdingAngle: (sp.radarAngle / (Math.PI * 2) + 1) % 1,
@@ -99,7 +118,8 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
   pushRadio(ctx, 
     'RADAR',
     `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，預計 ${Math.ceil(ctx.tuning.radarInboundSec)} 秒後進入盤旋區。`,
-    `${sp.callsign} on radar.`,
-    sp.special === 'SOS' ? 'warn' : 'info'
+    `Island approach, ${spokenCallsign(sp.callsign)}, ${sp.special === 'SOS' ? 'mayday, low fuel, requesting priority' : 'inbound'}.`,
+    sp.special === 'SOS' ? 'warn' : 'info',
+    'pilot'
   );
 }

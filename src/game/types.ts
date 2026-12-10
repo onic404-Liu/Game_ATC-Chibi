@@ -10,7 +10,9 @@ export type StressSource =
   | 'VOLUNTARY_GO_AROUND'
   | 'WAIT_HOLDING'
   | 'WAIT_READY_DEP'
-  | 'WAIT_HOLD_SHORT';
+  | 'WAIT_HOLD_SHORT'
+  | 'WAIT_TAXI_ASSIGN'
+  | 'TAILWIND_ABORT';
 
 export type FlightPhase =
   | 'RADAR_INBOUND'
@@ -20,6 +22,7 @@ export type FlightPhase =
   | 'GO_AROUND'
   | 'LANDING_ROLL'
   | 'TAXI_IN'
+  | 'TAXI_WAIT'
   | 'TURNAROUND'
   | 'READY_DEP'
   | 'PUSHBACK'
@@ -87,7 +90,13 @@ export interface Flight {
   assignedRunway: RunwayId;
   assignedGate: GateId | null;
   waypoints: Vec2[];
+  exitEtaSec: number | null; // 預約中：距離經過離場點還有幾秒
+  pendingRunway: RunwayId | null; // 盤旋中已核准、等經過離場點才離場進場的跑道
   taxiPath: string[];
+  /** 玩家改過的滑行路線（班機還沒落地時暫存；落地後交給 taxiPath）。null＝走預設最短路線。 */
+  gateRoute: string[] | null;
+  /** 地面連續被擋住不動的秒數（迎面對頭卡住時用來讓路機掉頭）。 */
+  holdSec: number;
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
   holdingAngle: number; // parameter along holding racetrack [0..1]
@@ -103,6 +112,14 @@ export interface Flight {
   isHoldingGround: boolean;
   statusText: string;
   hasRequestedAlert: boolean;
+  /** 順風起飛：滾行進度（0~1）到這裡就中止起飛；沒有值＝這次起飛正常。 */
+  takeoffAbortAt?: number;
+  /** 中止起飛的煞車過程（TAKEOFF_ROLL 階段內的子狀態）。 */
+  abortRoll?: { from: Vec2; dir: Vec2; v0: number; elapsed: number; stopSec: number };
+  /** 中止起飛後正在讓出跑道（離開跑道中心線前，跑道仍視為佔用）。 */
+  vacatingRunway?: boolean;
+  /** 順風降落：落地滾行時間被拉長的倍數。 */
+  rollStretch?: number;
 }
 
 export interface FloatingPopup {
@@ -125,12 +142,33 @@ export interface SmokePuff {
   color: string;
 }
 
+/** tower=塔台指令、pilot=機師復誦/呼叫、event=發生了什麼（動作開始、著陸等）。 */
+export type RadioRole = 'tower' | 'pilot' | 'event';
+
 export interface RadioMessage {
   id: number;
   sender: string;
+  /** 中文字幕。 */
   text: string;
+  /** 英文語音內容（ICAO 風格），空字串代表不發聲。 */
   spokenText: string;
   tone: 'info' | 'success' | 'warn';
+  role: RadioRole;
+  /** 發生時的模擬時間（秒）。 */
+  time: number;
+  /** 同一組「指令→復誦→動作」共用的編號，單獨訊息為 0。 */
+  exchangeId: number;
+}
+
+/** 尚未到播報時間的無線電訊息（復誦、動作開始）。due 為模擬時間（秒）。 */
+export interface QueuedRadio {
+  due: number;
+  sender: string;
+  text: string;
+  spokenText: string;
+  tone: RadioMessage['tone'];
+  role: RadioRole;
+  exchangeId: number;
 }
 
 export interface ThundercloudState {
@@ -143,10 +181,14 @@ export interface ThundercloudState {
 }
 
 export interface WindState {
-  directionDeg: number; // 90 = blowing from East (so land/takeoff heading East 090 -> RWY 09 is headwind!)
+  directionDeg: number; // 風「吹來的方向」（羅盤角，可為小數）。90 = 東風，朝東起降的 RWY 09 就是逆風。
   speedKt: number;
+  targetDeg: number; // 風向轉變的目標角度；directionDeg 以固定角速度慢慢轉過去
+  targetKt: number; // 風速目標，speedKt 以固定速率靠近
+  /** 由風向與跑道方向算出的逆風跑道（不再寫死）。轉風時由 updateWind 更新。 */
   recommendedRunway: RunwayId;
-  targetDeg: number;
+  /** 因順風過強而暫停使用的跑道。 */
+  lockedRunway: RunwayId | null;
 }
 
 export interface GameStats {
@@ -158,13 +200,24 @@ export interface GameStats {
   maxCombo: number;
 }
 
+/** 一次壓力增加事件：HUD 依此做畫面回饋，結算回顧依此列出時間線。 */
+export interface StressEvent {
+  at: number; // 發生時刻（elapsed seconds）
+  amount: number; // 增加的壓力百分點（>0）
+  source: StressSource;
+  callsign?: string; // 造成壓力的班機
+  detail?: string; // 補充原因，例如重飛原因「跑道佔用中」
+}
+
 export interface ReportState {
+  stressLog: StressEvent[];
   stressAdded: Record<StressSource, number>;
   stressRelieved: number;
   peakStress: number;
   peakStressAt: number; // elapsed seconds
   forcedGoAroundReasons: Record<string, number>;
   tailwindOps: number;
+  takeoffAborts: number;
 }
 
 export interface GameState {
@@ -186,6 +239,7 @@ export interface GameState {
   smokes: SmokePuff[];
   thundercloud: ThundercloudState;
   radioLog: RadioMessage[];
+  radioQueue: QueuedRadio[];
   radioAge: number;
   catMood: CatMood;
   catMessage: string;
@@ -193,6 +247,8 @@ export interface GameState {
   stats: GameStats;
   triggeredEvents: Record<string, boolean>;
   report: ReportState;
+  /** 可重現的隨機種子狀態（mulberry32）：中止起飛、順風重飛等機率判定專用。 */
+  rngState: number;
 }
 
 export interface CommandAction {
@@ -202,5 +258,7 @@ export interface CommandAction {
   variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';
   enabled: boolean;
   badge?: string;
+  /** 滑鼠停在這個指令上時，在地圖預覽滑行到該機門的路線。 */
+  previewGate?: GateId;
   onExecute: () => void;
 }

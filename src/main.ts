@@ -1,18 +1,33 @@
 import './style.css';
 import { SoundEngine } from './audio/sound';
-import { AIRLINES, GATE_ORDER } from './game/map';
+import { AIRLINES, GATE_ORDER, GROUND_NODES, gateWithShape } from './game/map';
+import { nextStepFor, stripRoute } from './game/nextStep';
+import { gateRouteFor } from './game/sim/gateRoute';
+import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { createStressFeedback } from './ui/stressFeedback';
 import { buildReview } from './game/review';
 import { STAGE_1 } from './game/stage1';
-import { CatMood, Flight, GateId } from './game/types';
+import { CatMood, Flight, GateId, WindState } from './game/types';
+import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
-import { renderSectorRadar } from './render/radarRenderer';
+import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
+import { FlightMenu } from './ui/flightMenu';
+import { installStageScale } from './ui/stageScale';
+import { RadioHistory } from './ui/radioHistory';
 import { TuningPanelController } from './ui/tuningPanel';
+import { setTutorialAutoStart, shouldAutoStartTutorial, Tutorial, getTutorialPref } from './ui/tutorial';
 
+installStageScale(document.getElementById('app') as HTMLElement);
 applyUiAssetCssVars();
 assets.preloadCanvasAssets();
+
+// 資料條底圖載入失敗時退回純色底（顏色取自航空公司淺色）
+const stripArtProbe = new Image();
+stripArtProbe.onerror = () => (document.getElementById('app') as HTMLElement).classList.add('no-strip-art');
+stripArtProbe.src = ASSET_URLS.ui_strip_CRN;
 
 const initialTuning = loadTuning();
 const sound = new SoundEngine();
@@ -22,14 +37,24 @@ sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 const renderer = new IslandCanvasRenderer();
 renderer.tuning = { ...initialTuning };
 
+// 壓力回饋（sim 的 onStress 會呼叫它；DOM 元素在 index.html 已存在，腳本在 body 尾端執行）
+const stressFeedback = createStressFeedback({
+  shell: document.getElementById('app') as HTMLElement,
+  flash: document.getElementById('stress-flash') as HTMLElement,
+  plaque: document.getElementById('plaque-stress') as HTMLElement,
+  toasts: document.getElementById('stress-toasts') as HTMLElement,
+});
+
 const sim = new AtcSimulation(
   STAGE_1,
   {
     onSound: (cue) => sound.play(cue),
-    onRadioSpeak: (text) => sound.speakRadio(text),
+    onStress: (e) => stressFeedback.show(e),
+    onRadioSpeak: (text, role) => sound.speakRadio(text, role),
   },
   initialTuning
 );
+if (import.meta.env.DEV) (window as unknown as { __sim: AtcSimulation }).__sim = sim; // 只在開發模式提供，給瀏覽器實測用
 
 // DOM references
 const islandCanvas = document.getElementById('island-canvas') as HTMLCanvasElement;
@@ -45,17 +70,25 @@ const hudStressBar = document.getElementById('hud-stress-bar') as HTMLElement;
 
 const hudWindDeg = document.getElementById('hud-wind-deg') as HTMLElement;
 const hudWindRwy = document.getElementById('hud-wind-rwy') as HTMLElement;
+const hudWindDetail = document.getElementById('hud-wind-detail') as HTMLElement;
+const windDial = document.getElementById('wind-dial') as unknown as SVGElement;
+const windArrow = document.getElementById('wd-arrow') as unknown as SVGGElement;
+const windEnd09 = document.getElementById('wd-09') as unknown as SVGTextElement;
+const windEnd27 = document.getElementById('wd-27') as unknown as SVGTextElement;
 const hudCounts = document.getElementById('hud-counts') as HTMLElement;
 
 const catPortrait = document.getElementById('cat-portrait') as HTMLImageElement;
 const catMessage = document.getElementById('cat-message') as HTMLElement;
 const radioBar = document.querySelector('.radio-bar') as HTMLElement;
 const radioText = document.getElementById('radio-text') as HTMLElement;
+const radioHistoryPanel = document.getElementById('radio-history') as HTMLElement;
+const radioHistory = new RadioHistory(radioBar, radioText, radioHistoryPanel, () => sound.speechStatus);
 
 const gatesRow = document.getElementById('gates-row') as HTMLDivElement;
 const stripsList = document.getElementById('flight-strips-list') as HTMLDivElement;
 const selectedHeader = document.getElementById('selected-header') as HTMLDivElement;
 const commandGrid = document.getElementById('command-grid') as HTMLDivElement;
+const flightMenu = new FlightMenu(document.getElementById('flight-menu') as HTMLElement);
 
 const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
@@ -75,6 +108,8 @@ const badgeAudio = document.getElementById('badge-audio') as HTMLSpanElement;
 const badgeFast = document.getElementById('badge-fast') as HTMLSpanElement;
 
 const helpDialog = document.getElementById('help-dialog') as HTMLDialogElement;
+const btnTutorialReplay = document.getElementById('btn-tutorial-replay') as HTMLButtonElement;
+const chkTutorialAuto = document.getElementById('chk-tutorial-auto') as HTMLInputElement;
 const resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
 const resultCat = document.getElementById('result-cat') as HTMLImageElement;
 const resultTitle = document.getElementById('result-dialog-title') as HTMLElement;
@@ -101,13 +136,20 @@ function applyTuning(next: GameTuning): void {
   lastUiFingerprint = '';
 }
 
+/** 重開本關：換新盤面並清掉各種殘留的提示、語音。 */
+function resetStage(): void {
+  sim.reset();
+  stressFeedback.clear();
+  sound.clearSpeech();
+  resultShown = false;
+  lastUiFingerprint = '';
+}
+
 const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
   onChange: (next) => applyTuning(next),
   onResetStage: () => {
     sound.play('click');
-    sim.reset();
-    resultShown = false;
-    lastUiFingerprint = '';
+    resetStage();
   },
   onSpawnHolding: (model) => {
     sim.debugSpawnHolding(model);
@@ -196,25 +238,101 @@ const stressImgs: Record<StressTier, HTMLImageElement> = {
 let lastCatMood: CatMood = 'normal';
 let lastStressTier: StressTier = 'happy';
 
+const tutorial = new Tutorial({
+  sim,
+  shell: document.getElementById('app') as HTMLElement,
+  viewport: document.querySelector('.viewport-area') as HTMLElement,
+  canvas: islandCanvas,
+  renderer,
+  catImageUrl: ASSET_URLS.cat_normal,
+  restartStage: resetStage,
+  refreshUi: () => {
+    lastUiFingerprint = '';
+  },
+});
+
+btnTutorialReplay.addEventListener('click', () => {
+  helpDialog.close();
+  tutorial.start();
+});
+chkTutorialAuto.addEventListener('change', () => setTutorialAutoStart(chkTutorialAuto.checked));
+
+// 路線分岔點：點一下換下一條分支，拖向另一條滑行道換路（內部走 sim.rerouteTaxi）
+let forkDrag: { hit: NonNullable<ReturnType<typeof renderer.hitTestFork>>; x: number; y: number; moved: boolean } | null = null;
+let suppressNextClick = false;
+islandCanvas.style.touchAction = 'none';
+islandCanvas.addEventListener('pointerdown', (e) => {
+  const hit = renderer.hitTestFork(islandCanvas, e.clientX, e.clientY);
+  if (!hit) return;
+  forkDrag = { hit, x: e.clientX, y: e.clientY, moved: false };
+  renderer.dragFork = { node: hit.fork.node, alt: null };
+  islandCanvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+islandCanvas.addEventListener('pointermove', (e) => {
+  if (!forkDrag) {
+    islandCanvas.style.cursor = renderer.hitTestFork(islandCanvas, e.clientX, e.clientY) ? 'grab' : '';
+    return;
+  }
+  if (Math.hypot(e.clientX - forkDrag.x, e.clientY - forkDrag.y) > 8) forkDrag.moved = true;
+  if (!forkDrag.moved) return;
+  const w = renderer.clientToWorld(islandCanvas, e.clientX, e.clientY);
+  const from = GROUND_NODES[forkDrag.hit.fork.node].pos;
+  const alt = forkOptionByDirection(forkDrag.hit.fork, { x: w.x - from.x, y: w.y - from.y });
+  renderer.dragFork = { node: forkDrag.hit.fork.node, alt };
+});
+const endForkDrag = (commit: boolean): void => {
+  if (!forkDrag) return;
+  const { hit, moved } = forkDrag;
+  const alt = moved ? renderer.dragFork?.alt ?? null : null;
+  forkDrag = null;
+  renderer.dragFork = null;
+  suppressNextClick = true;
+  if (!commit) return;
+  const target = moved ? alt : nextForkOption(hit.fork, gateRouteFor(sim.state.flights.find((f) => f.id === hit.flightId)!, hit.gate)?.nodes ?? []);
+  if (target && sim.rerouteTaxi(hit.flightId, hit.fork.node, target)) lastUiFingerprint = '';
+};
+islandCanvas.addEventListener('pointerup', () => endForkDrag(true));
+islandCanvas.addEventListener('pointercancel', () => endForkDrag(false));
+
 // UI interaction handlers
 islandCanvas.addEventListener('click', (e) => {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
   const hit = renderer.hitTestFlight(islandCanvas, e.clientX, e.clientY, sim.state);
+  if (hit) {
+    sim.selectFlight(hit.id);
+    lastUiFingerprint = '';
+  } else if (sim.state.selectedFlightId) {
+    sim.selectFlight(null);
+    lastUiFingerprint = '';
+  }
+});
+
+radarCanvas.addEventListener('click', (e) => {
+  const hit = hitTestRadar(radarCanvas, e.clientX, e.clientY, sim.state);
   if (hit) {
     sim.selectFlight(hit.id);
     lastUiFingerprint = '';
   }
 });
+radarCanvas.style.cursor = 'pointer';
 
 btnPause.addEventListener('click', () => {
+  if (tutorial.active) return; // 引導中由引導控制暫停
   sim.togglePause();
   lastUiFingerprint = '';
 });
 
 btnRestart.addEventListener('click', () => {
   sound.play('click');
-  sim.reset();
-  resultShown = false;
-  lastUiFingerprint = '';
+  if (tutorial.active) {
+    tutorial.start();
+    return;
+  }
+  resetStage();
 });
 
 const handleSpeedCycle = () => {
@@ -249,7 +367,9 @@ btnZoom.addEventListener('click', () => {
 
 btnHelp.addEventListener('click', () => {
   sound.play('click');
+  if (tutorial.active) return;
   if (!sim.state.isPaused) sim.togglePause();
+  chkTutorialAuto.checked = getTutorialPref() !== 'off';
   helpDialog.showModal();
   lastUiFingerprint = '';
 });
@@ -274,11 +394,7 @@ helpDialog.addEventListener('close', () => {
 resultDialog.addEventListener('close', () => {
   const val = resultDialog.returnValue;
   resultDialog.returnValue = '';
-  if (val === 'replay') {
-    sim.reset();
-    resultShown = false;
-    lastUiFingerprint = '';
-  }
+  if (val === 'replay') resetStage();
 });
 
 // Keyboard shortcuts: Space pause, 1-4 execute context command, T toggle tuning panel
@@ -297,6 +413,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space') {
     e.preventDefault();
+    if (tutorial.active) return;
     sim.togglePause();
     lastUiFingerprint = '';
   } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -321,7 +438,22 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
+const PHASE_ZH: Record<string, string> = {
+  RDR: '雷達',
+  APP: '盤旋',
+  FIN: '進場',
+  'G/A': '重飛',
+  GND: '地面',
+  DEL: '待推',
+  TWR: '起飛',
+};
+
 function getPhaseTag(f: Flight): string {
+  const tag = getPhaseAbbr(f);
+  return PHASE_ZH[tag] ? `${PHASE_ZH[tag]} ${tag}` : tag;
+}
+
+function getPhaseAbbr(f: Flight): string {
   switch (f.phase) {
     case 'RADAR_INBOUND':
       return 'RDR';
@@ -334,6 +466,7 @@ function getPhaseTag(f: Flight): string {
       return 'G/A';
     case 'LANDING_ROLL':
     case 'TAXI_IN':
+    case 'TAXI_WAIT':
     case 'TURNAROUND':
     case 'PUSHBACK':
     case 'TAXI_OUT':
@@ -351,6 +484,28 @@ function getPhaseTag(f: Flight): string {
 
 let lastUiFingerprint = '';
 let resultShown = false;
+
+/** 風向牌：箭頭＝風吹去的方向，跑道水平畫（左 09、右 27）；順風端以紅字標示，封鎖的跑道打叉。 */
+function renderWindBoard(w: WindState): void {
+  hudWindDeg.textContent = `${fmtWindDeg(w.directionDeg)}° / ${Math.round(w.speedKt)} kt`;
+  hudWindRwy.textContent = `★推薦進場 RWY ${w.recommendedRunway}`;
+  windArrow.setAttribute('transform', `rotate(${(w.directionDeg + 180).toFixed(1)})`);
+  const rec = w.recommendedRunway;
+  const tailRunway = rec === '09' ? '27' : '09';
+  const tw = Math.round(tailwindKt(w, tailRunway));
+  windDial.classList.toggle('is-tail', tw >= 6);
+  for (const [el, r] of [[windEnd09, '09'], [windEnd27, '27']] as const) {
+    const locked = w.lockedRunway === r;
+    el.classList.toggle('is-rec', rec === r && !locked);
+    el.classList.toggle('is-locked', locked);
+    el.textContent = locked ? `✕${r}` : r;
+  }
+  hudWindDetail.innerHTML =
+    `<span class="hw">${rec} 逆風 ${Math.round(Math.max(0, headwindKt(w, rec)))}</span> ｜ ` +
+    (w.lockedRunway === tailRunway
+      ? `<span class="tw">${tailRunway} 順風 ${tw} ⛔關閉</span>`
+      : `<span class="tw">${tailRunway} ${tw >= 1 ? `順風 ${tw}` : '側風'}</span>`);
+}
 
 function syncDomHud(): void {
   const st = sim.state;
@@ -386,8 +541,7 @@ function syncDomHud(): void {
   btnSpeed.classList.toggle('is-active', isSpeedCustom);
   btnFast.classList.toggle('is-active', isSpeedCustom);
 
-  hudWindDeg.textContent = `${String(st.wind.directionDeg).padStart(3, '0')}° / ${st.wind.speedKt} kt`;
-  hudWindRwy.textContent = `★推薦進場 RWY ${st.wind.recommendedRunway}`;
+  renderWindBoard(st.wind);
 
   if (st.catMood !== lastCatMood) {
     lastCatMood = st.catMood;
@@ -397,9 +551,7 @@ function syncDomHud(): void {
   }
   catMessage.textContent = st.catMessage;
 
-  if (st.radioLog[0]) {
-    radioText.textContent = st.radioLog[0].text;
-  }
+  radioHistory.render(st.radioLog);
   radioBar.classList.toggle('is-stale', st.radioAge > sim.tuning.radioHoldSec);
 
   btnTuning.classList.toggle('is-open', tuningPanel.getIsOpen());
@@ -408,8 +560,9 @@ function syncDomHud(): void {
   const fp = [
     st.selectedFlightId ?? '',
     st.wind.recommendedRunway,
+    st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
-    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}`).join('|'),
+    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}`).join('|'),
     GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}`).join('|'),
   ].join('#');
 
@@ -453,7 +606,7 @@ function renderGatesAndStrips(): void {
     const idSpan = document.createElement('span');
     idSpan.className = 'gate-pill-id';
     idSpan.style.color = info.color;
-    idSpan.textContent = gid;
+    idSpan.textContent = gateWithShape(gid);
 
     const flSpan = document.createElement('span');
     flSpan.className = 'gate-pill-flight';
@@ -483,6 +636,8 @@ function renderGatesAndStrips(): void {
     btn.type = 'button';
     btn.className = 'flight-strip' + (st.selectedFlightId === f.id ? ' is-selected' : '');
     btn.style.setProperty('--strip-img', `var(--img-strip-${f.airline})`);
+    btn.dataset.flightId = f.id;
+    btn.style.setProperty('--strip-fallback', info.lightBg);
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', st.selectedFlightId === f.id ? 'true' : 'false');
 
@@ -538,10 +693,17 @@ function renderGatesAndStrips(): void {
 
     const meta = document.createElement('span');
     meta.className = 'strip-meta';
-    meta.textContent = f.assignedGate ? `${f.assignedGate}` : `RWY ${f.assignedRunway}`;
+    meta.textContent = stripRoute(f);
+    meta.title = '停機位 > 跑道';
 
     bottom.append(status, meta);
-    btn.append(top, bottom);
+
+    const step = nextStepFor(sim, f);
+    const next = document.createElement('div');
+    next.className = `strip-next is-${step.kind}`;
+    next.textContent = `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+
+    btn.append(top, bottom, next);
 
     btn.addEventListener('click', () => {
       sim.selectFlight(f.id);
@@ -563,34 +725,19 @@ function renderCommandDeck(): void {
   }
 
   const cmds = sim.getContextCommands(f);
-  commandGrid.innerHTML = '';
+  flightMenu.setCommands(f, cmds, () => {
+    lastUiFingerprint = '';
+  });
 
+  // 右下角面板只顯示快捷鍵提示，不可點。
+  commandGrid.textContent = '';
   cmds.forEach((c, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `cmd-btn cmd-${c.variant}`;
-    btn.disabled = !c.enabled;
-
-    const key = document.createElement('span');
-    key.className = 'cmd-key';
+    const chip = document.createElement('div');
+    chip.className = `hint-chip${c.enabled ? '' : ' is-disabled'}`;
+    const key = document.createElement('kbd');
     key.textContent = String(idx + 1);
-
-    const lbl = document.createElement('span');
-    lbl.className = 'cmd-label';
-    lbl.textContent = c.label;
-
-    const sub = document.createElement('span');
-    sub.className = 'cmd-sub';
-    sub.textContent = c.subLabel;
-
-    btn.append(key, lbl, sub);
-    btn.addEventListener('click', () => {
-      if (c.enabled) {
-        c.onExecute();
-        lastUiFingerprint = '';
-      }
-    });
-    commandGrid.appendChild(btn);
+    chip.append(key, document.createTextNode(c.label));
+    commandGrid.appendChild(chip);
   });
 }
 
@@ -642,6 +789,19 @@ function showResultModal(): void {
     <p class="result-advice">💡 ${review.advice}</p>
   `;
   resultDialog.showModal();
+  // 「再挑戰」按鈕有 autofocus，會把很長的結算視窗捲到最底，一打開就看不到標題與得分；強制回到最上面
+  resultDialog.scrollTop = 0;
+  requestAnimationFrame(() => { resultDialog.scrollTop = 0; });
+}
+
+function positionFlightMenu(): void {
+  const f = sim.getSelectedFlight();
+  const visible = f && f.phase !== 'RADAR_INBOUND' && f.phase !== 'COMPLETED';
+  // offsetWidth/Height 是未受 CSS transform 縮放的舞台像素，與選單的 absolute 座標同一座標系。
+  const w = islandCanvas.offsetWidth;
+  const h = islandCanvas.offsetHeight;
+  const onGroundArrival = !!f && f.isArrival && (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT');
+  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h, onGroundArrival);
 }
 
 // Main 60fps loop
@@ -650,15 +810,18 @@ function frame(now: number): void {
   const dt = (now - prevTime) / 1000;
   prevTime = now;
 
+  tutorial.tick();
   sim.step(dt);
   const nowSec = now / 1000;
 
-  renderer.render(islandCanvas, sim.state, nowSec);
+  renderer.render(islandCanvas, sim.state, nowSec, flightMenu.hoveredPreviewGate());
   renderSectorRadar(radarCanvas, sim.state, nowSec);
   syncDomHud();
+  positionFlightMenu();
 
   requestAnimationFrame(frame);
 }
 
 syncDomHud();
+if (shouldAutoStartTutorial()) tutorial.start();
 requestAnimationFrame(frame);

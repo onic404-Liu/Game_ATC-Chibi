@@ -14,6 +14,7 @@
   </head>
   <body>
     <div id="app" class="game-shell">
+      <div id="stress-flash" class="stress-flash" aria-hidden="true"></div>
       <!-- Left Main Viewport (~76%) -->
       <main class="viewport-area">
         <canvas id="island-canvas" aria-label="海島機場主畫面"></canvas>
@@ -41,7 +42,7 @@
               <span id="hud-combo" class="combo-pill">COMBO x1</span>
             </div>
 
-            <div class="wood-plaque plaque-stress">
+            <div id="plaque-stress" class="wood-plaque plaque-stress">
               <img id="hud-stress-emoji" class="stress-face-icon" src="assets/ui_stress_happy.png" alt="壓力狀態" />
               <div class="plaque-body">
                 <div class="stress-head">
@@ -54,6 +55,8 @@
               </div>
             </div>
           </div>
+
+          <div id="stress-toasts" class="stress-toasts" aria-live="polite"></div>
 
           <div class="candy-controls">
             <button id="btn-pause" type="button" class="candy-btn has-sprite btn-sprite-pause" title="戰術暫停 (Space)">
@@ -73,8 +76,22 @@
         <!-- Top-Right Wind Pill + Brass Sector Radar + Tuning Launcher -->
         <aside class="hud-top-right">
           <div class="wind-pill">
-            <div id="hud-wind-deg" class="wind-main">090° / 8 kt</div>
-            <div id="hud-wind-rwy" class="wind-sub">★推薦進場 RWY 09</div>
+            <svg id="wind-dial" class="wind-dial" viewBox="-32 -32 64 64" aria-label="風向與跑道夾角">
+              <circle r="29" class="wd-ring" />
+              <rect x="-26" y="-3.5" width="52" height="7" rx="2" class="wd-runway" />
+              <line x1="-20" y1="0" x2="20" y2="0" class="wd-center" />
+              <text id="wd-09" x="-23" y="-8" class="wd-end">09</text>
+              <text id="wd-27" x="23" y="-8" class="wd-end" text-anchor="end">27</text>
+              <g id="wd-arrow">
+                <line x1="0" y1="17" x2="0" y2="-10" class="wd-shaft" />
+                <polygon points="0,-20 -6,-8 6,-8" class="wd-head" />
+              </g>
+            </svg>
+            <div class="wind-text">
+              <div id="hud-wind-deg" class="wind-main">090° / 8 kt</div>
+              <div id="hud-wind-rwy" class="wind-sub">★推薦進場 RWY 09</div>
+              <div id="hud-wind-detail" class="wind-detail"></div>
+            </div>
           </div>
           <div class="radar-bezel">
             <div class="radar-title">SECTOR RADAR</div>
@@ -104,7 +121,16 @@
         <section class="radio-bar" aria-live="polite">
           <span class="radio-badge">RADIO LIVE</span>
           <span id="radio-text" class="radio-text">[TWR] 海島塔台開機！RBW301 已在 RWY 09 跑道頭待命起飛。</span>
+          <span class="radio-expand" aria-hidden="true">▲ 歷史</span>
         </section>
+        <aside id="radio-history" class="radio-history" aria-label="無線電歷史對話" hidden>
+          <header class="radio-history-head">
+            <strong>無線電紀錄</strong>
+            <span class="radio-history-status"></span>
+            <button type="button" class="radio-history-close" aria-label="收合">✕</button>
+          </header>
+          <div class="radio-history-list"></div>
+        </aside>
 
         <!-- Bottom-Right Viewport Tools (Zoom + Quick Speed) -->
         <div class="viewport-tools">
@@ -113,6 +139,9 @@
             <span id="badge-fast" class="btn-badge">1x</span>
           </button>
         </div>
+
+        <!-- Floating command menu next to the selected plane -->
+        <div id="flight-menu" class="flight-menu" role="menu" aria-label="班機指令選單" hidden></div>
 
         <!-- Draggable Floating Live Parameter Tuning Panel -->
         <aside id="tuning-panel-host" class="tuning-panel-host" aria-label="遊戲參數即時調校面板" hidden></aside>
@@ -147,13 +176,18 @@
         <h1 id="help-dialog-title">🐱 貓咪教官塔台手冊 (Stage 1)</h1>
         <div class="modal-body">
           <ul>
-            <li><strong>極簡 2 鍵節奏：</strong>點選空中班機（或右側資料條）→ 按<strong>「進場 RWY 09 / 27」</strong>；地面整備完畢後按<strong>「後推滑行」</strong>→ 到跑道頭按<strong>「核准起飛」</strong>！</li>
-            <li><strong>★ 同色停機門雙倍分：</strong>客機落地會優先滑進同色空門（<code>G1</code>金 / <code>G2</code>藍 / <code>G3</code>綠 / <code>G4</code>紅），立刻拿<strong>雙倍分＋整備減半</strong>！記得提早推出地面班機騰空門喔！</li>
-            <li><strong>★ 逆風加分與 Combo：</strong>順著右上角推薦的<strong>逆風跑道</strong>起降可累積 <strong>Combo 倍率</strong>並微幅減壓！海風轉向時記得改用新跑道！</li>
-            <li><strong>零挫敗重飛保護：</strong>跑道未淨空、停機門全滿或雷雨雲遮蔽時，飛機會自動安全重飛（不直接結束，只會斷 Combo 與增加壓力）。</li>
-            <li><strong>🎛️ 參數即時調校 (快捷鍵 <code>T</code>)：</strong>點擊右上角雷達下方<strong>「🎛️ 參數調校」</strong>可即時調整遊戲速度、飛行／滑行／大中小機速度、起飛加速度、訊息維持時間與計分壓力，調完還可一鍵複製參數貼給設計參考！</li>
-            <li><strong>快捷鍵：</strong><code>Space</code> 戰術暫停、<code>1～4</code> 快速執行右下角指令按鈕、<code>T</code> 開關參數調校面板。</li>
+            <li><strong>流程：</strong>選飛機（點地圖、資料條或雷達光點）→ 旁邊選單核准進場 → 落地後指定停機門 → 整備完成後「後推滑行」→ 到跑道頭「核准起飛」。資料條的綠色「👉 輪到你」會告訴你下一步。</li>
+            <li><strong>逆風跑道：</strong>看右上風向牌，順著推薦的逆風跑道起降加分、較穩；順風會讓起飛可能中止、落地滑更久，≥15 節直接封鎖。</li>
+            <li><strong>放行＝預約：</strong>盤旋中核准進場後，飛機繞到旗子（離場點）才離開盤旋；前機太近會多繞一圈。</li>
+            <li><strong>★ 同色停機門：</strong>落地後要自己指定機門（<code>G1●</code>金 / <code>G2▲</code>藍 / <code>G3■</code>綠 / <code>G4◆</code>紅），選同色門整備減半、分數雙倍。</li>
+            <li><strong>壓力：</strong>讓飛機等太久、重飛、順風中止都會增加壓力，爆表就失敗。跑道一次只給一架使用，也不會超車。</li>
+            <li><strong>🎛️ 參數即時調校 (快捷鍵 <code>T</code>)：</strong>可即時調整遊戲速度、機速、計分與壓力。</li>
+            <li><strong>快捷鍵：</strong><code>Space</code> 戰術暫停、<code>1～4</code> 執行選單指令、<code>T</code> 開關參數調校面板。</li>
           </ul>
+          <div class="help-tutorial">
+            <button id="btn-tutorial-replay" type="button" class="modal-btn">🐱 重看新手引導（會重新開始本關）</button>
+            <label><input id="chk-tutorial-auto" type="checkbox" /> 開局自動顯示新手引導</label>
+          </div>
         </div>
         <form method="dialog" class="modal-actions">
           <button type="submit" class="modal-btn primary" autofocus>了解，開始管制！</button>

@@ -1,20 +1,5 @@
+import { STRESS_INFO } from './stressInfo';
 import { GameState, StressSource } from './types';
-
-const SOURCE_LABEL: Record<StressSource, string> = {
-  FORCED_GO_AROUND: '被動重飛（跑道占用、間距不足等）',
-  VOLUNTARY_GO_AROUND: '主動重飛',
-  WAIT_HOLDING: '空中盤旋等太久',
-  WAIT_READY_DEP: '整備完成後等太久沒推出',
-  WAIT_HOLD_SHORT: '跑道頭等太久沒放行起飛',
-};
-
-const SOURCE_ADVICE: Record<StressSource, string> = {
-  FORCED_GO_AROUND: '進場前先確認跑道已淨空、前後班機間距足夠，必要時先減速拉距。',
-  VOLUNTARY_GO_AROUND: '主動重飛會加壓力，盡量在放行進場前就判斷好順序。',
-  WAIT_HOLDING: '盤旋超過約 30 秒壓力就會上升，優先放行等最久的班機進場。',
-  WAIT_READY_DEP: '整備完成的班機請盡快推出，同時也會騰出機門。',
-  WAIT_HOLD_SHORT: '等待點的班機超過約 28 秒會加壓，跑道淨空就放行起飛。',
-};
 
 export interface ReviewRow {
   label: string;
@@ -35,15 +20,25 @@ export function buildReview(state: GameState): Review {
     .sort((a, b) => report.stressAdded[b] - report.stressAdded[a]);
 
   for (const k of sources) {
-    rows.push({ label: `壓力來源：${SOURCE_LABEL[k]}`, value: `+${Math.round(report.stressAdded[k])}%` });
+    rows.push({ label: `壓力來源：${STRESS_INFO[k].label}`, value: `+${Math.round(report.stressAdded[k])}%` });
   }
   if (report.stressRelieved >= 0.5) {
     rows.push({ label: '壓力舒緩（逆風、同色門、緊急機）', value: `-${Math.round(report.stressRelieved)}%` });
+  }
+  // 壓力事件時間線：只列幅度最大的幾筆（等待類每 5 秒一筆，全列太長），依時間排序。
+  const notable = [...report.stressLog].sort((a, b) => b.amount - a.amount).slice(0, 8).sort((a, b) => a.at - b.at);
+  for (const e of notable) {
+    const who = e.callsign ? ` ${e.callsign}` : '';
+    const why = e.detail ? `（${e.detail}）` : '';
+    rows.push({ label: `${formatClock(e.at)}${who} ${STRESS_INFO[e.source].short}${why}`, value: `+${Math.round(e.amount)}%` });
   }
   rows.push({ label: '壓力最高點', value: `${Math.round(report.peakStress)}%（${formatClock(report.peakStressAt)}）` });
 
   for (const [reason, n] of Object.entries(report.forcedGoAroundReasons).sort((a, b) => b[1] - a[1])) {
     rows.push({ label: `重飛原因：${reason}`, value: `${n} 次` });
+  }
+  if (report.takeoffAborts > 0) {
+    rows.push({ label: '順風起飛中止（占用跑道、壓力上升）', value: `${report.takeoffAborts} 次` });
   }
   if (report.tailwindOps > 0) {
     rows.push({ label: '順風起降（沒有逆風加分、不加連段）', value: `${report.tailwindOps} 次` });
@@ -53,8 +48,8 @@ export function buildReview(state: GameState): Review {
 }
 
 function pickAdvice(sources: StressSource[], tailwindOps: number): string {
-  if (sources.length > 0) return SOURCE_ADVICE[sources[0]];
-  if (tailwindOps > 0) return '看風向牌，選逆風跑道起降可多拿加分並累積連段。';
+  if (sources.length > 0) return STRESS_INFO[sources[0]].advice;
+  if (tailwindOps > 0) return '看風向牌，選逆風跑道起降可多拿加分並累積連段；順風起飛還可能中止、降落可能被迫重飛。';
   return '壓力控制得很好，試著提高連段與同色門配對來拚更高分。';
 }
 

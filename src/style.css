@@ -20,23 +20,132 @@ html,
 body {
   width: 100%;
   height: 100%;
+  position: relative;
   font-family: 'Fredoka', 'Noto Sans TC', system-ui, sans-serif;
   background: #0a1228;
   color: #ffffff;
   overflow: hidden;
 }
 
+/* 固定設計尺寸舞台：整個遊戲以 1680x900 排版，再用 transform 等比縮放置中。
+   --stage-scale 由 src/ui/stageScale.ts 依視窗大小更新。 */
 .game-shell {
+  --stage-w: 1680px;
+  --stage-h: 900px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
   display: flex;
-  width: 100vw;
-  height: 100vh;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  transform: translate(-50%, -50%) scale(var(--stage-scale, 1));
+  transform-origin: center center;
+  overflow: hidden;
+  background: #0d1733;
+}
+
+/* 壓力回饋：震動用獨立的 translate 屬性（疊在 transform 縮放之前），不會破壞舞台縮放與置中。 */
+.game-shell.stress-shake {
+  animation: stress-shake 0.42s linear;
+}
+
+@keyframes stress-shake {
+  0%, 100% { translate: 0 0; }
+  12% { translate: -7px 3px; }
+  26% { translate: 6px -4px; }
+  40% { translate: -5px -3px; }
+  54% { translate: 5px 3px; }
+  68% { translate: -3px 2px; }
+  82% { translate: 2px -1px; }
+}
+
+.stress-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 40, 40, 0) 45%, rgba(255, 30, 30, 0.55) 100%);
+}
+
+.stress-flash.stress-flash-strong {
+  animation: stress-flash 0.62s ease-out;
+}
+
+.stress-flash.stress-flash-soft {
+  animation: stress-flash-soft 0.7s ease-out;
+}
+
+@keyframes stress-flash {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  45% { opacity: 0.25; }
+  60% { opacity: 0.8; }
+  100% { opacity: 0; }
+}
+
+@keyframes stress-flash-soft {
+  0% { opacity: 0; }
+  25% { opacity: 0.45; }
+  100% { opacity: 0; }
+}
+
+.plaque-stress.stress-bump {
+  animation: stress-bump 0.7s ease-out;
+}
+
+@keyframes stress-bump {
+  0% { transform: scale(1); }
+  20% { transform: scale(1.35); filter: drop-shadow(0 0 10px rgba(255, 60, 60, 0.95)); }
+  60% { transform: scale(1.2); }
+  100% { transform: scale(1); }
+}
+
+.stress-toasts {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none !important;
+}
+
+.stress-toast {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(120, 20, 20, 0.92);
+  border: 2px solid #ff8a7a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  animation: stress-toast 3.6s ease-out forwards;
+}
+
+.stress-toast:not(.is-major) {
+  background: rgba(150, 90, 20, 0.92);
+  border-color: #ffd27a;
+}
+
+@keyframes stress-toast {
+  0% { opacity: 0; transform: translateX(-12px); }
+  8% { opacity: 1; transform: translateX(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-shell.stress-shake { animation: none; }
 }
 
 /* Main Left Viewport */
 .viewport-area {
   position: relative;
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 1350px;
+  width: 1350px;
   height: 100%;
   overflow: hidden;
   background: #9ce1ff;
@@ -294,6 +403,36 @@ body {
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
 }
 
+.wind-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 26px 8px 34px !important;
+}
+.wind-dial {
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.wd-ring { fill: rgba(8, 20, 44, 0.7); stroke: #5987c7; stroke-width: 1.5; }
+.wd-runway { fill: #3a4252; stroke: #8ea3c4; stroke-width: 0.8; }
+.wd-center { stroke: #e8edf7; stroke-width: 1; stroke-dasharray: 4 3; }
+.wd-end { font: 900 9px sans-serif; fill: #e8edf7; paint-order: stroke; stroke: rgba(8, 20, 44, 0.9); stroke-width: 2px; }
+.wd-end.is-rec { fill: #ffe875; }
+.wd-end.is-locked { fill: #ff6b6b; }
+.wd-shaft { stroke: #9fe0ff; stroke-width: 3; stroke-linecap: round; }
+.wd-head { fill: #9fe0ff; }
+.wind-dial.is-tail .wd-shaft { stroke: #ff8c7a; }
+.wind-dial.is-tail .wd-head { fill: #ff8c7a; }
+.wind-text { text-align: right; }
+.wind-detail {
+  font-size: 10px;
+  font-weight: 700;
+  color: #cfe1ff;
+  white-space: nowrap;
+}
+.wind-detail .tw { color: #ff9d8f; }
+.wind-detail .hw { color: #8bf7b8; }
 .wind-main {
   font-size: 13px;
   font-weight: 900;
@@ -451,7 +590,8 @@ body {
 
 /* Right Starry Navy Sidebar */
 .sidebar {
-  width: clamp(296px, 24.5vw, 370px);
+  flex: 0 0 330px;
+  width: 330px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -534,7 +674,7 @@ body {
 /* Scrollable Flight Strips List with Modern Scrollbar Guidance */
 .flight-strips-list {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -769,6 +909,69 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.25);
   padding: 1px 5px;
   border-radius: 5px;
+}
+
+/* 選中班機旁的浮動指令選單（位置由 src/ui/flightMenu.ts 決定，單位為舞台像素） */
+.flight-menu {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, 128px);
+  gap: 6px;
+  padding: 7px;
+  border-radius: 16px;
+  background: rgba(10, 20, 44, 0.82);
+  border: 2px solid #355494;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.flight-menu[hidden] {
+  display: none;
+}
+
+.flight-menu .cmd-btn {
+  min-height: 48px;
+  padding: 7px 10px;
+}
+
+/* 右下角面板：不可點的快捷鍵提示列 */
+.command-deck .command-grid {
+  pointer-events: none;
+  user-select: none;
+}
+
+.hint-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(53, 84, 148, 0.35);
+  color: #dbe8ff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hint-chip.is-disabled {
+  opacity: 0.45;
+}
+
+.hint-chip kbd {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(12, 18, 34, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 /* Native <dialog> Modals (Modern Web Guidance compliant) */
@@ -1502,4 +1705,158 @@ dialog::backdrop {
   grid-column: 1 / -1;
   margin: 8px 0 0;
   font-size: 13px;
+}
+
+/* ===== 無線電對話：可點擊展開的歷史列表 ===== */
+.radio-bar {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.radio-bar[data-role='pilot'] .radio-badge { background: #6ab7ff; color: #06223f; }
+.radio-bar[data-role='event'] .radio-badge { background: #ffd24d; color: #3a2a00; }
+.radio-expand {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: #9fc4ff;
+}
+.radio-bar.is-expanded .radio-expand { color: #ffe04d; }
+
+.radio-history {
+  position: absolute;
+  right: 64px;
+  bottom: 62px;
+  width: min(470px, calc(100% - 492px));
+  max-height: min(46%, 360px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 23, 48, 0.94);
+  border: 2px solid #4d73b5;
+  border-radius: 12px;
+  z-index: 7;
+  pointer-events: auto;
+  color: #e6f2ff;
+}
+.radio-history[hidden] { display: none; }
+.radio-history-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(120, 160, 220, 0.35);
+}
+.radio-history-status { flex: 1; font-size: 11px; color: #9fc4ff; }
+.radio-history-close {
+  background: none;
+  border: none;
+  color: #cfe1ff;
+  cursor: pointer;
+  font-size: 13px;
+}
+.radio-history-list {
+  overflow-y: auto;
+  padding: 6px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rh-item { font-size: 12px; line-height: 1.35; padding-left: 8px; border-left: 3px solid #4d73b5; }
+.rh-head { font-size: 10px; font-weight: 800; color: #8fb2e8; }
+.rh-en { font-size: 11px; font-style: italic; color: #9fb4d4; }
+.rh-tower { border-left-color: #2bd47d; }
+.rh-pilot { border-left-color: #6ab7ff; margin-left: 14px; }
+.rh-event { border-left-color: #ffd24d; margin-left: 14px; color: #ffeaa6; }
+.rh-event .rh-zh::before { content: '▶ '; }
+.rh-warn { border-left-color: #ff6b6b; }
+
+/* ===== 資料條：下一步提示、純色退回底 ===== */
+.strip-next {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #3b3128;
+}
+.strip-next.is-you {
+  background: #2fbf6a;
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.strip-next.is-auto { opacity: 0.8; }
+.strip-meta { font-weight: 900; letter-spacing: 0.3px; }
+
+.game-shell.no-strip-art .flight-strip {
+  background: var(--strip-fallback, #fff3c4);
+  border: 2.5px solid #241b16;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+}
+.game-shell.no-strip-art .gate-pill { background: rgba(15, 28, 58, 0.85); border: 2px solid rgba(255, 255, 255, 0.3); }
+
+/* ===== 新手引導 ===== */
+.tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+.tutorial-overlay[hidden] { display: none; }
+.tutorial-spot {
+  position: absolute;
+  border: 3px solid #ffe866;
+  box-shadow: 0 0 14px 2px rgba(255, 232, 102, 0.85);
+  animation: tutorial-pulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.tutorial-spot[hidden] { display: none; }
+.tutorial-spot.is-dimmer { box-shadow: 0 0 0 4000px rgba(8, 14, 32, 0.45), 0 0 14px 2px rgba(255, 232, 102, 0.85); }
+@keyframes tutorial-pulse {
+  0%, 100% { border-color: #ffe866; }
+  50% { border-color: #fff7b8; }
+}
+.tutorial-card {
+  position: absolute;
+  width: 400px;
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff8e6;
+  color: #2a1f16;
+  border: 3px solid #241b16;
+  border-radius: 16px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 10px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+.tutorial-cat { width: 58px; height: 58px; border-radius: 50%; border: 2.5px solid #241b16; background: #d9f6ff; flex-shrink: 0; object-fit: cover; }
+.tutorial-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tutorial-title { font-size: 15px; font-weight: 900; color: #b4501a; }
+.tutorial-body { font-size: 12.5px; font-weight: 700; line-height: 1.5; white-space: pre-line; }
+.tutorial-hint { font-size: 12.5px; font-weight: 900; color: #0d7a3d; background: #dff7e8; border-radius: 8px; padding: 4px 8px; }
+.tutorial-hint[hidden] { display: none; }
+.tutorial-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tutorial-progress { margin-right: auto; font-size: 11px; font-weight: 800; opacity: 0.6; }
+.tutorial-skip, .tutorial-next {
+  font-family: inherit; font-size: 12px; font-weight: 900; cursor: pointer;
+  border-radius: 999px; padding: 5px 14px; border: 2px solid #241b16;
+}
+.tutorial-skip { background: #fff; color: #5a4a3a; }
+.tutorial-next { background: #ffd24d; color: #2a1f16; }
+.tutorial-next[hidden] { display: none; }
+.tutorial-on .pause-badge { display: none; }
+.help-tutorial { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; font-weight: 700; }
+.help-tutorial label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* 雷達可點選班機（右上角容器預設不收滑鼠事件，這裡單獨打開） */
+#radar-canvas { pointer-events: auto; cursor: pointer; }
+
+/* 結算視窗內容很長（壓力事件回顧）時，「再挑戰」按鈕固定在視窗底部，不用捲到底才找得到 */
+#result-dialog .modal-actions {
+  position: sticky;
+  bottom: -20px;
+  margin: 8px -22px -20px;
+  padding: 12px 22px 18px;
+  background: linear-gradient(180deg, rgba(18, 32, 66, 0) 0%, #122042 38%);
+  border-radius: 0 0 16px 16px;
 }
