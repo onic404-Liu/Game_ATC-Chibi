@@ -322,6 +322,46 @@ function landingTrial(seed, windDeg, windKt, runway) {
   console.log(`順風降落：14 節順風 ${N} 次中 ${ga} 次被迫重飛（理論 ${(chance * 100).toFixed(0)}%）`);
 }
 
+// ───────── 6. 中止起飛返回時，等待線上有別的班機：不可死鎖 ─────────
+// 回歸：過去中止機沿 RWY_C1→C1→HOLD_09 返回，會穿過停在 HOLD_09 的班機，雙方互等死鎖。
+{
+  for (const [rwy, windDeg, abortAt] of [['09', 90, 0.5], ['09', 90, 0.7], ['27', 270, 0.5], ['27', 270, 0.7]]) {
+    const tag = `等待線有班機（RWY ${rwy}，中止點 ${abortAt}）`;
+    const s = makeSim(11, windDeg, 12);
+    let B;
+    if (rwy === '09') B = flight(s, 'init_rbw301');
+    else { s.debugSpawnTakeoffReady('B737'); B = s.state.flights.find((f) => f.id.startsWith('dbg_to_')); }
+    s.selectFlight(B.id);
+    s.getContextCommands(B)[0].onExecute();
+    B.takeoffAbortAt = abortAt;
+    runUntil(s, () => !!B.abortRoll, 60);
+    ok(!!B.abortRoll, `${tag}：應開始中止`);
+    // B 煞車期間，另一班機滑到等待線上等起飛
+    s.debugSpawnTakeoffReady('B737');
+    const A = s.state.flights.find((f) => f.id.startsWith('dbg_to_') && f.id !== B.id);
+    ok(!!A && A.phase === 'HOLD_SHORT' && A.assignedRunway === rwy, `${tag}：等待線班機應就位`);
+    if (!A) continue;
+    let aTook = false;
+    let bBack = false;
+    let maxHold = 0;
+    for (let i = 0; i < 20 * 240; i++) {
+      s.step(0.05);
+      if (A.phase === 'HOLD_SHORT') {
+        s.selectFlight(A.id);
+        const c = s.getContextCommands(A)[0];
+        if (c.enabled) { c.onExecute(); A.takeoffAbortAt = undefined; }
+      }
+      if (A.phase === 'CLIMB_OUT' || A.phase === 'COMPLETED') aTook = true;
+      if (B.phase === 'HOLD_SHORT') bBack = true;
+      maxHold = Math.max(maxHold, B.holdSec);
+      if (aTook && bBack) break;
+    }
+    ok(aTook, `${tag}：等待線班機應能起飛（沒被中止機擋死）`);
+    ok(bBack, `${tag}：中止機應繞回等待線（卡 ${maxHold.toFixed(0)}s）`);
+    ok(maxHold < 60, `${tag}：中止機等待過久 ${maxHold.toFixed(0)}s`);
+  }
+}
+
 Math.random = realRandom;
 console.log(failed === 0 ? `PASS：${checks} 項檢查全數通過` : `FAIL：${failed}/${checks} 項失敗`);
 process.exit(failed === 0 ? 0 : 1);

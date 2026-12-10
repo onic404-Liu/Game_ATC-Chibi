@@ -109,7 +109,7 @@ const sideOf = (f) => (f.taxiPath[0] && f.currentTaxiNode ? `${f.currentTaxiNode
 for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]) {
   const rng = mulberry32(seed);
   Math.random = mulberry32(seed * 7919 + 13);
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, tailwindAbortMaxChance: 0, baseTimeScale: seed % 2 ? 2 : 1 });
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, baseTimeScale: seed % 2 ? 2 : 1 });
   const tag = `C#${seed}`;
   const stuck = new Map();
   const order = new Map(); // 同一段滑行道上的前後順序
@@ -124,6 +124,8 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
         if (f.phase === 'HOLDING' && rng() < 0.5) cmds.find((c) => c.label.startsWith('進場') && c.enabled)?.onExecute();
         if (f.phase === 'READY_DEP' && rng() < 0.5) cmds.find((c) => c.label.startsWith('後推') && c.enabled)?.onExecute();
         if (f.phase === 'HOLD_SHORT' && rng() < 0.6) cmds.find((c) => c.label.startsWith('核准起飛') && c.enabled)?.onExecute();
+        // 強風鎖住等待線所在的跑道時，玩家要改道到另一端（和真人一樣處理）
+        if (f.phase === 'HOLD_SHORT' && s.state.wind.lockedRunway === f.assignedRunway && rng() < 0.6) cmds.find((c) => c.label.startsWith('改道') && c.enabled)?.onExecute();
         if (f.isArrival && ['TAXI_WAIT', 'TAXI_IN', 'APPROACH', 'FINAL', 'LANDING_ROLL'].includes(f.phase) && f.assignedGate === null && rng() < 0.5) {
           const open = cmds.filter((c) => c.label.startsWith('滑行至') && c.enabled);
           if (open.length) { open[Math.floor(rng() * open.length)].onExecute(); arrivalsAssigned.add(f.id); }

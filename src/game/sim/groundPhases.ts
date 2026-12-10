@@ -6,7 +6,7 @@ import { pushRadio, pushExchange, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
 import { awardTakeoffScore, addScore, raiseStress, relieveStress, stepWaitStress } from './scoring';
-import { fmtWindDeg, tailwindKt } from './wind';
+import { fmtWindDeg, isRunwayLocked, tailwindKt } from './wind';
 import { stepGroundTaxi } from './taxi';
 import { gateRouteFor } from './gateRoute';
 
@@ -181,13 +181,59 @@ export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
 }
 
-/** 跑道中心線的 y；離開中心線超過這個距離就算脫離跑道。 */
+/** 離開跑道中心線超過這個距離就算脫離跑道。 */
 const RUNWAY_CLEAR_PX = 22;
+
+/** 到跑道中心線（RWY_09_TH—RWY_27_TH 線段）的垂直距離。跑道在畫面上是斜的，不能只比 y。 */
+function distanceToRunwayLine(p: { x: number; y: number }): number {
+  const a = GROUND_NODES.RWY_09_TH.pos;
+  const b = GROUND_NODES.RWY_27_TH.pos;
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const u = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / (abx * abx + aby * aby)));
+  return Math.hypot(p.x - (a.x + abx * u), p.y - (a.y + aby * u));
+}
+
+/**
+ * 滑往等待線途中，目標跑道被強風順風封鎖：地面管制自動改派到另一端的等待線。
+ * 不然它會一路排進封鎖跑道的死巷（C1↔HOLD_09 單線），和要改道出來的班機迎面互等。
+ */
+function redirectFromLockedRunway(ctx: SimContext, f: Flight): void {
+  const locked = f.assignedRunway;
+  const other = locked === '09' ? '27' : '09';
+  if (!isRunwayLocked(ctx, locked) || isRunwayLocked(ctx, other)) return;
+  const prev = f.currentTaxiNode;
+  const next = f.taxiPath[0];
+  if (!prev || !next || GROUND_NODES[prev]?.kind === 'runway' || GROUND_NODES[next]?.kind === 'runway') return;
+  const hold = other === '09' ? 'HOLD_09' : 'HOLD_27';
+  let path = findGroundPath(next, hold);
+  let reverse = false;
+  if (path[1] === prev) {
+    // 前方是死巷（等待線），要掉頭：現在就沿原路退回，改走另一條路
+    path = findGroundPath(prev, hold, false, new Set([next]));
+    reverse = true;
+  }
+  if (path[path.length - 1] !== hold) return;
+  f.taxiPath = path;
+  if (reverse) f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
+  f.assignedRunway = other;
+  f.taxiTargetNode = hold;
+  f.holdSec = 0;
+  f.statusText = `RWY ${locked} 強風封鎖，改滑往 RWY ${other}`;
+  pushRadio(
+    ctx,
+    'GND',
+    `[GND] ${f.callsign}，跑道 ${locked} 順風太強封鎖，改滑往跑道 ${other} 等待線。`,
+    `${spokenCallsign(f.callsign)}, runway ${spokenRunway(locked)} closed, taxi to holding point runway ${spokenRunway(other)}.`,
+    'info'
+  );
+}
 
 export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
+  redirectFromLockedRunway(ctx, f);
   stepGroundTaxi(ctx, f, dt);
-  if (f.vacatingRunway && Math.abs(f.pos.y - GROUND_NODES.RWY_C1.pos.y) > RUNWAY_CLEAR_PX) {
+  if (f.vacatingRunway && distanceToRunwayLine(f.pos) > RUNWAY_CLEAR_PX) {
     f.vacatingRunway = false; // 機尾離開跑道，後面的班機可以起降了
   }
   if (f.taxiPath.length === 0) {
@@ -307,17 +353,29 @@ function stepAbortRoll(ctx: SimContext, f: Flight, dt: number): void {
   if (a.elapsed >= a.stopSec) f.statusText = '已煞停，準備脫離跑道';
   if (a.elapsed < a.stopSec + ABORT_DWELL_SEC) return;
 
-  // 轉向最近的出口滑行道，回到原跑道的等待線；脫離跑道前整條跑道仍視為佔用
-  let exit = 'RWY_C1';
+  // 轉向最近的出口滑行道，回到原跑道的等待線；脫離跑道前整條跑道仍視為佔用。
+  // 等待線上已經有別的班機時，不能走等待線那條短出口（會被前面的班機擋在跑道上互等），
+  // 改從另一個出口離開，繞回去排在它後面。
+  const hold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
+  const holdSideExit = f.assignedRunway === '09' ? 'RWY_C1' : 'RWY_C4';
+  const holdTaken = ctx.state.flights.some(
+    (o) =>
+      o.id !== f.id &&
+      !o.isArrival &&
+      o.phase !== 'COMPLETED' &&
+      (o.phase === 'HOLD_SHORT' || o.phase === 'TAXI_OUT') &&
+      distance(o.pos, GROUND_NODES[hold].pos) < ctx.tuning.groundYieldDistPx + 10
+  );
+  let exit = '';
   for (const id of ['RWY_C1', 'RWY_C2', 'RWY_C3', 'RWY_C4']) {
-    if (distance(f.pos, GROUND_NODES[id].pos) < distance(f.pos, GROUND_NODES[exit].pos)) exit = id;
+    if (holdTaken && id === holdSideExit) continue;
+    if (!exit || distance(f.pos, GROUND_NODES[id].pos) < distance(f.pos, GROUND_NODES[exit].pos)) exit = id;
   }
   const connector = exit.replace('RWY_', '');
-  const hold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
   f.abortRoll = undefined;
   f.vacatingRunway = true;
   f.phase = 'TAXI_OUT';
-  f.taxiPath = [exit, connector, ...findGroundPath(connector, hold).slice(1)];
+  f.taxiPath = findGroundPath(exit, hold);
   f.taxiTargetNode = hold;
   f.currentTaxiNode = null;
   f.waitTimer = 0;
