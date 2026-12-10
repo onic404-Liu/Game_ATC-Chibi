@@ -93,6 +93,8 @@ export interface Flight {
   exitEtaSec: number | null; // 預約中：距離經過離場點還有幾秒
   pendingRunway: RunwayId | null; // 盤旋中已核准、等經過離場點才離場進場的跑道
   taxiPath: string[];
+  /** 玩家改過的滑行路線（班機還沒落地時暫存；落地後交給 taxiPath）。null＝走預設最短路線。 */
+  gateRoute: string[] | null;
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
   holdingAngle: number; // parameter along holding racetrack [0..1]

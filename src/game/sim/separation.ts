@@ -1,6 +1,6 @@
 // 禁止超車：盤旋、進場、地面滑行的前後間距與排序。
 // 後機的前進量一律被「前機位置 − 最小間距」夾住，所以任何速度指令或機型差異都無法讓後機越過前機。
-import { buildApproachWaypoints, distance, GATE_TO_TAXI_NODE, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
+import { buildApproachWaypoints, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -149,6 +149,20 @@ function routePoints(f: Flight): Vec2[] {
   return pts;
 }
 
+/** 班機之後會經過（或剛經過、正停在）的節點。 */
+function futureNodes(f: Flight): Set<string> {
+  const ids = new Set(f.taxiPath);
+  if (f.currentTaxiNode) ids.add(f.currentTaxiNode);
+  if (f.phase === 'PUSHBACK' && f.assignedGate) for (const n of GATE_SPUR_NODES[f.assignedGate]) ids.add(n);
+  return ids;
+}
+
+/** 兩架班機接下來的滑行路線有沒有共用節點（匯流、交叉、前車正停在我要經過的節點）。 */
+function routesMeet(a: Flight, b: Flight): boolean {
+  const theirs = futureNodes(b);
+  return a.taxiPath.some((id) => theirs.has(id));
+}
+
 /** 把點投影到折線：回傳沿線距離 s 與側向偏差 d。 */
 function project(poly: Vec2[], q: Vec2): { s: number; d: number } {
   let best = { s: 0, d: Infinity };
@@ -166,6 +180,18 @@ function project(poly: Vec2[], q: Vec2): { s: number; d: number } {
     acc += len;
   }
   return best;
+}
+
+/** 折線上沿線距離 s 處的行進方向（單位向量）。 */
+function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
+  let acc = 0;
+  for (let i = 0; i + 1 < poly.length; i++) {
+    const len = Math.hypot(poly[i + 1].x - poly[i].x, poly[i + 1].y - poly[i].y);
+    if (len < 1e-6) continue;
+    if (s <= acc + len + 1e-6) return { x: (poly[i + 1].x - poly[i].x) / len, y: (poly[i + 1].y - poly[i].y) / len };
+    acc += len;
+  }
+  return null;
 }
 
 /** 地面班機本格最多可前進的距離（px）：前車在自己路線上時，保持 groundYieldDistPx 的間距。 */
@@ -186,6 +212,8 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
       // 我已經在對方的路線前方（對方是跟在我後面的後車，例如從連接道匯入我後面）：不用禮讓，該停的是對方
       const me = project(routePoints(o), f.pos);
       if (me.d <= LANE_TOL && me.s > 1e-6) continue;
+      // 兩條路線之後完全不會交會（平行滑行道上並行）：互不相干，不用禮讓
+      if (!routesMeet(f, o)) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
       const nearAhead = nn !== null && distance(f.pos, o.pos) < minGap && distance(o.pos, nn.pos) < distance(f.pos, nn.pos);
       if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN')) {
@@ -201,7 +229,18 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 
     // 對向來車：有優先權者（落地滑入 > 其他，同級以 id 小者）不為對方停，另一方停
     const nextNode = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
-    const headOn = nextNode ? (() => { const p = project(poly, nextNode.pos); return p.d <= LANE_TOL && p.s < s - 1e-6; })() : false;
+    // 對向判斷：對方的下一節點在我路線上且在它身後；或對方正朝我這個方向迎面開來（兩機已貼近時，下一節點會落在我身後很遠，只看節點會漏掉）
+    const headOn = nextNode
+      ? (() => {
+          const p = project(poly, nextNode.pos);
+          if (p.d <= LANE_TOL && p.s < s - 1e-6) return true;
+          const mv = segmentDirAt(poly, s);
+          const vx = nextNode.pos.x - o.pos.x;
+          const vy = nextNode.pos.y - o.pos.y;
+          const vl = Math.hypot(vx, vy);
+          return mv !== null && vl > 1e-6 && (mv.x * vx + mv.y * vy) / vl < -0.6;
+        })()
+      : false;
     if (headOn) {
       // 對方的下一節點還在我前方＝兩條路線在那個節點匯流（例如出口連接道匯入平行滑行道），不是真正對頭：離節點較遠的先停
       const mergeS = project(poly, nextNode!.pos).s;
@@ -221,12 +260,15 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 /** 後推前確認滑行道淨空：機門接滑行道的路口附近沒有滑行中的飛機（含即將抵達）。 */
 export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   if (!f.assignedGate) return false;
-  const junction = GROUND_NODES[GATE_TO_TAXI_NODE[f.assignedGate]].pos;
+  const junctions = GATE_SPUR_NODES[f.assignedGate].map((id) => GROUND_NODES[id].pos);
   const clearR = ctx.tuning.groundYieldDistPx + 24;
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK')) return false;
-    if (distance(o.pos, junction) < clearR) return true;
-    const { s, d } = project(routePoints(o), junction);
-    return d <= LANE_TOL && s <= clearR;
+    const poly = routePoints(o);
+    return junctions.some((junction) => {
+      if (distance(o.pos, junction) < clearR) return true;
+      const { s, d } = project(poly, junction);
+      return d <= LANE_TOL && s <= clearR;
+    });
   });
 }

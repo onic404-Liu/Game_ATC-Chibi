@@ -9,7 +9,8 @@ import {
   WORLD_WIDTH,
 } from '../game/map';
 import { Flight, GameState, GateId, Vec2 } from '../game/types';
-import { gateRouteFor } from '../game/sim/gateRoute';
+import { gateRouteFor, GateRoute } from '../game/sim/gateRoute';
+import { ForkPoint, forkPoints, rerouteAtFork, routeLanes, routeSeconds, trafficOnRoute } from '../game/sim/routeEdit';
 import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
 import { assets, AssetKey } from './assets';
 import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
@@ -22,6 +23,13 @@ export class IslandCanvasRenderer {
   public zoomMode: 'NORMAL' | 'ZOOM_ISLAND' = 'NORMAL';
   public tuning: GameTuning = { ...DEFAULT_TUNING };
   private readonly sprites = new PlaneSpriteAtlas();
+  /** 目前選取班機路線上的分岔點（每格重算；給點選／拖曳命中判斷用）。 */
+  private forkHandles: { flightId: string; gate: GateId; route: GateRoute; forks: ForkPoint[] } | null = null;
+  /** 玩家正在拖曳的分岔點與目前指向的分支（畫黃色預覽路線）。 */
+  public dragFork: { node: string; alt: string | null } | null = null;
+  /** 路線預覽旁的取捨說明（距離、擁擠），給 UI 讀。 */
+  private lastFlights: Flight[] = [];
+  public routeInfo: { seconds: number; lanes: string; traffic: number } | null = null;
 
   public toggleZoom(): 'NORMAL' | 'ZOOM_ISLAND' {
     this.zoomMode = this.zoomMode === 'NORMAL' ? 'ZOOM_ISLAND' : 'NORMAL';
@@ -46,6 +54,29 @@ export class IslandCanvasRenderer {
       }
     }
     return best;
+  }
+
+  /** 螢幕座標 → 世界座標（含近景縮放）。 */
+  public clientToWorld(canvas: HTMLCanvasElement, clientX: number, clientY: number): Vec2 {
+    const rect = canvas.getBoundingClientRect();
+    return this.screenToWorld(((clientX - rect.left) / rect.width) * WORLD_WIDTH, ((clientY - rect.top) / rect.height) * WORLD_HEIGHT);
+  }
+
+  /** 點到路線上的分岔小圓點（沒點到回傳 null）。 */
+  public hitTestFork(canvas: HTMLCanvasElement, clientX: number, clientY: number): { flightId: string; gate: GateId; fork: ForkPoint } | null {
+    const h = this.forkHandles;
+    if (!h) return null;
+    const w = this.clientToWorld(canvas, clientX, clientY);
+    let best: ForkPoint | null = null;
+    let bestD = 18;
+    for (const fk of h.forks) {
+      const d = distance(w, GROUND_NODES[fk.node].pos);
+      if (d < bestD) {
+        bestD = d;
+        best = fk;
+      }
+    }
+    return best ? { flightId: h.flightId, gate: h.gate, fork: best } : null;
   }
 
   /** 世界座標（含高度偏移）換算為畫布元素內的版面像素（舞台座標，不受 CSS 縮放影響）。 */
@@ -251,6 +282,9 @@ export class IslandCanvasRenderer {
     }
 
     // 落地班機：滑行到停機門的路線預覽（已指定的門＝實線色；滑鼠停在指令上＝黃色預覽）
+    this.forkHandles = null;
+    this.routeInfo = null;
+    this.lastFlights = state.flights;
     if (sel.isArrival) {
       const gate = previewGate ?? sel.assignedGate;
       const route = gate ? gateRouteFor(sel, gate) : null;
@@ -264,7 +298,97 @@ export class IslandCanvasRenderer {
         ctx.beginPath();
         ctx.arc(g.x, g.y, 16 + Math.sin(nowSec * 5) * 1.5, 0, Math.PI * 2);
         ctx.stroke();
+        this.routeInfo = {
+          seconds: Math.round(routeSeconds(route.nodes, this.tuning.taxiSpeed, from, route.prev)),
+          lanes: routeLanes(route.nodes).join('→'),
+          traffic: trafficOnRoute(state.flights, sel.id, route.nodes),
+        };
+        if (!isPreview && sel.assignedGate === gate) this.drawForkHandles(ctx, sel, gate, route, nowSec);
       }
+    }
+    ctx.restore();
+  }
+
+  /** 路線分岔點：可點（換下一條分支）或拖向另一條路（換路）的小圓點。 */
+  private drawForkHandles(ctx: CanvasRenderingContext2D, sel: Flight, gate: GateId, route: GateRoute, nowSec: number): void {
+    const forks = forkPoints(route.nodes, gate, route.prev);
+    this.forkHandles = { flightId: sel.id, gate, route, forks };
+    if (forks.length === 0) return;
+    if (this.dragFork && !route.nodes.includes(this.dragFork.node)) this.dragFork = null;
+
+    // 拖曳中：把新路線畫成黃色預覽
+    const drag = this.dragFork;
+    if (drag?.alt) {
+      const idx = route.nodes.indexOf(drag.node);
+      const next = rerouteAtFork(route.nodes, idx, drag.alt, gate, idx === 0 ? route.prev : null);
+      if (next) {
+        this.strokeGroundRoute(ctx, route.fromPlane ? sel.pos : null, next, '#ffe55c', 3.6, nowSec);
+        this.routeInfo = {
+          seconds: Math.round(routeSeconds(next, this.tuning.taxiSpeed, route.fromPlane ? sel.pos : null, route.prev)),
+          lanes: routeLanes(next).join('→'),
+          traffic: trafficOnRoute(this.lastFlights, sel.id, next),
+        };
+      }
+    }
+
+    ctx.save();
+    ctx.setLineDash([]);
+    for (const fk of forks) {
+      const p = GROUND_NODES[fk.node].pos;
+      const active = drag?.node === fk.node;
+      // 往每個可走分支伸出一小段淡色箭頭，暗示「往這邊拖」
+      for (const o of fk.options) {
+        const q = GROUND_NODES[o].pos;
+        const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+        const ux = (q.x - p.x) / len;
+        const uy = (q.y - p.y) / len;
+        const chosen = o === route.nodes[fk.index + 1];
+        ctx.strokeStyle = active && drag?.alt === o ? '#ffe55c' : chosen ? 'rgba(142,245,255,0.9)' : 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = chosen ? 2.4 : 2.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x + ux * 7, p.y + uy * 7);
+        ctx.lineTo(p.x + ux * 17, p.y + uy * 17);
+        ctx.stroke();
+        if (!chosen) {
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath();
+          ctx.arc(p.x + ux * 19, p.y + uy * 19, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const r = 6.5 + Math.sin(nowSec * 5 + fk.index) * 0.8 + (active ? 2 : 0);
+      ctx.fillStyle = '#fff8d8';
+      ctx.strokeStyle = active ? '#ff9f1c' : '#2a221d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ff9f1c';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 取捨提示：走哪些滑行道、距離、路上有幾架班機
+    const info = this.routeInfo;
+    if (info && forks.length > 0) {
+      const mid = GROUND_NODES[route.nodes[Math.floor(route.nodes.length / 2)]].pos;
+      const text = `${info.lanes || '—'}　約 ${info.seconds} 秒　${info.traffic > 0 ? `路上 ${info.traffic} 架` : '暢通'}`;
+      ctx.font = 'bold 11px "Fredoka", "Noto Sans TC", sans-serif';
+      const w = ctx.measureText(text).width + 14;
+      const x = mid.x - w / 2;
+      const y = mid.y + 20;
+      ctx.fillStyle = 'rgba(30, 38, 58, 0.88)';
+      ctx.strokeStyle = drag?.alt ? '#ffe55c' : '#8ef5ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, mid.x, y + 9.5);
     }
     ctx.restore();
   }

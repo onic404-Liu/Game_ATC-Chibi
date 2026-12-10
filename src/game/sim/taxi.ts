@@ -1,5 +1,5 @@
 // 地面滑行（含禮讓）與著陸滾行起點的衝突判斷。
-import { GROUND_NODES, lerpAngle } from '../map';
+import { edgeSpeedMult, GROUND_NODES, lerpAngle } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -24,7 +24,7 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const dx = nextNode.pos.x - f.pos.x;
   const dy = nextNode.pos.y - f.pos.y;
   const dist = Math.hypot(dx, dy);
-  const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult;
+  const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult * edgeSpeedMult(f.currentTaxiNode, nextNodeId);
   f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * ctx.tuning.groundTurnRate));
 
   // 沿自己的滑行路線保持與前車的間距：不排隊超車，落地滑入對向來車優先

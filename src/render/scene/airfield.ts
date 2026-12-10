@@ -29,8 +29,55 @@ function asphalt(ctx: CanvasRenderingContext2D, pts: Vec2[], width: number, colo
   ctx.restore();
 }
 
+/** 擴充的滑行道：機坪滑行道 B 與連接 A、B 的三條交叉道（A 與跑道出口連接道畫在島嶼底圖上）。 */
+const NEW_LANES: string[][] = [
+  ['C1', 'B_W', 'B_G1', 'B_X1', 'B_G2', 'B_X2', 'B_G3', 'B_X3', 'B_G4', 'B_E', 'C4'],
+  ['X1', 'B_X1'],
+  ['X2', 'B_X2'],
+  ['X3', 'B_X3'],
+  ['TX_G1', 'B_G1', 'G1'],
+  ['TX_G2', 'B_G2', 'G2'],
+  ['TX_G3', 'B_G3', 'G3'],
+  ['TX_G4', 'B_G4', 'G4'],
+];
+
+function drawExtraTaxiways(ctx: CanvasRenderingContext2D): void {
+  const N = GROUND_NODES;
+  const lanes = NEW_LANES.map((ids) => ids.map((id) => N[id].pos));
+  // 機門前的接駁道只畫 TX→B 這一段（B→機門那段本來就是機坪停機線）
+  const links = lanes.slice(1, 4).concat(lanes.slice(4).map((l) => l.slice(0, 2)));
+  const paths = [lanes[0], ...links];
+  const trace = (pts: Vec2[]) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // 與底圖一致的柔和柏油：淡淡的陰影、深灰邊、中灰路面、黃色虛線中心線
+  for (const [w, color, dy] of [
+    [15, 'rgba(30, 60, 20, 0.22)', 2.5],
+    [13.5, '#4a5262', 0],
+    [10.5, '#68728a', 0],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.save();
+    ctx.translate(0, dy);
+    for (const pts of paths) trace(pts);
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#ffd659';
+  ctx.lineWidth = 1.3;
+  ctx.setLineDash([6, 5]);
+  for (const pts of paths) trace(pts);
+  ctx.restore();
+}
+
 export function drawAirfield(ctx: CanvasRenderingContext2D, state: GameState, t: number): void {
   const N = GROUND_NODES;
+  drawExtraTaxiways(ctx);
   const rs = islandToWorld(0.05, 0.27);
   const re = islandToWorld(0.95, 0.27);
   const len = Math.hypot(re.x - rs.x, re.y - rs.y);
