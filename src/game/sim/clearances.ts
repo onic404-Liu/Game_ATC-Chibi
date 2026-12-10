@@ -9,6 +9,8 @@ import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
 import { isRunwayOccupied } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
+import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
+import { nextRandom } from './rng';
 
 /**
  * 放行進場。盤旋中的班機不會當場轉出去：這是「預約」，飛機繼續盤旋，
@@ -18,6 +20,7 @@ import { triggerGoAround } from './goAround';
 export function clearToApproach(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || (f.phase !== 'HOLDING' && f.phase !== 'APPROACH')) return;
+  if (isRunwayLocked(ctx, runway)) return; // 強風順風：跑道暫停使用
 
   if (f.phase === 'APPROACH') {
     if (f.assignedRunway === runway) return;
@@ -55,17 +58,31 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
     action: `${f.callsign} 繼續盤旋，約 ${eta} 秒後經離場點離場，進場 RWY ${runway}`,
     tone: isHeadwind ? 'success' : 'info',
   });
-  adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind);
+  adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind, 'land');
 }
 
-/** 貓咪只講「為什麼」：逆風/順風的差別。不蓋掉正在顯示的警告。 */
-function adviseRunwayChoice(ctx: SimContext, callsign: string, runway: RunwayId, isHeadwind: boolean): void {
-  if (ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0) return;
+/** 貓咪只講「為什麼」：逆風/順風的差別，順風時說明後果。 */
+function adviseRunwayChoice(ctx: SimContext, callsign: string, runway: RunwayId, isHeadwind: boolean, op: 'land' | 'takeoff'): void {
   const w = ctx.state.wind;
+  const deg = fmtWindDeg(w.directionDeg);
+  const tw = Math.round(tailwindKt(w, runway));
+  if (tw >= 1) {
+    // 順風的後果要讓玩家看到，優先於其他貓咪訊息
+    if (op === 'takeoff') {
+      const pct = Math.round(takeoffAbortChance(ctx, runway) * 100);
+      setCat(ctx, 'alert', `${callsign} 順風 ${tw} 節起飛！風從後面推，飛機要跑更遠才飛得起來${pct > 0 ? `，約 ${pct}% 機率滾到一半中止起飛、占住跑道` : ''}。逆風那一端才安全。`, 6);
+    } else {
+      const stretch = landingRollStretch(ctx, runway);
+      const ga = Math.round(landingGoAroundChance(ctx, runway) * 100);
+      setCat(ctx, 'alert', `${callsign} 順風 ${tw} 節降落：落地滾行變長（占用跑道約 ${stretch.toFixed(1)} 倍時間）${ga > 0 ? `，風太大還有 ${ga}% 機率落地距離不足被迫重飛` : ''}。逆風那一端比較穩。`, 6);
+    }
+    return;
+  }
+  if (ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0) return;
   if (isHeadwind) {
-    setCat(ctx, 'happy', `RWY ${runway} 迎著風向 ${String(w.directionDeg).padStart(3, '0')}° 的風：逆風可以縮短著陸/起飛滾行距離，所以有獎勵！`, 4.5);
+    setCat(ctx, 'happy', `RWY ${runway} 迎著風向 ${deg}° 的風：逆風可以縮短著陸/起飛滾行距離，所以有獎勵！`, 4.5);
   } else {
-    setCat(ctx, 'normal', `${callsign} 這條 RWY ${runway} 是順風：飛機會被風推著跑，滾行更長、也更不穩。風向 ${String(w.directionDeg).padStart(3, '0')}°，換邊比較安全喔。`, 5);
+    setCat(ctx, 'normal', `${callsign} 這條 RWY ${runway} 風幾乎是從側面來（風向 ${deg}°），沒有逆風加成；換到逆風那端會更穩。`, 5);
   }
 }
 
@@ -93,6 +110,7 @@ export function setFlightSpeed(ctx: SimContext, flightId: string, speedMode: Spe
 export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'READY_DEP') return;
+  if (isRunwayLocked(ctx, runway)) return;
   if (pushbackBlocked(ctx, f)) {
     pushRadio(ctx, 'GND', `[GND] ${f.callsign} 滑行道路口有飛機，請稍候再後推。`, `${f.callsign}, hold position, taxiway occupied.`, 'warn');
     return;
@@ -138,6 +156,7 @@ export function clearPushback(ctx: SimContext, flightId: string, runway: RunwayI
 export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'HOLD_SHORT' || f.assignedRunway === runway) return;
+  if (isRunwayLocked(ctx, runway)) return;
 
   f.assignedRunway = runway;
   const startNode = f.currentTaxiNode ?? 'HOLD_09';
@@ -170,6 +189,7 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || f.phase !== 'HOLD_SHORT') return;
   if (isRunwayOccupied(ctx, f.id)) return;
+  if (isRunwayLocked(ctx, f.assignedRunway)) return;
 
   const spec = getModelLiveSpec(ctx.tuning, f.model);
   f.phase = 'TAKEOFF_ROLL';
@@ -177,6 +197,10 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
   f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);
   f.waitTimer = 0;
   f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
+
+  // 順風起飛：依順風分量以機率判定，滾行到一半（進度 0.5~0.7）才發現距離不夠
+  const abortChance = takeoffAbortChance(ctx, f.assignedRunway);
+  f.takeoffAbortAt = abortChance > 0 && nextRandom(ctx) < abortChance ? 0.5 + 0.2 * nextRandom(ctx) : undefined;
 
   const isHeadwind = f.assignedRunway === ctx.state.wind.recommendedRunway;
   emitSound(ctx, 'takeoff');
@@ -187,15 +211,15 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
     sender: 'TWR',
     callsign: f.callsign,
     tower: {
-      text: `[TWR] ${f.callsign}，風 ${String(w.directionDeg).padStart(3, '0')}° ${w.speedKt} 節，跑道 ${f.assignedRunway}，核准起飛。`,
-      spoken: `${cs}, ${spokenWind(w.directionDeg, w.speedKt)}, runway ${rw}, cleared for takeoff.`,
+      text: `[TWR] ${f.callsign}，風 ${fmtWindDeg(w.directionDeg)}° ${Math.round(w.speedKt)} 節，跑道 ${f.assignedRunway}，核准起飛。`,
+      spoken: `${cs}, ${spokenWind(w.directionDeg, Math.round(w.speedKt))}, runway ${rw}, cleared for takeoff.`,
     },
     pilot: {
       text: `[${f.callsign}] 復誦：跑道 ${f.assignedRunway} 核准起飛。`,
       spoken: `Cleared for takeoff runway ${rw}, ${cs}.`,
     },
     action: `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`,
-    tone: isHeadwind ? 'success' : 'info',
+    tone: isHeadwind ? 'success' : tailwindKt(w, f.assignedRunway) >= 1 ? 'warn' : 'info',
   });
-  adviseRunwayChoice(ctx, f.callsign, f.assignedRunway, isHeadwind);
+  adviseRunwayChoice(ctx, f.callsign, f.assignedRunway, isHeadwind, 'takeoff');
 }

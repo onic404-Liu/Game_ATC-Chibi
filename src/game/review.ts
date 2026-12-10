@@ -37,6 +37,9 @@ export function buildReview(state: GameState): Review {
   for (const [reason, n] of Object.entries(report.forcedGoAroundReasons).sort((a, b) => b[1] - a[1])) {
     rows.push({ label: `重飛原因：${reason}`, value: `${n} 次` });
   }
+  if (report.takeoffAborts > 0) {
+    rows.push({ label: '順風起飛中止（占用跑道、壓力上升）', value: `${report.takeoffAborts} 次` });
+  }
   if (report.tailwindOps > 0) {
     rows.push({ label: '順風起降（沒有逆風加分、不加連段）', value: `${report.tailwindOps} 次` });
   }
@@ -46,7 +49,7 @@ export function buildReview(state: GameState): Review {
 
 function pickAdvice(sources: StressSource[], tailwindOps: number): string {
   if (sources.length > 0) return STRESS_INFO[sources[0]].advice;
-  if (tailwindOps > 0) return '看風向牌，選逆風跑道起降可多拿加分並累積連段。';
+  if (tailwindOps > 0) return '看風向牌，選逆風跑道起降可多拿加分並累積連段；順風起飛還可能中止、降落可能被迫重飛。';
   return '壓力控制得很好，試著提高連段與同色門配對來拚更高分。';
 }
 

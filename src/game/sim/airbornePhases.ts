@@ -4,6 +4,7 @@ import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
 import { pushRadio } from './radio';
+import { isRunwayLocked } from './wind';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { beginLandingRoll } from './taxi';
 import {
@@ -53,6 +54,7 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
   if (f.pendingRunway) {
     if (passedHoldExit(prevT, f.holdingAngle) && departHolding(ctx, f, f.pendingRunway)) return;
+    if (f.pendingRunway === null) return; // 預約因跑道封鎖被取消：下一格起照一般盤旋處理
     f.exitEtaSec = holdExitEtaSec(ctx, f);
     f.statusText = `已核准 RWY ${f.pendingRunway}，約 ${Math.ceil(f.exitEtaSec)} 秒後離場`;
     return; // 預約後耐心計時暫停：飛機正照程序離場，不是被晾著
@@ -70,6 +72,20 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 /** 經過離場點：與同跑道前機間距足夠就從離場點離場進場，否則多繞一圈。成功離場回傳 true。 */
 function departHolding(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
   const cs = spokenCallsign(f.callsign);
+  if (isRunwayLocked(ctx, runway)) {
+    // 預約後風變強、這條跑道順風過大而暫停使用：取消預約，留在盤旋等塔台重新指定
+    f.pendingRunway = null;
+    f.exitEtaSec = null;
+    f.statusText = `RWY ${runway} 順風過大暫停使用，請重新指定跑道`;
+    pushRadio(
+      ctx,
+      'APP',
+      `[APP] ${f.callsign}，跑道 ${runway} 暫停使用，取消進場許可，繼續盤旋。`,
+      `${cs}, runway ${spokenRunway(runway)} closed, cancel approach clearance, continue holding.`,
+      'warn'
+    );
+    return false;
+  }
   if (approachSlotBlocked(ctx, f, runway)) {
     f.statusText = `RWY ${runway} 前機太近，多繞一圈`;
     pushRadio(

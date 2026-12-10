@@ -102,6 +102,8 @@ export function isRunwayOccupied(ctx: SimContext, excludeFlightId: string): bool
       (f.phase === 'LANDING_ROLL' ||
         f.phase === 'TAKEOFF_ROLL' ||
         // 剛脫離跑道、卡在出口排隊還沒離開跑道節點的班機
-        (f.phase === 'TAXI_IN' && f.isHoldingGround && f.currentTaxiNode !== null && GROUND_NODES[f.currentTaxiNode]?.kind === 'runway'))
+        (f.phase === 'TAXI_IN' && f.isHoldingGround && f.currentTaxiNode !== null && GROUND_NODES[f.currentTaxiNode]?.kind === 'runway') ||
+        // 中止起飛後正在脫離跑道
+        f.vacatingRunway === true)
   );
 }

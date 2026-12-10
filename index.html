@@ -76,8 +76,22 @@
         <!-- Top-Right Wind Pill + Brass Sector Radar + Tuning Launcher -->
         <aside class="hud-top-right">
           <div class="wind-pill">
-            <div id="hud-wind-deg" class="wind-main">090° / 8 kt</div>
-            <div id="hud-wind-rwy" class="wind-sub">★推薦進場 RWY 09</div>
+            <svg id="wind-dial" class="wind-dial" viewBox="-32 -32 64 64" aria-label="風向與跑道夾角">
+              <circle r="29" class="wd-ring" />
+              <rect x="-26" y="-3.5" width="52" height="7" rx="2" class="wd-runway" />
+              <line x1="-20" y1="0" x2="20" y2="0" class="wd-center" />
+              <text id="wd-09" x="-23" y="-8" class="wd-end">09</text>
+              <text id="wd-27" x="23" y="-8" class="wd-end" text-anchor="end">27</text>
+              <g id="wd-arrow">
+                <line x1="0" y1="17" x2="0" y2="-10" class="wd-shaft" />
+                <polygon points="0,-20 -6,-8 6,-8" class="wd-head" />
+              </g>
+            </svg>
+            <div class="wind-text">
+              <div id="hud-wind-deg" class="wind-main">090° / 8 kt</div>
+              <div id="hud-wind-rwy" class="wind-sub">★推薦進場 RWY 09</div>
+              <div id="hud-wind-detail" class="wind-detail"></div>
+            </div>
           </div>
           <div class="radar-bezel">
             <div class="radar-title">SECTOR RADAR</div>

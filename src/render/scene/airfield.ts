@@ -179,6 +179,25 @@ export function drawAirfield(ctx: CanvasRenderingContext2D, state: GameState, t:
     ctx.restore();
   }
 
+  // 強風順風而暫停使用的跑道端：紅色叉叉
+  const locked = state.wind.lockedRunway;
+  if (locked) {
+    const p = at(locked === '09' ? 0.17 : 0.83);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.globalAlpha = 0.75 + Math.sin(t * 5) * 0.2;
+    ctx.strokeStyle = '#ff4d4d';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-14, -14);
+    ctx.lineTo(14, 14);
+    ctx.moveTo(14, -14);
+    ctx.lineTo(-14, 14);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Runway edge lights + green threshold + chasing rabbit approach lights on active end
   if (!hasIslandArt) {
     for (let u = 0.07; u <= 0.931; u += 0.045) {

@@ -45,4 +45,10 @@ export const STRESS_INFO: Record<StressSource, StressSourceInfo> = {
     advice: '落地的班機會停在滑行道等你指定停機門，超過約 15 秒會加壓，記得盡快點機門或用指令選單。',
     major: false,
   },
+  TAILWIND_ABORT: {
+    label: '順風起飛距離不足，中止起飛',
+    short: '順風中止起飛',
+    advice: '順風起飛要跑更長才飛得起來，可能被迫中止、占住跑道。看風向牌，改用逆風跑道起飛。',
+    major: true,
+  },
 };

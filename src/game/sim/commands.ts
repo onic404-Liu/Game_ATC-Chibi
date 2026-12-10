@@ -6,6 +6,30 @@ import { assignGate, isGateAvailableFor, isRunwayOccupied } from './airportResou
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
+import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
+
+type RunwayOp = 'approach' | 'push' | 'takeoff';
+
+/** 依風況決定某條跑道按鈕的說明文字與外觀：逆風、順風警告、強風封鎖。 */
+function runwayNote(ctx: SimContext, runway: RunwayId, op: RunwayOp): { sub: string; variant: CommandAction['variant']; locked: boolean; tailwind: boolean } {
+  const tw = Math.round(tailwindKt(ctx.state.wind, runway));
+  if (isRunwayLocked(ctx, runway)) {
+    return { sub: `⛔ 強風順風 ${tw} 節，暫停使用`, variant: 'disabled', locked: true, tailwind: true };
+  }
+  if (ctx.state.wind.recommendedRunway === runway) {
+    const sub = op === 'approach' ? '★逆風獎勵' : op === 'push' ? '★逆風推薦 (騰空機門)' : '★逆風起飛加分！';
+    return { sub, variant: 'green', locked: false, tailwind: false };
+  }
+  if (tw < 1) {
+    return { sub: '側風，沒有逆風加成', variant: 'slate', locked: false, tailwind: false };
+  }
+  if (op === 'takeoff') {
+    const pct = Math.round(takeoffAbortChance(ctx, runway) * 100);
+    return { sub: pct > 0 ? `⚠ 順風 ${tw} 節！可能中止起飛 (${pct}%)` : `⚠ 順風 ${tw} 節`, variant: 'red', locked: false, tailwind: true };
+  }
+  const sub = op === 'approach' ? `⚠ 順風 ${tw} 節（滾行長）` : `⚠ 順風 ${tw} 節，起飛可能中止`;
+  return { sub, variant: 'red', locked: false, tailwind: true };
+}
 
 export function getContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
   if (!flight) {
@@ -25,19 +49,24 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       const reserved = flight.pendingRunway === runway;
       const other = flight.pendingRunway !== null && !reserved;
       const eta = Math.ceil(flight.exitEtaSec ?? holdExitEtaSec(ctx, flight));
-      const sub = reserved
+      const note = runwayNote(ctx, runway, 'approach');
+      const sub = note.locked
+        ? note.sub
+        : reserved
         ? `已預約・約 ${eta} 秒後離場`
         : other
         ? '改選：取代目前預約'
+        : note.tailwind
+        ? `${note.sub}・過離場點進場`
         : rec === runway
         ? '★逆風獎勵・過離場點進場'
-        : '(順風)・過離場點進場';
+        : '側風・過離場點進場';
       return {
         slot,
         label: `進場 RWY ${runway}`,
         subLabel: sub,
-        variant: reserved ? 'blue' : rec === runway ? 'green' : 'red',
-        enabled: !reserved,
+        variant: note.locked ? 'disabled' : reserved ? 'blue' : note.tailwind ? 'red' : rec === runway ? 'green' : 'slate',
+        enabled: !reserved && !note.locked,
         badge: rec === runway ? '★推薦' : undefined,
         onExecute: () => clearToApproach(ctx, flight.id, runway),
       };
@@ -67,6 +96,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   // Arrivals on Approach / Final
   if (flight.phase === 'APPROACH' || flight.phase === 'FINAL') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
+    const otherNote = runwayNote(ctx, otherRwy, 'approach');
     return [
       {
         slot: 0,
@@ -79,9 +109,9 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       {
         slot: 1,
         label: `改降 RWY ${otherRwy}`,
-        subLabel: '須先重飛→回盤旋→再放行',
-        variant: rec === otherRwy ? 'green' : 'slate',
-        enabled: flight.phase === 'APPROACH',
+        subLabel: otherNote.locked ? otherNote.sub : otherNote.tailwind ? `須先重飛→再放行・${otherNote.sub}` : '須先重飛→回盤旋→再放行',
+        variant: otherNote.locked ? 'disabled' : otherNote.tailwind ? 'red' : rec === otherRwy ? 'green' : 'slate',
+        enabled: flight.phase === 'APPROACH' && !otherNote.locked,
         onExecute: () => clearToApproach(ctx, flight.id, otherRwy),
       },
       {
@@ -106,25 +136,22 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   // Departures ready at gate
   if (flight.phase === 'READY_DEP') {
     const pbBlocked = pushbackBlocked(ctx, flight);
+    const pushBtn = (slot: 0 | 1, runway: RunwayId): CommandAction => {
+      const note = runwayNote(ctx, runway, 'push');
+      const off = pbBlocked || note.locked;
+      return {
+        slot,
+        label: `後推滑行 RWY ${runway}`,
+        subLabel: note.locked ? note.sub : pbBlocked ? '⚠ 滑行道有機，稍候' : note.sub,
+        variant: off ? 'disabled' : note.variant,
+        enabled: !off,
+        badge: rec === runway ? '★推薦' : undefined,
+        onExecute: () => clearPushback(ctx, flight.id, runway),
+      };
+    };
     return [
-      {
-        slot: 0,
-        label: '後推滑行 RWY 09',
-        subLabel: pbBlocked ? '⚠ 滑行道有機，稍候' : rec === '09' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
-        variant: pbBlocked ? 'disabled' : rec === '09' ? 'green' : 'red',
-        enabled: !pbBlocked,
-        badge: rec === '09' ? '★推薦' : undefined,
-        onExecute: () => clearPushback(ctx, flight.id, '09'),
-      },
-      {
-        slot: 1,
-        label: '後推滑行 RWY 27',
-        subLabel: pbBlocked ? '⚠ 滑行道有機，稍候' : rec === '27' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
-        variant: pbBlocked ? 'disabled' : rec === '27' ? 'green' : 'red',
-        enabled: !pbBlocked,
-        badge: rec === '27' ? '★推薦' : undefined,
-        onExecute: () => clearPushback(ctx, flight.id, '27'),
-      },
+      pushBtn(0, '09'),
+      pushBtn(1, '27'),
       {
         slot: 2,
         label: '原地整備完成',
@@ -148,26 +175,32 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   if (flight.phase === 'HOLD_SHORT') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
     const rwyBusy = isRunwayOccupied(ctx, flight.id);
+    const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
+    const otherNote = runwayNote(ctx, otherRwy, 'push');
     return [
       {
         slot: 0,
         label: `核准起飛 RWY ${flight.assignedRunway}`,
-        subLabel: rwyBusy
+        subLabel: myNote.locked
+          ? myNote.sub
+          : rwyBusy
           ? '⚠ 跑道佔用中！稍候放行'
+          : myNote.tailwind
+          ? myNote.sub
           : rec === flight.assignedRunway
           ? '★逆風起飛加分！'
           : '跑道淨空 可放行',
-        variant: rwyBusy ? 'red' : 'green',
-        enabled: !rwyBusy,
+        variant: myNote.locked ? 'disabled' : rwyBusy ? 'red' : myNote.tailwind ? 'red' : 'green',
+        enabled: !rwyBusy && !myNote.locked,
         badge: rec === flight.assignedRunway ? '★逆風' : undefined,
         onExecute: () => clearTakeoff(ctx, flight.id),
       },
       {
         slot: 1,
         label: `改道滑往 RWY ${otherRwy}`,
-        subLabel: rec === otherRwy ? '★切換逆風跑道' : '改走另一端',
-        variant: rec === otherRwy ? 'blue' : 'slate',
-        enabled: true,
+        subLabel: otherNote.locked ? otherNote.sub : rec === otherRwy ? '★切換逆風跑道' : otherNote.tailwind ? '改走另一端（順風）' : '改走另一端',
+        variant: otherNote.locked ? 'disabled' : rec === otherRwy ? 'blue' : 'slate',
+        enabled: !otherNote.locked,
         onExecute: () => rerouteHoldShort(ctx, flight.id, otherRwy),
       },
       {
