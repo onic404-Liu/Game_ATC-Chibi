@@ -9,8 +9,10 @@ import { CatMood, Flight, GateId } from './game/types';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
+import { installStageScale } from './ui/stageScale';
 import { TuningPanelController } from './ui/tuningPanel';
 
+installStageScale(document.getElementById('app') as HTMLElement);
 applyUiAssetCssVars();
 assets.preloadCanvasAssets();
 

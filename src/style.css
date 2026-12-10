@@ -20,23 +20,35 @@ html,
 body {
   width: 100%;
   height: 100%;
+  position: relative;
   font-family: 'Fredoka', 'Noto Sans TC', system-ui, sans-serif;
   background: #0a1228;
   color: #ffffff;
   overflow: hidden;
 }
 
+/* 固定設計尺寸舞台：整個遊戲以 1680x900 排版，再用 transform 等比縮放置中。
+   --stage-scale 由 src/ui/stageScale.ts 依視窗大小更新。 */
 .game-shell {
+  --stage-w: 1680px;
+  --stage-h: 900px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
   display: flex;
-  width: 100vw;
-  height: 100vh;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  transform: translate(-50%, -50%) scale(var(--stage-scale, 1));
+  transform-origin: center center;
+  overflow: hidden;
+  background: #0d1733;
 }
 
 /* Main Left Viewport */
 .viewport-area {
   position: relative;
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 1350px;
+  width: 1350px;
   height: 100%;
   overflow: hidden;
   background: #9ce1ff;
@@ -451,7 +463,8 @@ body {
 
 /* Right Starry Navy Sidebar */
 .sidebar {
-  width: clamp(296px, 24.5vw, 370px);
+  flex: 0 0 330px;
+  width: 330px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -534,7 +547,7 @@ body {
 /* Scrollable Flight Strips List with Modern Scrollbar Guidance */
 .flight-strips-list {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
