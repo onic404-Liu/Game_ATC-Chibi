@@ -1850,3 +1850,13 @@ dialog::backdrop {
 
 /* 雷達可點選班機（右上角容器預設不收滑鼠事件，這裡單獨打開） */
 #radar-canvas { pointer-events: auto; cursor: pointer; }
+
+/* 結算視窗內容很長（壓力事件回顧）時，「再挑戰」按鈕固定在視窗底部，不用捲到底才找得到 */
+#result-dialog .modal-actions {
+  position: sticky;
+  bottom: -20px;
+  margin: 8px -22px -20px;
+  padding: 12px 22px 18px;
+  background: linear-gradient(180deg, rgba(18, 32, 66, 0) 0%, #122042 38%);
+  border-radius: 0 0 16px 16px;
+}
