@@ -290,6 +290,15 @@ export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number 
   };
 }
 
+/** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋橢圓大一圈，同向），不會停在空中。 */
+export function sampleOuterLane(t: number, scale = 1.7): { pos: Vec2; heading: number } {
+  const s = sampleHoldingRacetrack(t);
+  return {
+    pos: { x: HOLD_CENTER.x + (s.pos.x - HOLD_CENTER.x) * scale, y: Math.max(150, HOLD_CENTER.y + (s.pos.y - HOLD_CENTER.y) * scale) },
+    heading: s.heading,
+  };
+}
+
 export function getHoldingPreviewPoints(segments = 48): Vec2[] {
   const pts: Vec2[] = [];
   for (let i = 0; i < segments; i++) {

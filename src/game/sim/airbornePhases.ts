@@ -1,10 +1,10 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
-import { buildApproachWaypoints, distance, HOLD_EXIT, lerpAngle, sampleHoldingRacetrack } from '../map';
+import { buildApproachWaypoints, distance, HOLD_EXIT, RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
 import { pushRadio } from './radio';
-import { isRunwayLocked } from './wind';
+import { isRunwayLocked, landingRollStretch } from './wind';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { beginLandingRoll } from './taxi';
 import {
@@ -16,7 +16,21 @@ import {
   findFreeHoldingAngle,
   HOLD_LAP_PX,
   passedHoldExit,
+  airYieldFactor,
+  routeRemaining,
 } from './separation';
+import {
+  advanceAlongHeading,
+  AIR_ACCEL,
+  AIR_DECEL,
+  AIR_WAYPOINT_CAPTURE,
+  airTurnRate,
+  angleDiff,
+  approachSpeed,
+  FINAL_RAMP_PX,
+  TOUCHDOWN_SPEED,
+  turnToward,
+} from './kinematics';
 
 export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
@@ -44,11 +58,20 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const lapPerSec = holdingLapPerSec(ctx, f);
   const prevT = f.holdingAngle;
   // 後機不得追過前機：到最小間距就跟著前機的速度走
-  f.holdingAngle = advanceHolding(ctx, f, (prevT + dt * lapPerSec) % 1);
+  f.holdingAngle = advanceHolding(ctx, f, lapPerSec * HOLD_LAP_PX, dt);
   const sample = sampleHoldingRacetrack(f.holdingAngle);
   const prevH = f.heading;
   f.pos = { ...sample.pos };
-  f.heading = lerpAngle(f.heading, sample.heading, Math.min(1, dt * 8));
+  if (f.holdOff) {
+    // 重飛併入時的殘差位移，指數衰減，避免併入當格瞬移
+    f.pos.x += f.holdOff.x;
+    f.pos.y += f.holdOff.y;
+    const k = Math.exp(-3 * dt);
+    f.holdOff.x *= k;
+    f.holdOff.y *= k;
+    if (Math.hypot(f.holdOff.x, f.holdOff.y) < 0.05) f.holdOff = undefined;
+  }
+  f.heading = turnToward(f.heading, sample.heading, 3, dt);
   f.bankAngle = Math.max(-0.32, Math.min(0.32, (f.heading - prevH) * 5));
   f.altitude = 1;
 
@@ -104,6 +127,7 @@ function departHolding(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
   f.exitEtaSec = null;
   f.waypoints = [...plan.approach, plan.touchdown];
   f.phase = 'APPROACH';
+  f.gspeed = holdingLapPerSec(ctx, f) * HOLD_LAP_PX;
   f.waitTimer = 0;
   f.statusText = `離開盤旋，進場 RWY ${runway} 中`;
   pushRadio(
@@ -121,76 +145,106 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec, speedFactor } = env;
   const target = f.waypoints[0];
   if (!target) {
+    f.rollFrom = { ...f.pos };
     beginLandingRoll(ctx, f);
     return;
   }
-  const airSpeed = ctx.tuning.approachSpeed * spec.airSpeedMult * speedFactor;
-  const dx = target.x - f.pos.x;
-  const dy = target.y - f.pos.y;
-  const dist = Math.hypot(dx, dy);
-  const desiredH = Math.atan2(dy, dx);
-  const prevH = f.heading;
-  f.heading = lerpAngle(f.heading, desiredH, Math.min(1, dt * ctx.tuning.airTurnRate));
-  f.bankAngle = Math.max(-0.35, Math.min(0.35, (f.heading - prevH) * 4));
+  const isLast = f.waypoints.length === 1;
+  const cruise = ctx.tuning.approachSpeed * spec.airSpeedMult * speedFactor;
+  const dist = distance(f.pos, target);
+  // 最後一段（五邊）逐步加速到觸地速度，讓落地滾行的起始速度和進場速度連續
+  let want = cruise;
+  if (isLast) {
+    const tdSpeed = TOUCHDOWN_SPEED / landingRollStretch(ctx, f.assignedRunway);
+    const ramp = Math.max(0, Math.min(1, 1 - dist / FINAL_RAMP_PX));
+    want = cruise + (Math.max(cruise, tdSpeed) - cruise) * ramp;
+  }
+  want *= airYieldFactor(ctx, f);
+  let v = f.gspeed ?? want;
+  const cap = approachAllowedStep(ctx, f, Infinity); // 後機速度受前機約束（距離）
+  // 依剩餘空間規劃煞車曲線，後機是「漸漸減速跟車」而不是瞬間停住；最後仍夾住距離，保證不超車
+  const vBrake = Number.isFinite(cap) ? Math.sqrt(2 * AIR_DECEL * 0.6 * Math.max(0, cap - 14)) + 12 : Infinity;
+  v = approachSpeed(v, Math.min(want, vBrake), AIR_ACCEL, AIR_DECEL, dt);
+  if (cap < v * dt) v = cap / dt;
+  f.gspeed = v;
 
-  const wantStep = airSpeed * dt;
-  const cap = approachAllowedStep(ctx, f, Infinity); // 後機速度受前機約束
-  const stepDist = Math.min(wantStep, cap);
-  const snapSlack = Math.min(6, cap - stepDist);
-  if (dist <= stepDist + snapSlack) {
-    f.pos = { ...target };
+  // 航向有角速度上限，位置只沿機頭方向前進
+  const prevH = f.heading;
+  f.heading = turnToward(f.heading, Math.atan2(target.y - f.pos.y, target.x - f.pos.x), airTurnRate(v), dt);
+  f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
+  advanceAlongHeading(f.pos, f.heading, v * dt);
+
+  const reach = isLast ? Math.max(1.5, v * dt * 1.5) : AIR_WAYPOINT_CAPTURE;
+  if (distance(f.pos, target) <= reach) {
     f.waypoints.shift();
     if (f.waypoints.length === 1) {
       f.phase = 'FINAL';
       f.statusText = `五邊最後進場 RWY ${f.assignedRunway}`;
     } else if (f.waypoints.length === 0) {
+      f.rollFrom = { ...f.pos };
       beginLandingRoll(ctx, f);
+      return; // 落地或被迫重飛：高度交給下一階段
     }
-  } else {
-    f.pos.x += (dx / dist) * stepDist;
-    f.pos.y += (dy / dist) * stepDist;
   }
 
-  // Smooth altitude descent
-  const touchPt = f.waypoints[f.waypoints.length - 1] ?? target;
-  const distToTouch = distance(f.pos, touchPt);
-  f.altitude = Math.max(0.06, Math.min(1, distToTouch / 240));
+  // 高度依「沿航線剩餘距離」下降，航線折返時也不會爬升
+  if (f.phase === 'APPROACH' || f.phase === 'FINAL') {
+    const wantAlt = Math.max(0.06, routeRemaining(f.pos, f.waypoints) / 240);
+    f.altitude = Math.min(f.altitude, Math.max(wantAlt, f.altitude - 0.25 * dt)); // 下降率有上限，離開盤旋高度時不會一格掉下去
+  }
+}
+
+/** 重飛併回盤旋的位置：盤旋圈有空位就是橢圓上的點，沒空位就沿外側備用航道繞。 */
+function goAroundTarget(ctx: SimContext, f: Flight): { pos: Vec2; heading: number; onOval: boolean } {
+  const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle, f.phaseTimer > 15 ? 1 : 1.3);
+  if (slot !== null) {
+    f.holdingAngle = slot;
+    return { ...sampleHoldingRacetrack(slot), onOval: true };
+  }
+  return { ...sampleOuterLane(f.holdingAngle), onOval: false };
 }
 
 export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
-  // 先沿拉起點爬升，再沿固定路徑併回盤旋橢圓；併入點是橢圓上的點，到達時位置本來就貼在橢圓上，不會瞬移。
+  // 先沿拉起點爬升，再轉彎併回盤旋橢圓：航向有角速度上限、位置只沿機頭前進，所以不會掉頭或倒飛
   const climb = f.waypoints[0];
   let target: Vec2;
+  let merge: { pos: Vec2; heading: number; onOval: boolean } | null = null;
   if (climb) {
     target = climb;
   } else {
     f.holdingAngle = (f.holdingAngle + dt * ctx.tuning.holdingOrbitSpeed) % 1; // 併入點隨橢圓上的班機一起前進
-    const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle);
-    if (slot === null) return; // 盤旋圈沒有空位：先在原地等
-    f.holdingAngle = slot;
-    target = sampleHoldingRacetrack(slot).pos;
+    f.phaseTimer += dt;
+    merge = goAroundTarget(ctx, f);
+    target = merge.pos;
   }
-  const dx = target.x - f.pos.x;
-  const dy = target.y - f.pos.y;
-  const dist = Math.hypot(dx, dy);
-  f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * 6));
-  f.altitude = Math.min(1, f.altitude + dt * 0.7);
   const orbitPxPerSec = ctx.tuning.holdingOrbitSpeed * HOLD_LAP_PX;
-  const stepDist = Math.max(ctx.tuning.goAroundSpeed, orbitPxPerSec * 1.5) * dt;
-  if (dist <= stepDist + 0.5) {
-    f.pos = { ...target };
-    if (climb) {
-      f.waypoints.shift();
-      return;
-    }
+  let want = Math.max(ctx.tuning.goAroundSpeed, orbitPxPerSec * 1.5) * airYieldFactor(ctx, f);
+  if (merge) want = Math.min(want, Math.max(orbitPxPerSec * 1.25, 12 + 1.2 * distance(f.pos, target)));
+  const v = approachSpeed(f.gspeed ?? want, want, AIR_ACCEL, AIR_DECEL, dt);
+  f.gspeed = v;
+  const prevH = f.heading;
+  f.heading = turnToward(f.heading, Math.atan2(target.y - f.pos.y, target.x - f.pos.x), airTurnRate(v), dt);
+  f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
+  advanceAlongHeading(f.pos, f.heading, v * dt);
+  f.altitude = Math.min(1, f.altitude + dt * 0.7);
+
+  const remain = distance(f.pos, target);
+  if (climb) {
+    if (remain <= AIR_WAYPOINT_CAPTURE) f.waypoints.shift();
+    return;
+  }
+  // 併入：貼近橢圓上的位置、機頭和切線方向差不多才切回盤旋（位置只修正 1~2px，不會瞬移）。等太久放寬條件。
+  const aligned = Math.abs(angleDiff(f.heading, merge!.heading)) < 0.45;
+  const relaxed = f.phaseTimer > 20;
+  if (merge!.onOval && ((remain <= 4 && aligned) || (relaxed && remain <= 12 && Math.abs(angleDiff(f.heading, merge!.heading)) < 0.9))) {
     f.phase = 'HOLDING';
     f.waitTimer = 0;
     f.pendingRunway = null;
+    f.altitude = 1;
+    const at = sampleHoldingRacetrack(f.holdingAngle).pos;
+    f.holdOff = { x: f.pos.x - at.x, y: f.pos.y - at.y };
     f.statusText = '重飛返回盤旋區';
-  } else {
-    f.pos.x += (dx / dist) * stepDist;
-    f.pos.y += (dy / dist) * stepDist;
   }
 }
 
@@ -198,8 +252,13 @@ export function stepClimbOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec } = env;
   f.phaseTimer += dt;
   const climbSpeed = ctx.tuning.climbOutSpeed * spec.airSpeedMult;
-  f.pos.x += Math.cos(f.heading) * climbSpeed * dt;
-  f.pos.y += Math.sin(f.heading) * climbSpeed * dt - 22 * dt;
+  // 離地速度平順降到爬升速度；機頭朝爬升方向（原本往上飄的 22px/s 併進航向）
+  const v = approachSpeed(f.gspeed ?? climbSpeed, climbSpeed, AIR_ACCEL, 70, dt);
+  f.gspeed = v;
+  const runwayH = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
+  const want = Math.atan2(Math.sin(runwayH) * climbSpeed - 22, Math.cos(runwayH) * climbSpeed);
+  f.heading = turnToward(f.heading, want, 1.2, dt);
+  advanceAlongHeading(f.pos, f.heading, v * dt);
   f.altitude = Math.min(1.2, f.altitude + dt * 0.45);
   if (f.pos.x < -80 || f.pos.x > 1280 || f.pos.y < -60) {
     f.phase = 'COMPLETED';

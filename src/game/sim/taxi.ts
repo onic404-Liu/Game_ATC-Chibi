@@ -1,5 +1,5 @@
 // 地面滑行（含禮讓）與著陸滾行起點的衝突判斷。
-import { edgeSpeedMult, findGroundPath, GROUND_NODES, lerpAngle } from '../map';
+import { distance, edgeSpeedMult, findGroundPath, GROUND_NODES } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -11,6 +11,20 @@ import { triggerGoAround } from './goAround';
 import { groundAllowedStep, headOnWinner } from './separation';
 import { landingGoAroundChance, landingRollStretch } from './wind';
 import { nextRandom } from './rng';
+import {
+  advanceAlongHeading,
+  angleDiff,
+  approachSpeed,
+  LANDING_EXIT_SPEED,
+  TAXI_ACCEL,
+  TAXI_DECEL,
+  TAXI_NODE_CAPTURE,
+  TAXI_SLOW_TURN_ERR,
+  TAXI_TURN_RATE,
+  TAXI_TURN_SPEED,
+  TOUCHDOWN_SPEED,
+  turnToward,
+} from './kinematics';
 
 /** 迎面對頭卡住這麼久，讓路的一方就掉頭退到剛經過的節點，改走另一條滑行道。 */
 const TURN_AROUND_AFTER_SEC = 2;
@@ -37,27 +51,42 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
     return;
   }
 
-  const dx = nextNode.pos.x - f.pos.x;
-  const dy = nextNode.pos.y - f.pos.y;
-  const dist = Math.hypot(dx, dy);
+  const isFinal = f.taxiPath.length === 1;
+  const dist = distance(f.pos, nextNode.pos);
+  const bearing = Math.atan2(nextNode.pos.y - f.pos.y, nextNode.pos.x - f.pos.x);
+  const err = Math.abs(angleDiff(f.heading, bearing));
   const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult * edgeSpeedMult(f.currentTaxiNode, nextNodeId);
-  f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * ctx.tuning.groundTurnRate));
 
-  // 沿自己的滑行路線保持與前車的間距：不排隊超車，落地滑入對向來車優先
-  const wantStep = taxiSpeed * dt;
-  const cap = groundAllowedStep(ctx, f, Infinity);
-  const stepDist = Math.min(wantStep, cap);
-  f.isHoldingGround = stepDist < wantStep * 0.2;
-  f.holdSec = f.isHoldingGround ? f.holdSec + dt : 0;
+  // 目標速度：急轉彎要慢下來；最後一個節點要剛好停住；前車間距內要煞到停（都有減速上限，不會瞬間停）
+  let want = taxiSpeed;
+  if (err > TAXI_SLOW_TURN_ERR) want = Math.min(want, Math.max(4, Math.min(TAXI_TURN_SPEED, dist * TAXI_TURN_RATE * 0.5)));
+  // 到路徑終點要剛好停住：用沿剩餘路徑的距離規劃減速，才來得及（最後一段太短時要提前煞車）
+  let toEnd = dist;
+  for (let i = 1; i < f.taxiPath.length; i++) {
+    const a = GROUND_NODES[f.taxiPath[i - 1]];
+    const b = GROUND_NODES[f.taxiPath[i]];
+    if (a && b) toEnd += distance(a.pos, b.pos);
+  }
+  want = Math.min(want, Math.max(4, Math.sqrt(2 * 0.4 * TAXI_DECEL * toEnd)));
+  const room = groundAllowedStep(ctx, f, Infinity); // 到前車間距邊界還有多遠
+  const vcap = Number.isFinite(room) ? Math.sqrt(2 * TAXI_DECEL * Math.max(0, room)) : Infinity;
+  const blocked = vcap < taxiSpeed * 0.2;
+  f.isHoldingGround = blocked;
+  f.holdSec = blocked ? f.holdSec + dt : 0;
   if (f.holdSec > TURN_AROUND_AFTER_SEC && headOnWinner(ctx, f)) turnAroundForOncoming(f);
-  if (stepDist <= 0) return;
-  if (dist <= stepDist + Math.min(2, cap - stepDist)) {
-    f.pos = { ...nextNode.pos };
+
+  let v = approachSpeed(f.gspeed ?? 0, Math.min(want, vcap), TAXI_ACCEL, TAXI_DECEL, dt);
+  if (v > vcap) v = vcap;
+  f.gspeed = v;
+  // 航向有角速度上限，位置只沿機頭方向前進（不倒退、不橫滑）
+  f.heading = turnToward(f.heading, bearing, TAXI_TURN_RATE, dt);
+  advanceAlongHeading(f.pos, f.heading, v * dt);
+
+  const reach = isFinal ? Math.max(0.6, v * dt) : Math.max(TAXI_NODE_CAPTURE, v * dt);
+  if (distance(f.pos, nextNode.pos) <= reach) {
+    if (isFinal) f.pos = { ...nextNode.pos };
     f.currentTaxiNode = nextNodeId;
     f.taxiPath.shift();
-  } else {
-    f.pos.x += (dx / dist) * stepDist;
-    f.pos.y += (dy / dist) * stepDist;
   }
 }
 
@@ -82,8 +111,12 @@ export function beginLandingRoll(ctx: SimContext, f: Flight): void {
   const spec = getModelLiveSpec(ctx.tuning, f.model);
   f.phase = 'LANDING_ROLL';
   f.phaseTimer = 0;
-  // 順風落地滾行時間變長，跑道被占用得更久
+  // 順風落地滾行拉長：觸地速度較低（五邊最後已依同一個倍數減速），跑道被占用得更久
   f.rollStretch = landingRollStretch(ctx, f.assignedRunway);
+  f.rollFrom = { ...f.pos };
+  f.rollS = 0;
+  f.rollV0 = Math.max(f.gspeed ?? TOUCHDOWN_SPEED / f.rollStretch, 30);
+  f.rollVE = Math.min(LANDING_EXIT_SPEED / f.rollStretch, f.rollV0 * 0.85);
   f.phaseDuration = Math.max(0.25, (spec.rollSec / ctx.tuning.landingRollSpeedMult) * f.rollStretch);
   f.altitude = 0;
   f.bankAngle = 0;

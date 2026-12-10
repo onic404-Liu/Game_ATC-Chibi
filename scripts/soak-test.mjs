@@ -127,7 +127,9 @@ for (const cfg of configs) {
         if (!ps || ps.phase !== f.phase) phaseSince.set(f.id, { phase: f.phase, at: now, reported: false });
         const lim = MAX_PHASE_SEC[f.phase];
         const cur = phaseSince.get(f.id);
-        if (lim && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
+        // 盤旋橢圓已滿時，重飛機沿外側備用航道繞圈等空位是正常的（沒有速度為零、也沒有倒飛），不算停滯
+        const ovalFull = f.phase === 'GO_AROUND' && st.flights.filter((o) => o.phase === 'HOLDING').length >= 5;
+        if (lim && !ovalFull && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
         if (GROUND.has(f.phase)) g.push(f);
         // 地面排隊停滯：需要玩家動作的階段由策略處理，這裡抓「沒有被前車/玩家擋住」的原地互等
         if ((f.phase === 'TAXI_OUT' || f.phase === 'TAXI_IN') && f.holdSec > 100) { if (!violations.some((v) => v.startsWith(`${tag} ${f.callsign} 地面禮讓卡住`))) dumpGround(s, tag); fail(`${tag} ${f.callsign} 地面禮讓卡住（${f.currentTaxiNode}→${f.taxiPath[0]}，${f.phase}）`); }
