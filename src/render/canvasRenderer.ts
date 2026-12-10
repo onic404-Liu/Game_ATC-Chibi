@@ -46,6 +46,18 @@ export class IslandCanvasRenderer {
     return best;
   }
 
+  /** 世界座標（含高度偏移）換算為畫布元素內的版面像素（舞台座標，不受 CSS 縮放影響）。 */
+  public flightToCanvasPx(f: Flight, layoutW: number, layoutH: number): Vec2 {
+    let x = f.pos.x;
+    let y = f.pos.y - f.altitude * 16;
+    if (this.zoomMode === 'ZOOM_ISLAND') {
+      const z = this.tuning.islandZoomScale;
+      x = 575 + (x - 575) * z;
+      y = 465 + (y - 465) * z;
+    }
+    return { x: (x / WORLD_WIDTH) * layoutW, y: (y / WORLD_HEIGHT) * layoutH };
+  }
+
   private screenToWorld(sx: number, sy: number): Vec2 {
     if (this.zoomMode === 'NORMAL') return { x: sx, y: sy };
     const cx = 575;

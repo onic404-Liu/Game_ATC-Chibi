@@ -784,6 +784,69 @@ body {
   border-radius: 5px;
 }
 
+/* 選中班機旁的浮動指令選單（位置由 src/ui/flightMenu.ts 決定，單位為舞台像素） */
+.flight-menu {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, 128px);
+  gap: 6px;
+  padding: 7px;
+  border-radius: 16px;
+  background: rgba(10, 20, 44, 0.82);
+  border: 2px solid #355494;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.flight-menu[hidden] {
+  display: none;
+}
+
+.flight-menu .cmd-btn {
+  min-height: 48px;
+  padding: 7px 10px;
+}
+
+/* 右下角面板：不可點的快捷鍵提示列 */
+.command-deck .command-grid {
+  pointer-events: none;
+  user-select: none;
+}
+
+.hint-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(53, 84, 148, 0.35);
+  color: #dbe8ff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hint-chip.is-disabled {
+  opacity: 0.45;
+}
+
+.hint-chip kbd {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(12, 18, 34, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
 /* Native <dialog> Modals (Modern Web Guidance compliant) */
 dialog {
   margin: auto;
