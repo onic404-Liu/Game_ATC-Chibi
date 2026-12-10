@@ -2,6 +2,7 @@
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
 import { isRunwayOccupied } from './airportResources';
+import { approachSlotBlocked, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
 
@@ -19,22 +20,24 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
 
   // Arrivals in Holding
   if (flight.phase === 'HOLDING') {
+    const blocked09 = approachSlotBlocked(ctx, flight, '09');
+    const blocked27 = approachSlotBlocked(ctx, flight, '27');
     return [
       {
         slot: 0,
         label: '進場 RWY 09',
-        subLabel: rec === '09' ? '★逆風獎勵' : '(順風)',
-        variant: rec === '09' ? 'green' : 'red',
-        enabled: true,
+        subLabel: blocked09 ? '⚠ 前機間距不足' : rec === '09' ? '★逆風獎勵' : '(順風)',
+        variant: blocked09 ? 'disabled' : rec === '09' ? 'green' : 'red',
+        enabled: !blocked09,
         badge: rec === '09' ? '★推薦' : undefined,
         onExecute: () => clearToApproach(ctx, flight.id, '09'),
       },
       {
         slot: 1,
         label: '進場 RWY 27',
-        subLabel: rec === '27' ? '★逆風獎勵' : '(順風)',
-        variant: rec === '27' ? 'green' : 'red',
-        enabled: true,
+        subLabel: blocked27 ? '⚠ 前機間距不足' : rec === '27' ? '★逆風獎勵' : '(順風)',
+        variant: blocked27 ? 'disabled' : rec === '27' ? 'green' : 'red',
+        enabled: !blocked27,
         badge: rec === '27' ? '★推薦' : undefined,
         onExecute: () => clearToApproach(ctx, flight.id, '27'),
       },
@@ -60,6 +63,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   // Arrivals on Approach / Final
   if (flight.phase === 'APPROACH' || flight.phase === 'FINAL') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
+    const otherBlocked = flight.phase === 'APPROACH' && approachSlotBlocked(ctx, flight, otherRwy);
     return [
       {
         slot: 0,
@@ -72,9 +76,9 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       {
         slot: 1,
         label: `改降 RWY ${otherRwy}`,
-        subLabel: rec === otherRwy ? '★切回逆風跑道' : '改降另一端',
-        variant: rec === otherRwy ? 'green' : 'slate',
-        enabled: flight.phase === 'APPROACH',
+        subLabel: otherBlocked ? '⚠ 前機間距不足' : rec === otherRwy ? '★切回逆風跑道' : '改降另一端',
+        variant: otherBlocked ? 'disabled' : rec === otherRwy ? 'green' : 'slate',
+        enabled: flight.phase === 'APPROACH' && !otherBlocked,
         onExecute: () => clearToApproach(ctx, flight.id, otherRwy),
       },
       {
@@ -98,22 +102,23 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
 
   // Departures ready at gate
   if (flight.phase === 'READY_DEP') {
+    const pbBlocked = pushbackBlocked(ctx, flight);
     return [
       {
         slot: 0,
         label: '後推滑行 RWY 09',
-        subLabel: rec === '09' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
-        variant: rec === '09' ? 'green' : 'red',
-        enabled: true,
+        subLabel: pbBlocked ? '⚠ 滑行道有機，稍候' : rec === '09' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
+        variant: pbBlocked ? 'disabled' : rec === '09' ? 'green' : 'red',
+        enabled: !pbBlocked,
         badge: rec === '09' ? '★推薦' : undefined,
         onExecute: () => clearPushback(ctx, flight.id, '09'),
       },
       {
         slot: 1,
         label: '後推滑行 RWY 27',
-        subLabel: rec === '27' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
-        variant: rec === '27' ? 'green' : 'red',
-        enabled: true,
+        subLabel: pbBlocked ? '⚠ 滑行道有機，稍候' : rec === '27' ? '★逆風推薦 (騰空機門)' : '順風滑行 (騰空機門)',
+        variant: pbBlocked ? 'disabled' : rec === '27' ? 'green' : 'red',
+        enabled: !pbBlocked,
         badge: rec === '27' ? '★推薦' : undefined,
         onExecute: () => clearPushback(ctx, flight.id, '27'),
       },

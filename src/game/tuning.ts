@@ -62,6 +62,8 @@ export interface GameTuning {
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: number;
+  holdingGapPx: number;
+  approachGapPx: number;
   finalCheckDistPx: number;
   thunderRadiusPx: number;
   thunderDurationSec: number;
@@ -147,6 +149,8 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: 52,
+  holdingGapPx: 56,
+  approachGapPx: 70,
   finalCheckDistPx: 82,
   thunderRadiusPx: 95,
   thunderDurationSec: 21,
@@ -274,6 +278,8 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
 
   // 6. balance
   { kind: 'number', key: 'airSeparationPx', category: 'balance', label: '空中進場防撞安全間距', section: '防撞與氣象安全判定', min: 16, max: 120, step: 2, unit: 'px' },
+  { kind: 'number', key: 'holdingGapPx', category: 'balance', label: '盤旋最小前後間距（後機不得超車）', min: 30, max: 120, step: 2, unit: 'px' },
+  { kind: 'number', key: 'approachGapPx', category: 'balance', label: '進場最小前後間距（同跑道，沿航線量）', min: 30, max: 160, step: 2, unit: 'px' },
   { kind: 'number', key: 'finalCheckDistPx', category: 'balance', label: '五邊落地前淨空檢查距離', min: 30, max: 160, step: 2, unit: 'px' },
   { kind: 'number', key: 'thunderRadiusPx', category: 'balance', label: '雷雨雲警戒範圍半徑', min: 30, max: 170, step: 5, unit: 'px' },
   { kind: 'number', key: 'thunderDurationSec', category: 'balance', label: '雷雨雲持續秒數', min: 5, max: 60, step: 1, unit: '秒' },
