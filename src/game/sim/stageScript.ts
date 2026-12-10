@@ -15,10 +15,10 @@ export function processStageScript(ctx: SimContext, dt: number): void {
     if (ctx.state.elapsedTime >= ev.atElapsedSec / tempo) {
       ctx.state.triggeredEvents[ev.id] = true;
 
-      if (ev.kind === 'WIND_SHIFT' && ev.windDeg !== undefined && ev.windKt !== undefined && ev.recommendedRunway) {
+      if (ev.kind === 'WIND_SHIFT' && ev.windDeg !== undefined && ev.windKt !== undefined) {
+        // 只設目標：風向／風速會慢慢變過去，推薦跑道由 updateWind 依實際風向算出
         ctx.state.wind.targetDeg = ev.windDeg;
-        ctx.state.wind.speedKt = ev.windKt;
-        ctx.state.wind.recommendedRunway = ev.recommendedRunway;
+        ctx.state.wind.targetKt = ev.windKt;
         emitSound(ctx, 'windShift');
       } else if (ev.kind === 'THUNDERCLOUD_START') {
         ctx.state.thundercloud.active = true;

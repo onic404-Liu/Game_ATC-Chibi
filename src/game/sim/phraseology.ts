@@ -32,5 +32,5 @@ export function spokenRunway(runway: string): string {
 
 /** 風向風速：090°/8kt → "wind zero niner zero, eight knots"。 */
 export function spokenWind(directionDeg: number, speedKt: number): string {
-  return `wind ${spokenDigits(String(directionDeg).padStart(3, '0'))} at ${speedKt}`;
+  return `wind ${spokenDigits(String(((Math.round(directionDeg) + 359) % 360) + 1).padStart(3, '0'))} at ${speedKt}`;
 }

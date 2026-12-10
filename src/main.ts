@@ -6,7 +6,8 @@ import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuni
 import { createStressFeedback } from './ui/stressFeedback';
 import { buildReview } from './game/review';
 import { STAGE_1 } from './game/stage1';
-import { CatMood, Flight, GateId } from './game/types';
+import { CatMood, Flight, GateId, WindState } from './game/types';
+import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
@@ -59,6 +60,11 @@ const hudStressBar = document.getElementById('hud-stress-bar') as HTMLElement;
 
 const hudWindDeg = document.getElementById('hud-wind-deg') as HTMLElement;
 const hudWindRwy = document.getElementById('hud-wind-rwy') as HTMLElement;
+const hudWindDetail = document.getElementById('hud-wind-detail') as HTMLElement;
+const windDial = document.getElementById('wind-dial') as unknown as SVGElement;
+const windArrow = document.getElementById('wd-arrow') as unknown as SVGGElement;
+const windEnd09 = document.getElementById('wd-09') as unknown as SVGTextElement;
+const windEnd27 = document.getElementById('wd-27') as unknown as SVGTextElement;
 const hudCounts = document.getElementById('hud-counts') as HTMLElement;
 
 const catPortrait = document.getElementById('cat-portrait') as HTMLImageElement;
@@ -378,6 +384,28 @@ function getPhaseTag(f: Flight): string {
 let lastUiFingerprint = '';
 let resultShown = false;
 
+/** 風向牌：箭頭＝風吹去的方向，跑道水平畫（左 09、右 27）；順風端以紅字標示，封鎖的跑道打叉。 */
+function renderWindBoard(w: WindState): void {
+  hudWindDeg.textContent = `${fmtWindDeg(w.directionDeg)}° / ${Math.round(w.speedKt)} kt`;
+  hudWindRwy.textContent = `★推薦進場 RWY ${w.recommendedRunway}`;
+  windArrow.setAttribute('transform', `rotate(${(w.directionDeg + 180).toFixed(1)})`);
+  const rec = w.recommendedRunway;
+  const tailRunway = rec === '09' ? '27' : '09';
+  const tw = Math.round(tailwindKt(w, tailRunway));
+  windDial.classList.toggle('is-tail', tw >= 6);
+  for (const [el, r] of [[windEnd09, '09'], [windEnd27, '27']] as const) {
+    const locked = w.lockedRunway === r;
+    el.classList.toggle('is-rec', rec === r && !locked);
+    el.classList.toggle('is-locked', locked);
+    el.textContent = locked ? `✕${r}` : r;
+  }
+  hudWindDetail.innerHTML =
+    `<span class="hw">${rec} 逆風 ${Math.round(Math.max(0, headwindKt(w, rec)))}</span> ｜ ` +
+    (w.lockedRunway === tailRunway
+      ? `<span class="tw">${tailRunway} 順風 ${tw} ⛔關閉</span>`
+      : `<span class="tw">${tailRunway} ${tw >= 1 ? `順風 ${tw}` : '側風'}</span>`);
+}
+
 function syncDomHud(): void {
   const st = sim.state;
 
@@ -412,8 +440,7 @@ function syncDomHud(): void {
   btnSpeed.classList.toggle('is-active', isSpeedCustom);
   btnFast.classList.toggle('is-active', isSpeedCustom);
 
-  hudWindDeg.textContent = `${String(st.wind.directionDeg).padStart(3, '0')}° / ${st.wind.speedKt} kt`;
-  hudWindRwy.textContent = `★推薦進場 RWY ${st.wind.recommendedRunway}`;
+  renderWindBoard(st.wind);
 
   if (st.catMood !== lastCatMood) {
     lastCatMood = st.catMood;
@@ -432,6 +459,7 @@ function syncDomHud(): void {
   const fp = [
     st.selectedFlightId ?? '',
     st.wind.recommendedRunway,
+    st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
     st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}`).join('|'),
     GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}`).join('|'),

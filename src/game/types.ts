@@ -10,7 +10,8 @@ export type StressSource =
   | 'VOLUNTARY_GO_AROUND'
   | 'WAIT_HOLDING'
   | 'WAIT_READY_DEP'
-  | 'WAIT_HOLD_SHORT';
+  | 'WAIT_HOLD_SHORT'
+  | 'TAILWIND_ABORT';
 
 export type FlightPhase =
   | 'RADAR_INBOUND'
@@ -103,6 +104,14 @@ export interface Flight {
   isHoldingGround: boolean;
   statusText: string;
   hasRequestedAlert: boolean;
+  /** 順風起飛：滾行進度（0~1）到這裡就中止起飛；沒有值＝這次起飛正常。 */
+  takeoffAbortAt?: number;
+  /** 中止起飛的煞車過程（TAKEOFF_ROLL 階段內的子狀態）。 */
+  abortRoll?: { from: Vec2; dir: Vec2; v0: number; elapsed: number; stopSec: number };
+  /** 中止起飛後正在讓出跑道（離開跑道中心線前，跑道仍視為佔用）。 */
+  vacatingRunway?: boolean;
+  /** 順風降落：落地滾行時間被拉長的倍數。 */
+  rollStretch?: number;
 }
 
 export interface FloatingPopup {
@@ -164,10 +173,14 @@ export interface ThundercloudState {
 }
 
 export interface WindState {
-  directionDeg: number; // 90 = blowing from East (so land/takeoff heading East 090 -> RWY 09 is headwind!)
+  directionDeg: number; // 風「吹來的方向」（羅盤角，可為小數）。90 = 東風，朝東起降的 RWY 09 就是逆風。
   speedKt: number;
+  targetDeg: number; // 風向轉變的目標角度；directionDeg 以固定角速度慢慢轉過去
+  targetKt: number; // 風速目標，speedKt 以固定速率靠近
+  /** 由風向與跑道方向算出的逆風跑道（不再寫死）。轉風時由 updateWind 更新。 */
   recommendedRunway: RunwayId;
-  targetDeg: number;
+  /** 因順風過強而暫停使用的跑道。 */
+  lockedRunway: RunwayId | null;
 }
 
 export interface GameStats {
@@ -196,6 +209,7 @@ export interface ReportState {
   peakStressAt: number; // elapsed seconds
   forcedGoAroundReasons: Record<string, number>;
   tailwindOps: number;
+  takeoffAborts: number;
 }
 
 export interface GameState {
@@ -225,6 +239,8 @@ export interface GameState {
   stats: GameStats;
   triggeredEvents: Record<string, boolean>;
   report: ReportState;
+  /** 可重現的隨機種子狀態（mulberry32）：中止起飛、順風重飛等機率判定專用。 */
+  rngState: number;
 }
 
 export interface CommandAction {

@@ -9,6 +9,8 @@ import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 import { triggerGoAround } from './goAround';
 import { groundAllowedStep } from './separation';
+import { landingGoAroundChance, landingRollStretch } from './wind';
+import { nextRandom } from './rng';
 
 export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const nextNodeId = f.taxiPath[0];
@@ -52,10 +54,19 @@ export function beginLandingRoll(ctx: SimContext, f: Flight): void {
     return;
   }
 
+  // 順風太大：落地距離不足，被迫重飛（機率隨順風增加；種子可重現）
+  const goAroundChance = landingGoAroundChance(ctx, f.assignedRunway);
+  if (goAroundChance > 0 && nextRandom(ctx) < goAroundChance) {
+    triggerGoAround(ctx, f.id, false, '順風過大，落地距離不足');
+    return;
+  }
+
   const spec = getModelLiveSpec(ctx.tuning, f.model);
   f.phase = 'LANDING_ROLL';
   f.phaseTimer = 0;
-  f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.landingRollSpeedMult);
+  // 順風落地滾行時間變長，跑道被占用得更久
+  f.rollStretch = landingRollStretch(ctx, f.assignedRunway);
+  f.phaseDuration = Math.max(0.25, (spec.rollSec / ctx.tuning.landingRollSpeedMult) * f.rollStretch);
   f.altitude = 0;
   f.bankAngle = 0;
   f.statusText = '安全著陸 減速脫離跑道';

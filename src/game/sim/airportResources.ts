@@ -103,6 +103,6 @@ export function hasGateOrOpening(ctx: SimContext, excludeFlightId: string): bool
 
 export function isRunwayOccupied(ctx: SimContext, excludeFlightId: string): boolean {
   return ctx.state.flights.some(
-    (f) => f.id !== excludeFlightId && (f.phase === 'LANDING_ROLL' || f.phase === 'TAKEOFF_ROLL')
+    (f) => f.id !== excludeFlightId && (f.phase === 'LANDING_ROLL' || f.phase === 'TAKEOFF_ROLL' || f.vacatingRunway === true)
   );
 }

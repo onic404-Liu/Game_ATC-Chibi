@@ -403,6 +403,36 @@ body {
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
 }
 
+.wind-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 26px 8px 34px !important;
+}
+.wind-dial {
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.wd-ring { fill: rgba(8, 20, 44, 0.7); stroke: #5987c7; stroke-width: 1.5; }
+.wd-runway { fill: #3a4252; stroke: #8ea3c4; stroke-width: 0.8; }
+.wd-center { stroke: #e8edf7; stroke-width: 1; stroke-dasharray: 4 3; }
+.wd-end { font: 900 9px sans-serif; fill: #e8edf7; paint-order: stroke; stroke: rgba(8, 20, 44, 0.9); stroke-width: 2px; }
+.wd-end.is-rec { fill: #ffe875; }
+.wd-end.is-locked { fill: #ff6b6b; }
+.wd-shaft { stroke: #9fe0ff; stroke-width: 3; stroke-linecap: round; }
+.wd-head { fill: #9fe0ff; }
+.wind-dial.is-tail .wd-shaft { stroke: #ff8c7a; }
+.wind-dial.is-tail .wd-head { fill: #ff8c7a; }
+.wind-text { text-align: right; }
+.wind-detail {
+  font-size: 10px;
+  font-weight: 700;
+  color: #cfe1ff;
+  white-space: nowrap;
+}
+.wind-detail .tw { color: #ff9d8f; }
+.wind-detail .hw { color: #8bf7b8; }
 .wind-main {
   font-size: 13px;
   font-weight: 900;

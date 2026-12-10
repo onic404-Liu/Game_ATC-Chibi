@@ -39,4 +39,10 @@ export const STRESS_INFO: Record<StressSource, StressSourceInfo> = {
     advice: '等待點的班機超過約 28 秒會加壓，跑道淨空就放行起飛。',
     major: false,
   },
+  TAILWIND_ABORT: {
+    label: '順風起飛距離不足，中止起飛',
+    short: '順風中止起飛',
+    advice: '順風起飛要跑更長才飛得起來，可能被迫中止、占住跑道。看風向牌，改用逆風跑道起飛。',
+    major: true,
+  },
 };

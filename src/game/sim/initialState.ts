@@ -49,7 +49,7 @@ export function createInitialGates(): Record<GateId, GateState> {
   };
 }
 
-export function createFreshState(tuning: GameTuning): GameState {
+export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
   const gates = createInitialGates();
 
   // Initial board matches the approved UI preview:
@@ -178,8 +178,10 @@ export function createFreshState(tuning: GameTuning): GameState {
     wind: {
       directionDeg: 90,
       speedKt: 8,
-      recommendedRunway: '09',
       targetDeg: 90,
+      targetKt: 8,
+      recommendedRunway: '09',
+      lockedRunway: null,
     },
     gates,
     flights: [crn102, blu205, rbw301],
@@ -227,12 +229,15 @@ export function createFreshState(tuning: GameTuning): GameState {
         WAIT_HOLDING: 0,
         WAIT_READY_DEP: 0,
         WAIT_HOLD_SHORT: 0,
+        TAILWIND_ABORT: 0,
       },
       stressRelieved: 0,
       peakStress: 0,
       peakStressAt: 0,
       forcedGoAroundReasons: {},
       tailwindOps: 0,
+      takeoffAborts: 0,
     },
+    rngState: rngSeed >>> 0,
   };
 }

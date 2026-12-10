@@ -1,11 +1,12 @@
 // 地面階段：著陸滾行、滑入、整備、後推、滑出、跑道頭待命、起飛滾行。
-import { findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
+import { distance, findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
 import { Flight, GateId } from '../types';
 import { SimContext, PhaseEnv } from './types';
-import { pushRadio, emitSound } from './radio';
+import { pushRadio, pushExchange, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, addSmoke, setCat } from './effects';
-import { awardTakeoffScore, addScore, relieveStress, stepWaitStress } from './scoring';
+import { awardTakeoffScore, addScore, raiseStress, relieveStress, stepWaitStress } from './scoring';
+import { fmtWindDeg, tailwindKt } from './wind';
 import { assignBestGate } from './airportResources';
 import { stepGroundTaxi } from './taxi';
 
@@ -145,9 +146,15 @@ export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
 }
 
+/** 跑道中心線的 y；離開中心線超過這個距離就算脫離跑道。 */
+const RUNWAY_CLEAR_PX = 22;
+
 export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   stepGroundTaxi(ctx, f, dt);
+  if (f.vacatingRunway && Math.abs(f.pos.y - GROUND_NODES.RWY_C1.pos.y) > RUNWAY_CLEAR_PX) {
+    f.vacatingRunway = false; // 機尾離開跑道，後面的班機可以起降了
+  }
   if (f.taxiPath.length === 0) {
     f.phase = 'HOLD_SHORT';
     f.isHoldingGround = false;
@@ -176,6 +183,10 @@ export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 export function stepTakeoffRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
+  if (f.abortRoll) {
+    stepAbortRoll(ctx, f, dt);
+    return;
+  }
   f.phaseTimer += dt;
   const t = Math.min(1, f.phaseTimer / f.phaseDuration);
   const accel = Math.pow(t, ctx.tuning.takeoffAccelPower); // accelerating takeoff roll
@@ -194,10 +205,102 @@ export function stepTakeoffRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
     addSmoke(ctx, f.pos.x, f.pos.y + 8, '#ffffff');
   }
 
+  // 順風：滾行到一半發現速度不夠，中止起飛
+  if (f.takeoffAbortAt !== undefined && t >= f.takeoffAbortAt) {
+    beginTakeoffAbort(ctx, f, t, startPos, liftPos);
+    return;
+  }
+
   if (t >= 1) {
     f.phase = 'CLIMB_OUT';
     f.phaseTimer = 0;
     f.statusText = '起飛爬升離場！';
     awardTakeoffScore(ctx, f);
   }
+}
+
+/** 中止起飛後停在跑道上的停留秒數，才開始脫離跑道。 */
+const ABORT_DWELL_SEC = 1.5;
+
+function beginTakeoffAbort(ctx: SimContext, f: Flight, t: number, startPos: { x: number; y: number }, liftPos: { x: number; y: number }): void {
+  const pow = ctx.tuning.takeoffAccelPower;
+  const len = distance(startPos, liftPos);
+  const v0 = (len * pow * Math.pow(Math.max(t, 1e-3), pow - 1)) / f.phaseDuration; // 目前滾行速度 px/s
+  f.abortRoll = {
+    from: { ...f.pos },
+    dir: { x: (liftPos.x - startPos.x) / len, y: (liftPos.y - startPos.y) / len },
+    v0,
+    elapsed: 0,
+    stopSec: Math.max(0.3, ctx.tuning.takeoffAbortStopSec),
+  };
+  f.takeoffAbortAt = undefined;
+  f.altitude = 0;
+  f.visualMood = 'sweat';
+  f.moodTimer = ctx.tuning.planeMoodSec * 1.5;
+  f.statusText = '順風距離不足！中止起飛，煞車中';
+
+  const tw = Math.round(tailwindKt(ctx.state.wind, f.assignedRunway));
+  ctx.state.combo = 1;
+  ctx.state.report.takeoffAborts++;
+  raiseStress(ctx, 'TAILWIND_ABORT', ctx.tuning.takeoffAbortStress, { flight: f, detail: '順風起飛距離不足，中止起飛' });
+  addPopup(ctx, f.pos, '中止起飛! ABORT', '#ff5b5b');
+  emitSound(ctx, 'goAround');
+  setCat(
+    ctx,
+    'alert',
+    `${f.callsign} 順風 ${tw} 節，滾行到一半速度還不夠，只好中止起飛、煞車停下來。順風會把飛機往前推，需要的跑道更長；要讓它走逆風那一端才安全。`,
+    7
+  );
+  pushRadio(
+    ctx,
+    'TWR',
+    `[${f.callsign}] 中止起飛！順風 ${tw} 節，距離不夠，正在煞停。`,
+    `${spokenCallsign(f.callsign)}, rejecting takeoff, tailwind, stopping.`,
+    'warn',
+    'pilot'
+  );
+}
+
+function stepAbortRoll(ctx: SimContext, f: Flight, dt: number): void {
+  const a = f.abortRoll!;
+  a.elapsed += dt;
+  const braking = Math.min(a.elapsed, a.stopSec);
+  const dist = a.v0 * (braking - (braking * braking) / (2 * a.stopSec)); // 等減速：剛好在 stopSec 停下
+  f.pos = { x: a.from.x + a.dir.x * dist, y: a.from.y + a.dir.y * dist };
+  f.altitude = 0;
+  if (a.elapsed < a.stopSec && Math.random() < 0.5) addSmoke(ctx, f.pos.x, f.pos.y + 8, '#d9dde3');
+  if (a.elapsed >= a.stopSec) f.statusText = '已煞停，準備脫離跑道';
+  if (a.elapsed < a.stopSec + ABORT_DWELL_SEC) return;
+
+  // 轉向最近的出口滑行道，回到原跑道的等待線；脫離跑道前整條跑道仍視為佔用
+  let exit = 'RWY_C1';
+  for (const id of ['RWY_C1', 'RWY_C2', 'RWY_C3', 'RWY_C4']) {
+    if (distance(f.pos, GROUND_NODES[id].pos) < distance(f.pos, GROUND_NODES[exit].pos)) exit = id;
+  }
+  const connector = exit.replace('RWY_', '');
+  const hold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
+  f.abortRoll = undefined;
+  f.vacatingRunway = true;
+  f.phase = 'TAXI_OUT';
+  f.taxiPath = [exit, connector, ...findGroundPath(connector, hold).slice(1)];
+  f.taxiTargetNode = hold;
+  f.currentTaxiNode = null;
+  f.waitTimer = 0;
+  f.statusText = `中止起飛，經 ${connector} 滑回 RWY ${f.assignedRunway} 等待線`;
+
+  const cs = spokenCallsign(f.callsign);
+  pushExchange(ctx, {
+    sender: 'TWR',
+    callsign: f.callsign,
+    tower: {
+      text: `[TWR] ${f.callsign}，收到中止起飛，從滑行道 ${connector} 脫離跑道。`,
+      spoken: `${cs}, roger, vacate runway via taxiway ${connector}.`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：從 ${connector} 脫離跑道。`,
+      spoken: `Vacating via ${connector}, ${cs}.`,
+    },
+    action: `${f.callsign} 轉向 ${connector} 離開跑道，風向 ${fmtWindDeg(ctx.state.wind.directionDeg)}°`,
+    tone: 'warn',
+  });
 }

@@ -35,7 +35,7 @@ function mulberry32(seed) {
 const realRandom = Math.random;
 const EPS = 0.75; // px 容許誤差（浮點與單格取整）
 const violations = [];
-const stats = { ticks: 0, holdPairs: 0, approachPairs: 0, groundPairs: 0, minHold: Infinity, minApproach: Infinity, minGround: Infinity, goAroundSep: 0, goArounds: 0, landings: 0, takeoffs: 0 };
+const stats = { ticks: 0, holdPairs: 0, approachPairs: 0, groundPairs: 0, minHold: Infinity, minApproach: Infinity, minGround: Infinity, goAroundSep: 0, goArounds: 0, landings: 0, takeoffs: 0, takeoffAborts: 0, windAborts: 0 };
 
 function holdSep(a, b) {
   const g = (((sep.holdArcAt(b.holdingAngle) - sep.holdArcAt(a.holdingAngle)) % sep.HOLD_LAP_PX) + sep.HOLD_LAP_PX) % sep.HOLD_LAP_PX;
@@ -137,6 +137,10 @@ for (const seed of [1, 2, 3, 4]) scenarios.push({ seed, policy: 'smart', mix: ['
 for (const seed of [11, 12, 13, 14, 15, 16]) scenarios.push({ seed, policy: 'random', mix: ['B737', 'DH8B', 'B777'] });
 for (const seed of [21, 22, 23, 24, 25, 26, 27, 28]) scenarios.push({ seed, policy: 'flood', mix: ['B777', 'DH8B', 'B737', 'DH8B'] });
 for (const seed of [31, 32, 33]) scenarios.push({ seed, policy: 'flood', mix: ['B777', 'DH8B'], speed: 3 });
+// 順風：整場固定 270° 12~14 節（RWY 09 順風），大量中止起飛／順風重飛，仍不可超車
+for (const seed of [41, 42, 43, 44]) scenarios.push({ seed, policy: 'flood', mix: ['B737', 'DH8B', 'B777'], wind: [270, 12] });
+for (const seed of [45, 46, 47]) scenarios.push({ seed, policy: 'random', mix: ['B737', 'DH8B'], wind: [270, 14], speed: 2 });
+for (const seed of [48, 49]) scenarios.push({ seed, policy: 'flood', mix: ['B737', 'DH8B'], wind: [90, 14] });
 
 const mapMod = await build({ entryPoints: [join(root, 'src/game/map.ts')], bundle: true, format: 'esm', platform: 'node', outdir: join(out, 'map'), logLevel: 'error' }).then(() => import(pathToFileURL(join(out, 'map/map.js')).href));
 const nodePos = Object.fromEntries(Object.entries(mapMod.GROUND_NODES).map(([k, v]) => [k, v.pos]));
@@ -145,6 +149,13 @@ for (const sc of scenarios) {
   const rng = mulberry32(sc.seed);
   Math.random = mulberry32(sc.seed * 7919 + 13);
   const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, ...(sc.speed ? { baseTimeScale: sc.speed } : {}) });
+  if (sc.wind) {
+    // 不讓關卡腳本把風轉走：固定風況
+    const w = s.state.wind;
+    w.directionDeg = w.targetDeg = sc.wind[0];
+    w.speedKt = w.targetKt = sc.wind[1];
+    for (const ev of s.stage.events) if (ev.kind === 'WIND_SHIFT') s.state.triggeredEvents[ev.id] = true;
+  }
   const memo = { approach: new Map(), ground: new Map(), nodePos };
   const tag = `${sc.policy}#${sc.seed}`;
   for (let tick = 0; tick < 20 * 400; tick++) {
@@ -154,11 +165,14 @@ for (const sc of scenarios) {
     monitor(tag, s, memo);
     if (s.state.isVictory || s.state.isGameOver) break;
   }
+  stats.takeoffAborts += s.state.report.takeoffAborts;
+  if (sc.wind) stats.windAborts += s.state.report.takeoffAborts;
   stats.goAroundSep += s.state.report.forcedGoAroundReasons['空中安全間距不足'] ?? 0;
   stats.goArounds += s.state.stats.goArounds; stats.landings += s.state.stats.landings; stats.takeoffs += s.state.stats.takeoffs;
 }
 Math.random = realRandom;
 console.log(JSON.stringify(stats, (k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 10) / 10 : v === Infinity ? null : v)));
 if (violations.length) { console.log('違規：\n' + violations.join('\n')); process.exit(1); }
+if (stats.windAborts === 0) { console.log('錯誤：順風情境應出現中止起飛'); process.exit(1); }
 console.log('PASS：無超車、間距皆達標');
 
