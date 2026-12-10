@@ -62,8 +62,11 @@ export class IslandCanvasRenderer {
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const targetW = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-    const targetH = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    // 舞台以 CSS transform 縮放，getBoundingClientRect 回傳縮放後的實際像素，
+    // 以此決定畫布解析度，縮放時才不會模糊；比例固定為 3:2，不會變形。
+    const box = canvas.getBoundingClientRect();
+    const targetW = Math.max(1, Math.round(box.width * dpr));
+    const targetH = Math.max(1, Math.round(box.height * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;

@@ -207,6 +207,8 @@ export function applyUiAssetCssVars(): void {
     '--img-title-banner': 'ui_title_banner',
   };
   for (const [cssVar, assetKey] of Object.entries(vars)) {
-    root.setProperty(cssVar, `url("${ASSET_URLS[assetKey]}")`);
+    // 自訂屬性裡的相對 url() 會以「樣式表」為基準（正式版是 /assets/index-*.css，
+    // 結果變成 /assets/assets/...），因此改用相對於頁面的絕對網址。
+    root.setProperty(cssVar, `url("${new URL(ASSET_URLS[assetKey], document.baseURI).href}")`);
   }
 }

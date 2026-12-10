@@ -595,16 +595,20 @@ export class TuningPanelController {
         width: window.innerWidth,
         height: window.innerHeight,
       };
-      const startLeft = rect.left - parentRect.left;
-      const startTop = rect.top - parentRect.top;
+      // 舞台被 transform 縮放：滑鼠位移與外框尺寸需換算回舞台內座標
+      const k = (this.host.offsetParent as HTMLElement | null)
+        ? parentRect.width / (this.host.offsetParent as HTMLElement).offsetWidth || 1
+        : 1;
+      const startLeft = (rect.left - parentRect.left) / k;
+      const startTop = (rect.top - parentRect.top) / k;
       const startX = e.clientX;
       const startY = e.clientY;
 
       const onMove = (ev: PointerEvent) => {
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        const maxLeft = Math.max(8, parentRect.width - rect.width - 8);
-        const maxTop = Math.max(8, parentRect.height - rect.height - 8);
+        const dx = (ev.clientX - startX) / k;
+        const dy = (ev.clientY - startY) / k;
+        const maxLeft = Math.max(8, (parentRect.width - rect.width) / k - 8);
+        const maxTop = Math.max(8, (parentRect.height - rect.height) / k - 8);
         const nextLeft = Math.max(8, Math.min(maxLeft, startLeft + dx));
         const nextTop = Math.max(8, Math.min(maxTop, startTop + dy));
         this.dragPos = { left: nextLeft, top: nextTop };
