@@ -11,6 +11,7 @@ export interface GameTuning {
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
   holdingOrbitSpeed: number;
+  sosHoldingSpeedMult: number;
   approachSpeed: number;
   climbOutSpeed: number;
   goAroundSpeed: number;
@@ -98,7 +99,8 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   radarInboundSec: 5.5,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: 0.02,
+  holdingOrbitSpeed: 0.035,
+  sosHoldingSpeedMult: 1.3,
   approachSpeed: 30,
   climbOutSpeed: 50,
   goAroundSpeed: 40,
@@ -228,6 +230,7 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
 
   // 2. flight
   { kind: 'number', key: 'holdingOrbitSpeed', category: 'flight', label: '空中盤旋角速度', section: '空中飛行速度', min: 0.02, max: 0.25, step: 0.004, unit: '圈/秒' },
+  { kind: 'number', key: 'sosHoldingSpeedMult', category: 'flight', label: 'SOS 已預約離場時的盤旋加速倍率（優先離場）', min: 1.0, max: 2.0, step: 0.05, unit: 'x' },
   { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 30, max: 240, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 50, max: 320, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'goAroundSpeed', category: 'flight', label: '重飛拉起航速', min: 40, max: 260, step: 5, unit: 'px/s' },

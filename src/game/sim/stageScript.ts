@@ -35,6 +35,20 @@ export function processStageScript(ctx: SimContext, dt: number): void {
       if (ev.radioText) {
         pushRadio(ctx, 'ATIS', ev.radioText, ev.spokenText ?? '', ev.catMood === 'alert' ? 'warn' : 'info');
       }
+      if (ev.kind === 'WIND_SHIFT') {
+        // 預約中的班機風向變了：提示是否改選（再下一次指令即可覆蓋預約）
+        for (const f of ctx.state.flights) {
+          if (f.phase === 'HOLDING' && f.pendingRunway && f.pendingRunway !== ctx.state.wind.recommendedRunway) {
+            pushRadio(
+              ctx,
+              'APP',
+              `[APP] ${f.callsign} 已預約的 RWY ${f.pendingRunway} 變成順風，離場前可改選 RWY ${ctx.state.wind.recommendedRunway}。`,
+              `${spokenCallsign(f.callsign)}, wind has shifted, say again if you want to change runway.`,
+              'warn'
+            );
+          }
+        }
+      }
     }
   }
 
@@ -78,6 +92,8 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     assignedRunway: ctx.state.wind.recommendedRunway,
     assignedGate: null,
     waypoints: [],
+    pendingRunway: null,
+    exitEtaSec: null,
     taxiPath: [],
     taxiTargetNode: null,
     currentTaxiNode: null,

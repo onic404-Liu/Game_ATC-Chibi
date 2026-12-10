@@ -1,6 +1,7 @@
 import {
   AIRLINES,
   buildApproachWaypoints,
+  HOLD_EXIT,
   distance,
   getHoldingPreviewPoints,
   GROUND_NODES,
@@ -108,6 +109,7 @@ export class IslandCanvasRenderer {
 
     // 3. Holding Racetrack & Selected Flight Preview Path
     this.drawHoldingPattern(ctx, nowSec);
+    this.drawHoldExitFlag(ctx, state, nowSec);
     this.drawSelectedFlightGuides(ctx, state, nowSec, previewGate);
 
     // 4. Smoke puffs
@@ -150,20 +152,80 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
+  /** 盤旋橢圓上唯一的離場點：小旗子＋預約班機的跑道與倒數。 */
+  private drawHoldExitFlag(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+    const { x, y } = HOLD_EXIT.pos;
+    const reserved = state.flights.filter((f) => f.phase === 'HOLDING' && f.pendingRunway);
+    ctx.save();
+    // 旗桿與旗面
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 4);
+    ctx.lineTo(x, y - 30);
+    ctx.stroke();
+    const wave = Math.sin(nowSec * 4) * 2;
+    ctx.fillStyle = reserved.length > 0 ? '#ffd23f' : '#ff7a59';
+    ctx.strokeStyle = '#7a3a1c';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 30);
+    ctx.quadraticCurveTo(x + 10, y - 33 + wave, x + 20, y - 26);
+    ctx.quadraticCurveTo(x + 10, y - 22 - wave, x, y - 19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 離場點圓環
+    ctx.strokeStyle = 'rgba(255, 210, 63, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 7 + Math.sin(nowSec * 5) * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20, 40, 70, 0.85)';
+    ctx.fillStyle = '#fff6c9';
+    ctx.strokeText('離場點', x + 24, y - 24);
+    ctx.fillText('離場點', x + 24, y - 24);
+    ctx.restore();
+
+    // 預約中的班機：機上顯示「RWY・倒數秒」
+    for (const f of reserved) {
+      const label = `RWY ${f.pendingRunway}・${Math.ceil(f.exitEtaSec ?? 0)}s`;
+      ctx.save();
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      const tx = f.pos.x;
+      const ty = f.pos.y - f.altitude * 16 - 34;
+      const w = ctx.measureText(label).width + 12;
+      ctx.fillStyle = 'rgba(255, 244, 190, 0.95)';
+      ctx.strokeStyle = '#a56a12';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(tx - w / 2, ty - 12, w, 17, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6b3c00';
+      ctx.fillText(label, tx, ty + 1);
+      ctx.restore();
+    }
+  }
+
   private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
     const sel = state.flights.find((f) => f.id === state.selectedFlightId);
     if (!sel || sel.phase === 'RADAR_INBOUND' || sel.phase === 'COMPLETED') return;
 
     ctx.save();
     if (sel.phase === 'HOLDING') {
-      // Show subtle dotted guide line toward recommended headwind runway!
-      const preview = buildApproachWaypoints(sel.pos, state.wind.recommendedRunway);
-      ctx.strokeStyle = 'rgba(125, 255, 175, 0.55)';
+      // 從離場點出發的固定進場航線：已預約者畫預約的跑道，否則畫推薦的逆風跑道
+      const preview = buildApproachWaypoints(sel.pendingRunway ?? state.wind.recommendedRunway);
+      ctx.strokeStyle = sel.pendingRunway ? 'rgba(255, 229, 92, 0.85)' : 'rgba(125, 255, 175, 0.55)';
       ctx.lineWidth = 2.2;
       ctx.setLineDash([6, 6]);
       ctx.lineDashOffset = -nowSec * 20;
       ctx.beginPath();
-      ctx.moveTo(sel.pos.x, sel.pos.y - sel.altitude * 16);
+      ctx.moveTo(HOLD_EXIT.pos.x, HOLD_EXIT.pos.y);
       for (const wp of [...preview.approach, preview.touchdown]) {
         ctx.lineTo(wp.x, wp.y);
       }
