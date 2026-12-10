@@ -169,3 +169,14 @@ export function rerouteTaxi(ctx: SimContext, flightId: string, forkNode: string,
   }
   return true;
 }
+
+/**
+ * 等待線是單線死巷（C1↔HOLD_09、C4↔HOLD_27）：後面已經有班機開進來排隊時，
+ * 前面的班機改道掉頭會和它迎面卡死，所以得先放行起飛。
+ */
+export function hasQueueBehind(ctx: SimContext, f: Flight): boolean {
+  const hold = f.currentTaxiNode ?? (f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27');
+  return ctx.state.flights.some(
+    (o) => o.id !== f.id && (o.phase === 'TAXI_OUT' || o.phase === 'PUSHBACK') && o.taxiTargetNode === hold
+  );
+}

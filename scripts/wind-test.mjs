@@ -343,11 +343,16 @@ function landingTrial(seed, windDeg, windKt, runway) {
     if (!A) continue;
     let aTook = false;
     let bBack = false;
+    let checkedQueue = false;
     let maxHold = 0;
     for (let i = 0; i < 20 * 240; i++) {
       s.step(0.05);
       if (A.phase === 'HOLD_SHORT') {
         s.selectFlight(A.id);
+        if (!checkedQueue && B.phase === 'TAXI_OUT' && B.taxiTargetNode === A.currentTaxiNode) {
+          checkedQueue = true;
+          ok(!s.getContextCommands(A)[1].enabled, `${tag}：後面有班機排隊時，等待線班機不可改道（會迎面卡死）`);
+        }
         const c = s.getContextCommands(A)[0];
         if (c.enabled) { c.onExecute(); A.takeoffAbortAt = undefined; }
       }
