@@ -9,6 +9,7 @@ import { CatMood, Flight, GateId } from './game/types';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { renderSectorRadar } from './render/radarRenderer';
+import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
 import { TuningPanelController } from './ui/tuningPanel';
 
@@ -58,6 +59,7 @@ const gatesRow = document.getElementById('gates-row') as HTMLDivElement;
 const stripsList = document.getElementById('flight-strips-list') as HTMLDivElement;
 const selectedHeader = document.getElementById('selected-header') as HTMLDivElement;
 const commandGrid = document.getElementById('command-grid') as HTMLDivElement;
+const flightMenu = new FlightMenu(document.getElementById('flight-menu') as HTMLElement);
 
 const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
@@ -203,6 +205,9 @@ islandCanvas.addEventListener('click', (e) => {
   const hit = renderer.hitTestFlight(islandCanvas, e.clientX, e.clientY, sim.state);
   if (hit) {
     sim.selectFlight(hit.id);
+    lastUiFingerprint = '';
+  } else if (sim.state.selectedFlightId) {
+    sim.selectFlight(null);
     lastUiFingerprint = '';
   }
 });
@@ -565,34 +570,19 @@ function renderCommandDeck(): void {
   }
 
   const cmds = sim.getContextCommands(f);
-  commandGrid.innerHTML = '';
+  flightMenu.setCommands(f, cmds, () => {
+    lastUiFingerprint = '';
+  });
 
+  // 右下角面板只顯示快捷鍵提示，不可點。
+  commandGrid.textContent = '';
   cmds.forEach((c, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `cmd-btn cmd-${c.variant}`;
-    btn.disabled = !c.enabled;
-
-    const key = document.createElement('span');
-    key.className = 'cmd-key';
+    const chip = document.createElement('div');
+    chip.className = `hint-chip${c.enabled ? '' : ' is-disabled'}`;
+    const key = document.createElement('kbd');
     key.textContent = String(idx + 1);
-
-    const lbl = document.createElement('span');
-    lbl.className = 'cmd-label';
-    lbl.textContent = c.label;
-
-    const sub = document.createElement('span');
-    sub.className = 'cmd-sub';
-    sub.textContent = c.subLabel;
-
-    btn.append(key, lbl, sub);
-    btn.addEventListener('click', () => {
-      if (c.enabled) {
-        c.onExecute();
-        lastUiFingerprint = '';
-      }
-    });
-    commandGrid.appendChild(btn);
+    chip.append(key, document.createTextNode(c.label));
+    commandGrid.appendChild(chip);
   });
 }
 
@@ -646,6 +636,15 @@ function showResultModal(): void {
   resultDialog.showModal();
 }
 
+function positionFlightMenu(): void {
+  const f = sim.getSelectedFlight();
+  const visible = f && f.phase !== 'RADAR_INBOUND' && f.phase !== 'COMPLETED';
+  // offsetWidth/Height 是未受 CSS transform 縮放的舞台像素，與選單的 absolute 座標同一座標系。
+  const w = islandCanvas.offsetWidth;
+  const h = islandCanvas.offsetHeight;
+  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h);
+}
+
 // Main 60fps loop
 let prevTime = performance.now();
 function frame(now: number): void {
@@ -658,6 +657,7 @@ function frame(now: number): void {
   renderer.render(islandCanvas, sim.state, nowSec);
   renderSectorRadar(radarCanvas, sim.state, nowSec);
   syncDomHud();
+  positionFlightMenu();
 
   requestAnimationFrame(frame);
 }
