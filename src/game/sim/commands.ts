@@ -1,8 +1,9 @@
 // 右下角指令面板：依班機階段列出可用指令。
+import { AIRLINES, GATE_AIRLINE, GATE_ORDER } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
-import { isRunwayOccupied } from './airportResources';
-import { approachSlotBlocked, pushbackBlocked } from './separation';
+import { assignGate, isGateAvailableFor, isRunwayOccupied } from './airportResources';
+import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
 import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
@@ -42,25 +43,37 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
 
   const rec = ctx.state.wind.recommendedRunway;
 
-  // Arrivals in Holding
+  // Arrivals in Holding：放行＝預約，飛機繼續盤旋，經過離場點才離場進場
   if (flight.phase === 'HOLDING') {
-    const rwyBtn = (slot: 0 | 1, runway: RunwayId): CommandAction => {
+    const runwayCmd = (slot: 0 | 1 | 2 | 3, runway: RunwayId): CommandAction => {
+      const reserved = flight.pendingRunway === runway;
+      const other = flight.pendingRunway !== null && !reserved;
+      const eta = Math.ceil(flight.exitEtaSec ?? holdExitEtaSec(ctx, flight));
       const note = runwayNote(ctx, runway, 'approach');
-      const blocked = !note.locked && approachSlotBlocked(ctx, flight, runway);
-      const isRec = ctx.state.wind.recommendedRunway === runway;
+      const sub = note.locked
+        ? note.sub
+        : reserved
+        ? `已預約・約 ${eta} 秒後離場`
+        : other
+        ? '改選：取代目前預約'
+        : note.tailwind
+        ? `${note.sub}・過離場點進場`
+        : rec === runway
+        ? '★逆風獎勵・過離場點進場'
+        : '側風・過離場點進場';
       return {
         slot,
         label: `進場 RWY ${runway}`,
-        subLabel: blocked ? '⚠ 前機間距不足' : note.sub,
-        variant: blocked ? 'disabled' : note.variant,
-        enabled: !blocked && !note.locked,
-        badge: isRec ? '★推薦' : undefined,
+        subLabel: sub,
+        variant: note.locked ? 'disabled' : reserved ? 'blue' : note.tailwind ? 'red' : rec === runway ? 'green' : 'slate',
+        enabled: !reserved && !note.locked,
+        badge: rec === runway ? '★推薦' : undefined,
         onExecute: () => clearToApproach(ctx, flight.id, runway),
       };
     };
     return [
-      rwyBtn(0, '09'),
-      rwyBtn(1, '27'),
+      runwayCmd(0, '09'),
+      runwayCmd(1, '27'),
       {
         slot: 2,
         label: '加速飛行',
@@ -84,7 +97,6 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   if (flight.phase === 'APPROACH' || flight.phase === 'FINAL') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
     const otherNote = runwayNote(ctx, otherRwy, 'approach');
-    const otherBlocked = flight.phase === 'APPROACH' && !otherNote.locked && approachSlotBlocked(ctx, flight, otherRwy);
     return [
       {
         slot: 0,
@@ -97,9 +109,9 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       {
         slot: 1,
         label: `改降 RWY ${otherRwy}`,
-        subLabel: otherBlocked ? '⚠ 前機間距不足' : otherNote.locked || otherNote.tailwind ? otherNote.sub : rec === otherRwy ? '★切回逆風跑道' : '改降另一端',
-        variant: otherBlocked ? 'disabled' : otherNote.locked || otherNote.tailwind ? otherNote.variant : rec === otherRwy ? 'green' : 'slate',
-        enabled: flight.phase === 'APPROACH' && !otherBlocked && !otherNote.locked,
+        subLabel: otherNote.locked ? otherNote.sub : otherNote.tailwind ? `須先重飛→再放行・${otherNote.sub}` : '須先重飛→回盤旋→再放行',
+        variant: otherNote.locked ? 'disabled' : otherNote.tailwind ? 'red' : rec === otherRwy ? 'green' : 'slate',
+        enabled: flight.phase === 'APPROACH' && !otherNote.locked,
         onExecute: () => clearToApproach(ctx, flight.id, otherRwy),
       },
       {
@@ -210,6 +222,11 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     ];
   }
 
+  // 落地後：指定停機門（1~4 對應 G1~G4），滑鼠停在指令上會在地圖預覽路線
+  if (flight.isArrival && (flight.phase === 'LANDING_ROLL' || flight.phase === 'TAXI_IN' || flight.phase === 'TAXI_WAIT')) {
+    return gateCommands(ctx, flight);
+  }
+
   // Transitional / automatic states (TURNAROUND, TAXI_IN, TAXI_OUT, ROLLING, RADAR)
   return [
     {
@@ -245,4 +262,30 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       onExecute: () => {},
     },
   ];
+}
+
+function gateCommands(ctx: SimContext, flight: Flight): CommandAction[] {
+  return GATE_ORDER.map((gid, i): CommandAction => {
+    const gate = ctx.state.gates[gid];
+    const isCurrent = flight.assignedGate === gid && gate.reservedBy === flight.id;
+    const available = isGateAvailableFor(ctx, gid, flight.id);
+    const holder = ctx.state.flights.find((o) => o.id === (gate.occupiedBy ?? gate.reservedBy));
+    const matched = GATE_AIRLINE[gid] === flight.airline;
+    const subLabel = isCurrent
+      ? '目前目標'
+      : !available
+      ? `${holder?.callsign ?? '他機'} ${gate.occupiedBy ? '停靠中' : '預約中'}`
+      : matched
+      ? '★同色門（整備減半）'
+      : `${AIRLINES[GATE_AIRLINE[gid]].nameZh}門`;
+    return {
+      slot: i as 0 | 1 | 2 | 3,
+      label: `滑行至 ${gid}`,
+      subLabel,
+      variant: isCurrent ? 'gold' : !available ? 'disabled' : matched ? 'green' : 'blue',
+      enabled: available && !isCurrent,
+      previewGate: gid,
+      onExecute: () => assignGate(ctx, flight.id, gid),
+    };
+  });
 }

@@ -1,59 +1,61 @@
 // 塔台放行指令的執行：進場許可、速度、後推、改道、起飛許可。
-import { buildApproachWaypoints, findGroundPath, GATE_TO_TAXI_NODE } from '../map';
+import { findGroundPath, GATE_TO_TAXI_NODE } from '../map';
 import { RunwayId, SpeedMode } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { pushExchange, pushRadio, emitSound } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
-import { assignBestGate, isRunwayOccupied } from './airportResources';
-import { approachSlotBlocked, pushbackBlocked } from './separation';
+import { isRunwayOccupied } from './airportResources';
+import { holdExitEtaSec, pushbackBlocked } from './separation';
+import { triggerGoAround } from './goAround';
 import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
 
+/**
+ * 放行進場。盤旋中的班機不會當場轉出去：這是「預約」，飛機繼續盤旋，
+ * 經過橢圓上唯一的離場點才離場、沿固定航線進場（見 airbornePhases.departHolding）。
+ * 進場途中想改降另一條跑道不能直接 U 轉：改走「重飛 → 回盤旋 → 再放行」。
+ */
 export function clearToApproach(ctx: SimContext, flightId: string, runway: RunwayId): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f || (f.phase !== 'HOLDING' && f.phase !== 'APPROACH')) return;
   if (isRunwayLocked(ctx, runway)) return; // 強風順風：跑道暫停使用
 
-  const isChange = f.phase === 'APPROACH';
-
-  // 與同跑道前後進場班機的間距不足：先不放行，維持盤旋／原航線（不准超車插隊）
-  if (approachSlotBlocked(ctx, f, runway)) {
-    pushRadio(ctx, 'APP', `[APP] ${f.callsign} 與同跑道進場班機間距不足，請稍候再放行。`, `${f.callsign}, hold, traffic ahead.`, 'warn');
+  if (f.phase === 'APPROACH') {
+    if (f.assignedRunway === runway) return;
+    setCat(ctx, 'normal', '進場到一半不能直接 U 轉改跑道，太危險。要先重飛、回盤旋，再重新放行到另一條跑道。', 6);
+    triggerGoAround(ctx, f.id, true, '改降另一條跑道');
     return;
   }
 
+  if (f.pendingRunway === runway) return;
+  const replaced = f.pendingRunway;
+  f.pendingRunway = runway;
   f.assignedRunway = runway;
-  const plan = buildApproachWaypoints(f.pos, runway);
-  f.waypoints = [...plan.approach, plan.touchdown];
-  f.phase = 'APPROACH';
   f.waitTimer = 0;
-  f.statusText = `進場 RWY ${runway} 中`;
-
-  // Reserve best gate ahead of time if not manually overridden
-  if (!f.assignedGate || (ctx.state.gates[f.assignedGate].occupiedBy && ctx.state.gates[f.assignedGate].reservedBy !== f.id)) {
-    assignBestGate(ctx, f);
-  }
+  f.exitEtaSec = holdExitEtaSec(ctx, f);
+  f.statusText = `已核准 RWY ${runway}，約 ${Math.ceil(f.exitEtaSec)} 秒後離場`;
 
   const isHeadwind = runway === ctx.state.wind.recommendedRunway;
   const cs = spokenCallsign(f.callsign);
   const rw = spokenRunway(runway);
+  const eta = Math.ceil(f.exitEtaSec);
   emitSound(ctx, 'click');
   pushExchange(ctx, {
     sender: 'APP',
     callsign: f.callsign,
     tower: {
-      text: isChange
-        ? `[APP] ${f.callsign}，改降跑道 ${runway}，核准降落。`
-        : `[APP] ${f.callsign}，核准降落跑道 ${runway}。`,
-      spoken: `${cs}, ${isChange ? `change to runway ${rw}, ` : ''}cleared to land runway ${rw}.`,
+      text: replaced
+        ? `[APP] ${f.callsign}，更正：改降跑道 ${runway}，完成本圈後由離場點離場。`
+        : `[APP] ${f.callsign}，核准降落跑道 ${runway}，完成本圈後由離場點離場。`,
+      spoken: `${cs}, ${replaced ? 'correction, ' : ''}cleared to land runway ${rw}, leave the hold at the exit fix.`,
     },
     pilot: {
-      text: `[${f.callsign}] 復誦：核准降落 ${runway}。`,
-      spoken: `Cleared to land ${rw}, ${cs}.`,
+      text: `[${f.callsign}] 復誦：核准降落 ${runway}，經離場點離場。`,
+      spoken: `Cleared to land ${rw}, leaving the hold at the fix, ${cs}.`,
     },
-    action: `${f.callsign} 轉向對準 RWY ${runway} 進場`,
+    action: `${f.callsign} 繼續盤旋，約 ${eta} 秒後經離場點離場，進場 RWY ${runway}`,
     tone: isHeadwind ? 'success' : 'info',
   });
   adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind, 'land');

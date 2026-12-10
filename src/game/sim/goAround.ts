@@ -1,5 +1,5 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
-import { distance, GROUND_NODES } from '../map';
+import { distance, GROUND_NODES, lerpAngle, sampleHoldingRacetrack } from '../map';
 import { SimContext } from './types';
 import { pushExchange, emitSound } from './radio';
 import { spokenCallsign } from './phraseology';
@@ -23,7 +23,27 @@ const REASON_SPOKEN: Record<string, string> = {
   '停機坪無空位': 'no gate available',
   '順風過大，落地距離不足': 'tailwind too strong',
   '空中安全間距不足': 'traffic separation',
+  '改降另一條跑道': 'changing runway',
 };
+
+/** 重飛拉起後併回盤旋橢圓的位置：離拉起點近、且併入時機頭方向和橢圓切線接近的點（避免迴轉或瞬移）。 */
+function bestMergeAngle(from: { x: number; y: number }, heading: number): number {
+  let best = 0;
+  let bestCost = Infinity;
+  const N = 96;
+  for (let i = 0; i < N; i++) {
+    const s = sampleHoldingRacetrack(i / N);
+    const bearing = Math.atan2(s.pos.y - from.y, s.pos.x - from.x);
+    const turnIn = Math.abs(lerpAngle(heading, bearing, 1) - heading);
+    const mismatch = Math.abs(lerpAngle(bearing, s.heading, 1) - bearing);
+    const cost = distance(from, s.pos) + 70 * turnIn + 70 * mismatch;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = i / N;
+    }
+  }
+  return best;
+}
 
 export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: boolean, reason: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
@@ -39,6 +59,8 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
       y: Math.max(165, f.pos.y - 65),
     },
   ];
+  f.pendingRunway = null;
+  f.holdingAngle = bestMergeAngle(f.waypoints[0], f.heading);
   f.statusText = '重飛拉起中！';
 
   if (voluntary) {
@@ -60,7 +82,7 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
     sender: 'TWR',
     callsign: f.callsign,
     tower: {
-      text: voluntary ? `[TWR] ${f.callsign}，重飛！` : `[TWR] ${f.callsign}，重飛！${reason}。`,
+      text: voluntary ? `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}` : `[TWR] ${f.callsign}，重飛！${reason}。`,
       spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
     },
     pilot: {

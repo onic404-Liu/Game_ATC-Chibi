@@ -11,6 +11,7 @@ export type StressSource =
   | 'WAIT_HOLDING'
   | 'WAIT_READY_DEP'
   | 'WAIT_HOLD_SHORT'
+  | 'WAIT_TAXI_ASSIGN'
   | 'TAILWIND_ABORT';
 
 export type FlightPhase =
@@ -21,6 +22,7 @@ export type FlightPhase =
   | 'GO_AROUND'
   | 'LANDING_ROLL'
   | 'TAXI_IN'
+  | 'TAXI_WAIT'
   | 'TURNAROUND'
   | 'READY_DEP'
   | 'PUSHBACK'
@@ -88,6 +90,8 @@ export interface Flight {
   assignedRunway: RunwayId;
   assignedGate: GateId | null;
   waypoints: Vec2[];
+  exitEtaSec: number | null; // 預約中：距離經過離場點還有幾秒
+  pendingRunway: RunwayId | null; // 盤旋中已核准、等經過離場點才離場進場的跑道
   taxiPath: string[];
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
@@ -250,5 +254,7 @@ export interface CommandAction {
   variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';
   enabled: boolean;
   badge?: string;
+  /** 滑鼠停在這個指令上時，在地圖預覽滑行到該機門的路線。 */
+  previewGate?: GateId;
   onExecute: () => void;
 }

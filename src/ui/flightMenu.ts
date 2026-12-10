@@ -1,4 +1,4 @@
-import type { CommandAction, Flight, Vec2 } from '../game/types';
+import type { CommandAction, Flight, GateId, Vec2 } from '../game/types';
 
 /** 選單與飛機中心的垂直間距（舞台像素），避免蓋住機身。 */
 const GAP_Y = 44;
@@ -47,6 +47,7 @@ export class FlightMenu {
       btn.className = `cmd-btn cmd-${c.variant}`;
       btn.disabled = !c.enabled;
       btn.setAttribute('role', 'menuitem');
+      if (c.previewGate) btn.dataset.previewGate = c.previewGate;
 
       const key = document.createElement('span');
       key.className = 'cmd-key';
@@ -67,6 +68,13 @@ export class FlightMenu {
       this.host.appendChild(btn);
     });
     this.host.hidden = false;
+  }
+
+  /** 滑鼠目前停在哪個有「預覽機門」的指令上（每幀查 :hover，選單重建時也不會丟失）。 */
+  public hoveredPreviewGate(): GateId | null {
+    if (this.host.hidden) return null;
+    const btn = this.host.querySelector<HTMLElement>('button[data-preview-gate]:hover');
+    return (btn?.dataset.previewGate as GateId | undefined) ?? null;
   }
 
   /** 每幀呼叫：anchor 為飛機在舞台座標（相對視窗區左上）的位置。 */

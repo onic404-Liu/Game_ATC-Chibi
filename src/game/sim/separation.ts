@@ -1,8 +1,9 @@
 // 禁止超車：盤旋、進場、地面滑行的前後間距與排序。
 // 後機的前進量一律被「前機位置 − 最小間距」夾住，所以任何速度指令或機型差異都無法讓後機越過前機。
-import { buildApproachWaypoints, distance, GATE_TO_TAXI_NODE, GROUND_NODES, sampleHoldingRacetrack } from '../map';
+import { buildApproachWaypoints, distance, GATE_TO_TAXI_NODE, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
+import { getModelLiveSpec } from './modelSpec';
 
 // ───────── 盤旋：沿橢圓弧長量間距 ─────────
 const ARC_N = 720;
@@ -40,6 +41,29 @@ function holdParamAt(arc: number): number {
 
 function forwardArcGap(from: number, to: number): number {
   return (((holdArcAt(to) - holdArcAt(from)) % HOLD_LAP_PX) + HOLD_LAP_PX) % HOLD_LAP_PX;
+}
+
+/** 從盤旋參數 t 沿航向走到離場點還有多少弧長（px）；剛好在離場點上為 0。 */
+export function arcToHoldExit(t: number): number {
+  return forwardArcGap(t, HOLD_EXIT_T);
+}
+
+/** 盤旋參數從 prev 前進到 next 的過程是否經過（或剛好落在）離場點。 */
+export function passedHoldExit(prev: number, next: number): boolean {
+  return arcToHoldExit(prev) <= forwardArcGap(prev, next);
+}
+
+/** 盤旋班機目前每秒繞橢圓的圈數（含機型、速度指令；SOS 已預約離場時加速）。 */
+export function holdingLapPerSec(ctx: SimContext, f: Flight): number {
+  const t = ctx.tuning;
+  const speedFactor = f.speedMode === 'FAST' ? t.speedCmdFastMult : f.speedMode === 'SLOW' ? t.speedCmdSlowMult : 1;
+  const sosBoost = f.pendingRunway !== null && f.special === 'SOS' ? t.sosHoldingSpeedMult : 1;
+  return t.holdingOrbitSpeed * getModelLiveSpec(t, f.model).airSpeedMult * speedFactor * sosBoost;
+}
+
+/** 預約離場的班機，還要幾秒經過離場點。 */
+export function holdExitEtaSec(ctx: SimContext, f: Flight): number {
+  return arcToHoldExit(f.holdingAngle) / Math.max(1e-6, holdingLapPerSec(ctx, f) * HOLD_LAP_PX);
 }
 
 /** 依「不得追過前機」的限制，回傳盤旋班機本格實際可前進到的新參數。 */
@@ -102,10 +126,10 @@ export function approachAllowedStep(ctx: SimContext, f: Flight, wantStep: number
   return Math.min(wantStep, Math.max(0, myRem - lead - ctx.tuning.approachGapPx));
 }
 
-/** 放行進場後，與同跑道其他進場班機的航線間距是否不足（不足就先不放行）。 */
+/** 從離場點離場進場時，與同跑道其他進場班機的航線間距是否不足（不足就多繞一圈，不准超車插隊）。 */
 export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
-  const plan = buildApproachWaypoints(f.pos, runway);
-  const rem = routeRemaining(f.pos, [...plan.approach, plan.touchdown]);
+  const plan = buildApproachWaypoints(runway);
+  const rem = routeRemaining(HOLD_EXIT.pos, [...plan.approach, plan.touchdown]);
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'APPROACH' && o.phase !== 'FINAL') || o.assignedRunway !== runway) return false;
     return Math.abs(routeRemaining(o.pos, o.waypoints) - rem) < ctx.tuning.approachGapPx;
@@ -114,7 +138,7 @@ export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId
 
 // ───────── 地面：沿自己的滑行路線找前車 ─────────
 const LANE_TOL = 12;
-const GROUND_ACTIVE = new Set(['TAXI_IN', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
+const GROUND_ACTIVE = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
 
 function routePoints(f: Flight): Vec2[] {
   const pts: Vec2[] = [f.pos];
@@ -157,6 +181,11 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 
     const { s, d } = project(poly, o.pos);
     if (d > LANE_TOL || s <= 1e-6) {
+      // 停在出口連接道等指示的班機只擋自己路線上的後車，不擋平行滑行道上路過的飛機
+      if (o.phase === 'TAXI_WAIT') continue;
+      // 我已經在對方的路線前方（對方是跟在我後面的後車，例如從連接道匯入我後面）：不用禮讓，該停的是對方
+      const me = project(routePoints(o), f.pos);
+      if (me.d <= LANE_TOL && me.s > 1e-6) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
       const nearAhead = nn !== null && distance(f.pos, o.pos) < minGap && distance(o.pos, nn.pos) < distance(f.pos, nn.pos);
       if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN')) {
@@ -174,9 +203,15 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
     const nextNode = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
     const headOn = nextNode ? (() => { const p = project(poly, nextNode.pos); return p.d <= LANE_TOL && p.s < s - 1e-6; })() : false;
     if (headOn) {
-      const mineInbound = f.phase === 'TAXI_IN';
-      const theirInbound = o.phase === 'TAXI_IN';
-      if (mineInbound !== theirInbound ? mineInbound : f.id < o.id) continue;
+      // 對方的下一節點還在我前方＝兩條路線在那個節點匯流（例如出口連接道匯入平行滑行道），不是真正對頭：離節點較遠的先停
+      const mergeS = project(poly, nextNode!.pos).s;
+      if (mergeS > 1e-6) {
+        if (mergeS <= s - mergeS + 1e-6) continue;
+      } else {
+        const mineInbound = f.phase === 'TAXI_IN';
+        const theirInbound = o.phase === 'TAXI_IN';
+        if (mineInbound !== theirInbound ? mineInbound : f.id < o.id) continue;
+      }
     }
     allowed = Math.min(allowed, Math.max(0, s - minGap));
   }

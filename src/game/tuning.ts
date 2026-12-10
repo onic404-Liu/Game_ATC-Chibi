@@ -11,6 +11,7 @@ export interface GameTuning {
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
   holdingOrbitSpeed: number;
+  sosHoldingSpeedMult: number;
   approachSpeed: number;
   climbOutSpeed: number;
   goAroundSpeed: number;
@@ -70,6 +71,7 @@ export interface GameTuning {
   holdingPatienceSec: number;
   sosPatienceSec: number;
   groundPatienceSec: number;
+  taxiAssignPatienceSec: number;
   waitStressRateMult: number;
   voluntaryGoAroundStress: number;
   forcedGoAroundStress: number;
@@ -110,7 +112,8 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   radarInboundSec: 5.5,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: 0.02,
+  holdingOrbitSpeed: 0.035,
+  sosHoldingSpeedMult: 1.3,
   approachSpeed: 30,
   climbOutSpeed: 50,
   goAroundSpeed: 40,
@@ -170,6 +173,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   holdingPatienceSec: 30,
   sosPatienceSec: 18,
   groundPatienceSec: 29,
+  taxiAssignPatienceSec: 15,
   waitStressRateMult: 1.0,
   voluntaryGoAroundStress: 8,
   forcedGoAroundStress: 20,
@@ -251,6 +255,7 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
 
   // 2. flight
   { kind: 'number', key: 'holdingOrbitSpeed', category: 'flight', label: '空中盤旋角速度', section: '空中飛行速度', min: 0.02, max: 0.25, step: 0.004, unit: '圈/秒' },
+  { kind: 'number', key: 'sosHoldingSpeedMult', category: 'flight', label: 'SOS 已預約離場時的盤旋加速倍率（優先離場）', min: 1.0, max: 2.0, step: 0.05, unit: 'x' },
   { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 30, max: 240, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 50, max: 320, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'goAroundSpeed', category: 'flight', label: '重飛拉起航速', min: 40, max: 260, step: 5, unit: 'px/s' },
@@ -312,6 +317,7 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'holdingPatienceSec', category: 'balance', label: '一般班機盤旋耐心秒數', section: '等待耐心與塔台壓力', min: 6, max: 90, step: 1, unit: '秒' },
   { kind: 'number', key: 'sosPatienceSec', category: 'balance', label: 'SOS 緊急班機盤旋耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'groundPatienceSec', category: 'balance', label: '地面待命後推／起飛耐心秒數', min: 6, max: 90, step: 1, unit: '秒' },
+  { kind: 'number', key: 'taxiAssignPatienceSec', category: 'balance', label: '落地後等待指定機門耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'waitStressRateMult', category: 'balance', label: '超時等待壓力累積倍率', min: 0.0, max: 3.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'voluntaryGoAroundStress', category: 'balance', label: '主動指令重飛增加壓力', min: 0, max: 35, step: 1, unit: '%' },
   { kind: 'number', key: 'forcedGoAroundStress', category: 'balance', label: '自動強制重飛增加壓力', min: 0, max: 50, step: 1, unit: '%' },

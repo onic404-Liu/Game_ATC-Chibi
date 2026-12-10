@@ -264,6 +264,21 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   ok(s.state.radioLog.some((m) => m.text.includes('暫停使用')) && s.state.radioLog.some((m) => m.text.includes('恢復使用')), 'ATIS 應通報封鎖與解除');
 }
 
+// ───────── 5b. 預約進場後風變強：跑道被鎖，預約取消、繼續盤旋 ─────────
+{
+  const s = makeSim(3, 270, 12);
+  const h = flight(s, 'init_blu205');
+  s.selectFlight(h.id);
+  s.getContextCommands(h)[0].onExecute(); // 預約 RWY 09（順風 12 節，尚未封鎖）
+  ok(h.pendingRunway === '09', '應已預約 RWY 09');
+  s.state.wind.targetKt = 20;
+  runUntil(s, () => h.pendingRunway === null || h.phase !== 'HOLDING', 90);
+  ok(h.phase === 'HOLDING' && h.pendingRunway === null, `預約的跑道被鎖後應取消預約並繼續盤旋（phase=${h.phase}）`);
+  ok(s.state.radioLog.some((m) => m.text.includes('取消進場許可')), '應通報取消進場許可');
+  s.getContextCommands(h)[1].onExecute();
+  ok(h.pendingRunway === '27', '可改預約逆風的 RWY 27');
+}
+
 // ───────── 6. 順風降落：滾行變長；風大時機率重飛 ─────────
 function landingTrial(seed, windDeg, windKt, runway) {
   const s = makeSim(seed, windDeg, windKt);
