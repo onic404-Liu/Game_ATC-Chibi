@@ -5,6 +5,8 @@ export type AudioMode = 'ALL' | 'SFX_ONLY' | 'MUTED';
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   public mode: AudioMode = 'ALL';
+  public speechRate = 1.12;
+  public speechCooldownMs = 2400;
   private lastSpokenAt = 0;
 
   private ensureContext(): AudioContext | null {
@@ -37,14 +39,14 @@ export class SoundEngine {
     if (this.mode !== 'ALL') return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const now = performance.now();
-    if (now - this.lastSpokenAt < 2400) return;
+    if (now - this.lastSpokenAt < this.speechCooldownMs) return;
     this.lastSpokenAt = now;
 
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'en-US';
-      utter.rate = 1.12;
+      utter.rate = this.speechRate;
       utter.pitch = 1.05;
       utter.volume = 0.45;
       window.speechSynthesis.speak(utter);

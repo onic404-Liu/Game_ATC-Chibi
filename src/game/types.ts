@@ -4,7 +4,7 @@ export type SpecialTag = 'NONE' | 'VIP' | 'SOS';
 export type RunwayId = '09' | '27';
 export type GateId = 'G1' | 'G2' | 'G3' | 'G4';
 export type SpeedMode = 'SLOW' | 'NORMAL' | 'FAST';
-export type CatMood = 'normal' | 'happy' | 'alert';
+export type CatMood = 'normal' | 'happy' | 'alert' | 'victory';
 
 export type FlightPhase =
   | 'RADAR_INBOUND'
@@ -171,6 +171,7 @@ export interface GameState {
   smokes: SmokePuff[];
   thundercloud: ThundercloudState;
   radioLog: RadioMessage[];
+  radioAge: number;
   catMood: CatMood;
   catMessage: string;
   catMessageTimer: number;

@@ -14,8 +14,10 @@ import {
   RUNWAY_HEADING_27,
   sampleHoldingRacetrack,
 } from './map';
-import { STAGE_1_DURATION, STAGE_1_EVENTS, STAGE_1_SPAWNS, STAGE_1_TARGETS, SpawnSpec } from './stage1';
+import { STAGE_1_EVENTS, STAGE_1_SPAWNS, SpawnSpec } from './stage1';
+import { DEFAULT_TUNING, GameTuning } from './tuning';
 import {
+  AircraftModel,
   CatMood,
   CommandAction,
   Flight,
@@ -23,6 +25,7 @@ import {
   GateState,
   GameState,
   RunwayId,
+  SpecialTag,
   SpeedMode,
   Vec2,
 } from './types';
@@ -103,15 +106,117 @@ function incrementCallsign(callsign: string): string {
 
 export class AtcSimulation {
   public state: GameState;
+  public tuning: GameTuning;
   private callbacks: SimCallbacks;
 
-  constructor(callbacks: SimCallbacks = {}) {
+  constructor(callbacks: SimCallbacks = {}, initialTuning: GameTuning = DEFAULT_TUNING) {
     this.callbacks = callbacks;
+    this.tuning = { ...initialTuning };
     this.state = this.createFreshState();
   }
 
   public reset(): void {
     this.state = this.createFreshState();
+  }
+
+  public getSpeedTierMultiplier(): number {
+    if (this.state.simSpeed === 2) return this.tuning.speedPreset2;
+    if (this.state.simSpeed === 3) return this.tuning.speedPreset3;
+    return 1;
+  }
+
+  public getEffectiveTimeScale(): number {
+    return this.getSpeedTierMultiplier() * this.tuning.baseTimeScale;
+  }
+
+  private getModelLiveSpec(model: AircraftModel): {
+    airSpeedMult: number;
+    taxiSpeedMult: number;
+    rollSec: number;
+    turnaroundSec: number;
+    scoreBonus: number;
+  } {
+    const scoreBonus = AIRCRAFT_MODELS[model].scoreBonus;
+    if (model === 'DH8B') {
+      return {
+        airSpeedMult: this.tuning.dh8bAirSpeedMult,
+        taxiSpeedMult: this.tuning.dh8bTaxiSpeedMult,
+        rollSec: this.tuning.dh8bRollSec,
+        turnaroundSec: this.tuning.dh8bTurnaroundSec,
+        scoreBonus,
+      };
+    }
+    if (model === 'B777') {
+      return {
+        airSpeedMult: this.tuning.b777AirSpeedMult,
+        taxiSpeedMult: this.tuning.b777TaxiSpeedMult,
+        rollSec: this.tuning.b777RollSec,
+        turnaroundSec: this.tuning.b777TurnaroundSec,
+        scoreBonus,
+      };
+    }
+    return {
+      airSpeedMult: this.tuning.b737AirSpeedMult,
+      taxiSpeedMult: this.tuning.b737TaxiSpeedMult,
+      rollSec: this.tuning.b737RollSec,
+      turnaroundSec: this.tuning.b737TurnaroundSec,
+      scoreBonus,
+    };
+  }
+
+  public setTuning(next: GameTuning): void {
+    const prev = this.tuning;
+    this.tuning = { ...next };
+
+    if (next.stageDurationSec !== prev.stageDurationSec) {
+      this.state.stageTimeRemaining = Math.max(
+        0,
+        Math.min(next.stageDurationSec, this.state.stageTimeRemaining + (next.stageDurationSec - prev.stageDurationSec))
+      );
+    }
+    this.state.targetScore = next.targetScore3Star;
+    this.state.thundercloud.radius = next.thunderRadiusPx;
+
+    for (const f of this.state.flights) {
+      const spec = this.getModelLiveSpec(f.model);
+      if (f.phase === 'TURNAROUND') {
+        const ratio = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
+        const newTotal = f.isColorMatched
+          ? Math.max(1, Math.round(spec.turnaroundSec * next.colorMatchTurnaroundMult))
+          : spec.turnaroundSec;
+        f.turnaroundTotal = newTotal;
+        f.phaseDuration = newTotal;
+        f.phaseTimer = Math.min(newTotal, ratio * newTotal);
+        f.statusText = f.isColorMatched ? `★同色快速整備 (${newTotal}s)` : `地勤整備中 (${newTotal}s)`;
+      } else if (f.phase === 'TAKEOFF_ROLL') {
+        const ratio = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
+        const newDur = Math.max(0.25, spec.rollSec / next.takeoffRollSpeedMult);
+        f.phaseDuration = newDur;
+        f.phaseTimer = Math.min(newDur, ratio * newDur);
+      } else if (f.phase === 'LANDING_ROLL') {
+        const ratio = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
+        const newDur = Math.max(0.25, spec.rollSec / next.landingRollSpeedMult);
+        f.phaseDuration = newDur;
+        f.phaseTimer = Math.min(newDur, ratio * newDur);
+      } else if (f.phase === 'PUSHBACK') {
+        const ratio = f.phaseDuration > 0 ? f.phaseTimer / f.phaseDuration : 0;
+        const newDur = Math.max(0.2, next.pushbackSec);
+        f.phaseDuration = newDur;
+        f.phaseTimer = Math.min(newDur, ratio * newDur);
+      } else if (f.phase === 'RADAR_INBOUND' && next.radarInboundSec !== prev.radarInboundSec) {
+        const ratio = prev.radarInboundSec > 0 ? f.radarTimer / prev.radarInboundSec : 1;
+        f.radarTimer = Math.max(0.1, ratio * next.radarInboundSec);
+        f.phaseDuration = next.radarInboundSec;
+      }
+    }
+
+    for (const p of this.state.popups) {
+      p.duration = next.popupDurationSec;
+    }
+
+    if (this.state.catMessageTimer > 0 && this.state.catMessageTimer < 900 && prev.catMessageDurationMult > 0) {
+      this.state.catMessageTimer *= next.catMessageDurationMult / prev.catMessageDurationMult;
+    }
   }
 
   private createFreshState(): GameState {
@@ -229,10 +334,10 @@ export class AtcSimulation {
     };
 
     return {
-      stageTimeRemaining: STAGE_1_DURATION,
+      stageTimeRemaining: this.tuning.stageDurationSec,
       elapsedTime: 0,
       score: 0,
-      targetScore: STAGE_1_TARGETS[2],
+      targetScore: this.tuning.targetScore3Star,
       combo: 1,
       stress: 0,
       isPaused: false,
@@ -252,8 +357,8 @@ export class AtcSimulation {
       smokes: [],
       thundercloud: {
         active: false,
-        pos: islandToWorld(1.02, 0.25),
-        radius: 95,
+        pos: islandToWorld(1.01, 0.25),
+        radius: this.tuning.thunderRadiusPx,
         affectedRunway: '27',
         timer: 0,
         flashTimer: 0,
@@ -267,9 +372,10 @@ export class AtcSimulation {
           tone: 'info',
         },
       ],
+      radioAge: 0,
       catMood: 'normal',
       catMessage: '海風穩定 090°！優先讓同色客機停進對應機門拿雙倍分！',
-      catMessageTimer: 8,
+      catMessageTimer: 8 * this.tuning.catMessageDurationMult,
       stats: {
         landings: 0,
         takeoffs: 0,
@@ -408,7 +514,7 @@ export class AtcSimulation {
         {
           slot: 0,
           label: '緊急重飛',
-          subLabel: '安全拉回盤旋 (+8%壓力)',
+          subLabel: `安全拉回盤旋 (+${this.tuning.voluntaryGoAroundStress}%壓力)`,
           variant: 'red',
           enabled: true,
           onExecute: () => this.triggerGoAround(flight.id, true, '塔台主動指令重飛'),
@@ -611,7 +717,7 @@ export class AtcSimulation {
     f.assignedRunway = runway;
     f.phase = 'PUSHBACK';
     f.phaseTimer = 0;
-    f.phaseDuration = 1.4;
+    f.phaseDuration = this.tuning.pushbackSec;
     f.waitTimer = 0;
     f.statusText = `後推前往 RWY ${runway}`;
     const taxiStart = f.assignedGate ? GATE_TO_TAXI_NODE[f.assignedGate] : 'TX_G1';
@@ -649,9 +755,10 @@ export class AtcSimulation {
     if (!f || f.phase !== 'HOLD_SHORT') return;
     if (this.isRunwayOccupied(f.id)) return;
 
+    const spec = this.getModelLiveSpec(f.model);
     f.phase = 'TAKEOFF_ROLL';
     f.phaseTimer = 0;
-    f.phaseDuration = AIRCRAFT_MODELS[f.model].rollDuration;
+    f.phaseDuration = Math.max(0.25, spec.rollSec / this.tuning.takeoffRollSpeedMult);
     f.waitTimer = 0;
     f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
 
@@ -672,20 +779,20 @@ export class AtcSimulation {
 
     f.phase = 'GO_AROUND';
     f.visualMood = 'sweat';
-    f.moodTimer = 4.5;
+    f.moodTimer = this.tuning.planeMoodSec * 1.25;
     f.waypoints = [
       {
         x: f.pos.x + Math.cos(f.heading) * 140,
-        y: Math.max(210, f.pos.y - 65),
+        y: Math.max(165, f.pos.y - 65),
       },
     ];
     f.statusText = '重飛拉起中！';
 
     if (voluntary) {
-      this.addStress(8);
+      this.addStress(this.tuning.voluntaryGoAroundStress);
     } else {
       this.state.combo = 1;
-      this.addStress(20);
+      this.addStress(this.tuning.forcedGoAroundStress);
       this.state.stats.goArounds++;
       this.setCat('alert', `哎呀！${f.callsign} ${reason}，已自動安全重飛！注意跑道淨空與間距喔！`, 6);
     }
@@ -703,7 +810,9 @@ export class AtcSimulation {
   public step(rawDt: number): void {
     if (this.state.isPaused || this.state.isGameOver || this.state.isVictory) return;
 
-    const dt = Math.min(rawDt, 0.05) * this.state.simSpeed;
+    const rawClamped = Math.min(rawDt, 0.05);
+    const dt = rawClamped * this.getEffectiveTimeScale();
+    const msgDt = this.tuning.messagesUseRealTime ? rawClamped : dt;
     this.state.elapsedTime += dt;
     this.state.stageTimeRemaining = Math.max(0, this.state.stageTimeRemaining - dt);
 
@@ -719,16 +828,19 @@ export class AtcSimulation {
     // 3. Update active flights
     for (const f of this.state.flights) {
       if (f.phase === 'COMPLETED') continue;
-      this.updateFlight(f, dt);
+      this.updateFlight(f, dt, msgDt);
     }
 
     // 4. Airborne spacing & final conflict checks
     this.checkAirborneSafety();
 
     // 5. Update popups, smoke particles & cat timer
-    this.updateEffects(dt);
+    this.updateEffects(dt, msgDt);
 
     // 6. Check victory / failure
+    if (this.tuning.noFail && this.state.stress >= 100) {
+      this.state.stress = 99;
+    }
     if (this.state.stress >= 100) {
       this.state.stress = 100;
       this.state.isGameOver = true;
@@ -736,7 +848,7 @@ export class AtcSimulation {
       this.emitSound('gameOver');
     } else if (this.state.stageTimeRemaining <= 0) {
       this.state.isVictory = true;
-      this.setCat('happy', '太棒了！你成功守護了海島機場的每一趟航程！', 999);
+      this.setCat('victory', '太棒了！你成功守護了海島機場的每一趟航程！', 999);
       this.emitSound('victory');
     }
 
@@ -745,9 +857,10 @@ export class AtcSimulation {
   }
 
   private processStageScript(dt: number): void {
+    const tempo = Math.max(0.1, this.tuning.waveTempoMult);
     for (const ev of STAGE_1_EVENTS) {
       if (this.state.triggeredEvents[ev.id]) continue;
-      if (this.state.elapsedTime >= ev.atElapsedSec) {
+      if (this.state.elapsedTime >= ev.atElapsedSec / tempo) {
         this.state.triggeredEvents[ev.id] = true;
 
         if (ev.kind === 'WIND_SHIFT' && ev.windDeg !== undefined && ev.windKt !== undefined && ev.recommendedRunway) {
@@ -757,7 +870,8 @@ export class AtcSimulation {
           this.emitSound('windShift');
         } else if (ev.kind === 'THUNDERCLOUD_START') {
           this.state.thundercloud.active = true;
-          this.state.thundercloud.timer = 21;
+          this.state.thundercloud.timer = this.tuning.thunderDurationSec;
+          this.state.thundercloud.radius = this.tuning.thunderRadiusPx;
           this.emitSound('goAround');
         } else if (ev.kind === 'THUNDERCLOUD_END') {
           this.state.thundercloud.active = false;
@@ -775,7 +889,7 @@ export class AtcSimulation {
     if (this.state.thundercloud.active) {
       this.state.thundercloud.timer -= dt;
       this.state.thundercloud.flashTimer += dt;
-      this.state.thundercloud.pos.y = islandToWorld(1.02, 0.25).y + Math.sin(this.state.elapsedTime * 1.2) * 14;
+      this.state.thundercloud.pos.y = islandToWorld(1.01, 0.25).y + Math.sin(this.state.elapsedTime * 1.2) * 14;
       if (this.state.thundercloud.timer <= 0) {
         this.state.thundercloud.active = false;
       }
@@ -783,7 +897,7 @@ export class AtcSimulation {
 
     for (const sp of STAGE_1_SPAWNS) {
       if (this.state.triggeredEvents[sp.id]) continue;
-      if (this.state.elapsedTime >= sp.atElapsedSec) {
+      if (this.state.elapsedTime >= sp.atElapsedSec / tempo) {
         this.state.triggeredEvents[sp.id] = true;
         this.spawnArrival(sp);
       }
@@ -792,6 +906,7 @@ export class AtcSimulation {
 
   private spawnArrival(sp: SpawnSpec): void {
     const holdPos = sampleHoldingRacetrack(0.15);
+    const spec = this.getModelLiveSpec(sp.model);
     const flight: Flight = {
       id: sp.id,
       callsign: sp.callsign,
@@ -815,12 +930,12 @@ export class AtcSimulation {
       taxiTargetNode: null,
       currentTaxiNode: null,
       holdingAngle: (sp.radarAngle / (Math.PI * 2) + 1) % 1,
-      radarTimer: 5.5,
+      radarTimer: this.tuning.radarInboundSec,
       radarAngle: sp.radarAngle,
       phaseTimer: 0,
-      phaseDuration: 5.5,
+      phaseDuration: this.tuning.radarInboundSec,
       waitTimer: 0,
-      turnaroundTotal: AIRCRAFT_MODELS[sp.model].turnaroundDuration,
+      turnaroundTotal: spec.turnaroundSec,
       isColorMatched: true,
       isHoldingGround: false,
       statusText: '雷達接近中...',
@@ -832,23 +947,28 @@ export class AtcSimulation {
     const tag = sp.special === 'VIP' ? ' ★VIP' : sp.special === 'SOS' ? ' ⚠低油量' : '';
     this.pushRadio(
       'RADAR',
-      `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，預計 5 秒後進入盤旋區。`,
+      `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，預計 ${Math.ceil(this.tuning.radarInboundSec)} 秒後進入盤旋區。`,
       `${sp.callsign} on radar.`,
       sp.special === 'SOS' ? 'warn' : 'info'
     );
   }
 
-  private updateFlight(f: Flight, dt: number): void {
+  private updateFlight(f: Flight, dt: number, msgDt: number): void {
     // Visual blink & mood decay
     f.blinkTimer -= dt;
     if (f.blinkTimer < -0.15) f.blinkTimer = 2.4 + Math.random() * 2.5;
     if (f.moodTimer > 0) {
-      f.moodTimer -= dt;
+      f.moodTimer -= msgDt;
       if (f.moodTimer <= 0) f.visualMood = 'normal';
     }
 
-    const spec = AIRCRAFT_MODELS[f.model];
-    const speedFactor = f.speedMode === 'FAST' ? 1.32 : f.speedMode === 'SLOW' ? 0.72 : 1.0;
+    const spec = this.getModelLiveSpec(f.model);
+    const speedFactor =
+      f.speedMode === 'FAST'
+        ? this.tuning.speedCmdFastMult
+        : f.speedMode === 'SLOW'
+        ? this.tuning.speedCmdSlowMult
+        : 1.0;
 
     switch (f.phase) {
       case 'RADAR_INBOUND': {
@@ -869,7 +989,7 @@ export class AtcSimulation {
       }
 
       case 'HOLDING': {
-        f.holdingAngle = (f.holdingAngle + dt * 0.082 * spec.speedMult * speedFactor) % 1;
+        f.holdingAngle = (f.holdingAngle + dt * this.tuning.holdingOrbitSpeed * spec.airSpeedMult * speedFactor) % 1;
         const sample = sampleHoldingRacetrack(f.holdingAngle);
         const prevH = f.heading;
         f.pos = { ...sample.pos };
@@ -878,10 +998,10 @@ export class AtcSimulation {
         f.altitude = 1;
 
         f.waitTimer += dt;
-        const patience = f.special === 'SOS' ? 18 : 30;
+        const patience = f.special === 'SOS' ? this.tuning.sosPatienceSec : this.tuning.holdingPatienceSec;
         if (f.waitTimer > patience) {
           f.visualMood = 'sweat';
-          this.addStress((f.special === 'SOS' ? 1.5 : 0.75) * dt);
+          this.addStress((f.special === 'SOS' ? 1.5 : 0.75) * this.tuning.waitStressRateMult * dt);
         }
         break;
       }
@@ -893,13 +1013,13 @@ export class AtcSimulation {
           this.beginLandingRoll(f);
           break;
         }
-        const airSpeed = 95 * spec.speedMult * speedFactor;
+        const airSpeed = this.tuning.approachSpeed * spec.airSpeedMult * speedFactor;
         const dx = target.x - f.pos.x;
         const dy = target.y - f.pos.y;
         const dist = Math.hypot(dx, dy);
         const desiredH = Math.atan2(dy, dx);
         const prevH = f.heading;
-        f.heading = lerpAngle(f.heading, desiredH, Math.min(1, dt * 5.2));
+        f.heading = lerpAngle(f.heading, desiredH, Math.min(1, dt * this.tuning.airTurnRate));
         f.bankAngle = Math.max(-0.35, Math.min(0.35, (f.heading - prevH) * 4));
 
         const stepDist = airSpeed * dt;
@@ -931,7 +1051,7 @@ export class AtcSimulation {
         const dist = Math.hypot(dx, dy);
         f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * 6));
         f.altitude = Math.min(1, f.altitude + dt * 0.7);
-        const stepDist = 115 * dt;
+        const stepDist = this.tuning.goAroundSpeed * dt;
         if (dist <= stepDist + 10) {
           f.phase = 'HOLDING';
           f.waitTimer = 0;
@@ -946,7 +1066,7 @@ export class AtcSimulation {
       case 'LANDING_ROLL': {
         f.phaseTimer += dt;
         const t = Math.min(1, f.phaseTimer / f.phaseDuration);
-        const ease = 1 - (1 - t) * (1 - t); // decelerating roll
+        const ease = 1 - Math.pow(1 - t, this.tuning.landingDecelPower); // decelerating roll
         const startPos = f.assignedRunway === '09' ? islandToWorld(0.16, 0.27) : islandToWorld(0.84, 0.27);
         const endNodeId = f.assignedRunway === '09' ? 'RWY_C3' : 'RWY_C2';
         const endPos = GROUND_NODES[endNodeId].pos;
@@ -982,7 +1102,9 @@ export class AtcSimulation {
           f.assignedGate = gateId;
           f.currentTaxiNode = gateId;
           f.isColorMatched = GATE_AIRLINE[gateId] === f.airline;
-          f.turnaroundTotal = f.isColorMatched ? Math.round(spec.turnaroundDuration * 0.5) : spec.turnaroundDuration;
+          f.turnaroundTotal = f.isColorMatched
+            ? Math.max(1, Math.round(spec.turnaroundSec * this.tuning.colorMatchTurnaroundMult))
+            : spec.turnaroundSec;
           f.phase = 'TURNAROUND';
           f.phaseTimer = 0;
           f.phaseDuration = f.turnaroundTotal;
@@ -991,14 +1113,19 @@ export class AtcSimulation {
           f.statusText = f.isColorMatched ? `★同色快速整備 (${f.turnaroundTotal}s)` : `地勤整備中 (${f.turnaroundTotal}s)`;
 
           if (f.isColorMatched) {
-            const matchBonus = 120 * (f.special === 'VIP' ? 2 : 1);
+            const matchBonus = Math.round(
+              this.tuning.colorMatchBonusPts * (f.special === 'VIP' ? this.tuning.vipScoreMult : 1)
+            );
             this.addScore(matchBonus);
             this.state.stats.colorMatches++;
-            this.addStress(-5);
+            this.addStress(-this.tuning.colorMatchStressRelief);
             f.visualMood = 'happy';
-            f.moodTimer = 3.5;
+            f.moodTimer = this.tuning.planeMoodSec;
             this.addPopup(f.pos, `★同色停靠 +${matchBonus}!`, '#ffd24d');
             this.emitSound('colorMatch');
+            if (this.state.combo >= 4) {
+              this.setCat('victory', `完美連鎖！COMBO x${this.state.combo} ＋ 同色門雙倍分太強啦！`, 4.5);
+            }
           }
         }
         break;
@@ -1026,9 +1153,9 @@ export class AtcSimulation {
 
       case 'READY_DEP': {
         f.waitTimer += dt;
-        if (f.waitTimer > 30) {
+        if (f.waitTimer > this.tuning.groundPatienceSec) {
           f.visualMood = 'sweat';
-          this.addStress(0.65 * dt);
+          this.addStress(0.65 * this.tuning.waitStressRateMult * dt);
         }
         break;
       }
@@ -1076,9 +1203,9 @@ export class AtcSimulation {
 
       case 'HOLD_SHORT': {
         f.waitTimer += dt;
-        if (f.waitTimer > 28) {
+        if (f.waitTimer > this.tuning.groundPatienceSec) {
           f.visualMood = 'sweat';
-          this.addStress(0.7 * dt);
+          this.addStress(0.7 * this.tuning.waitStressRateMult * dt);
         }
         break;
       }
@@ -1086,7 +1213,7 @@ export class AtcSimulation {
       case 'TAKEOFF_ROLL': {
         f.phaseTimer += dt;
         const t = Math.min(1, f.phaseTimer / f.phaseDuration);
-        const accel = t * t; // accelerating takeoff roll
+        const accel = Math.pow(t, this.tuning.takeoffAccelPower); // accelerating takeoff roll
         const startPos = GROUND_NODES[f.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
         const liftPos =
           f.assignedRunway === '09' ? islandToWorld(0.78, 0.27) : islandToWorld(0.22, 0.27);
@@ -1095,7 +1222,8 @@ export class AtcSimulation {
           y: startPos.y + (liftPos.y - startPos.y) * accel,
         };
         f.heading = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
-        f.altitude = t > 0.72 ? (t - 0.72) * 1.4 : 0;
+        const liftAt = this.tuning.takeoffLiftoffAt;
+        f.altitude = t > liftAt ? ((t - liftAt) / Math.max(0.05, 1 - liftAt)) * 0.4 : 0;
 
         if (Math.random() < 0.45) {
           this.addSmoke(f.pos.x, f.pos.y + 8, '#ffffff');
@@ -1112,7 +1240,7 @@ export class AtcSimulation {
 
       case 'CLIMB_OUT': {
         f.phaseTimer += dt;
-        const climbSpeed = 145 * spec.speedMult;
+        const climbSpeed = this.tuning.climbOutSpeed * spec.airSpeedMult;
         f.pos.x += Math.cos(f.heading) * climbSpeed * dt;
         f.pos.y += Math.sin(f.heading) * climbSpeed * dt - 22 * dt;
         f.altitude = Math.min(1.2, f.altitude + dt * 0.45);
@@ -1144,7 +1272,7 @@ export class AtcSimulation {
 
       const distToOther = distance(f.pos, other.pos);
       const otherDistToNext = distance(other.pos, nextNode.pos);
-      return distToOther < 48 && otherDistToNext < distance(f.pos, nextNode.pos);
+      return distToOther < this.tuning.groundYieldDistPx && otherDistToNext < distance(f.pos, nextNode.pos);
     });
 
     if (blocked) {
@@ -1156,8 +1284,8 @@ export class AtcSimulation {
     const dx = nextNode.pos.x - f.pos.x;
     const dy = nextNode.pos.y - f.pos.y;
     const dist = Math.hypot(dx, dy);
-    const taxiSpeed = 62;
-    f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * 10));
+    const taxiSpeed = this.tuning.taxiSpeed * this.getModelLiveSpec(f.model).taxiSpeedMult;
+    f.heading = lerpAngle(f.heading, Math.atan2(dy, dx), Math.min(1, dt * this.tuning.groundTurnRate));
 
     const stepDist = taxiSpeed * dt;
     if (dist <= stepDist + 2) {
@@ -1181,10 +1309,10 @@ export class AtcSimulation {
       return;
     }
 
-    const spec = AIRCRAFT_MODELS[f.model];
+    const spec = this.getModelLiveSpec(f.model);
     f.phase = 'LANDING_ROLL';
     f.phaseTimer = 0;
-    f.phaseDuration = spec.rollDuration;
+    f.phaseDuration = Math.max(0.25, spec.rollSec / this.tuning.landingRollSpeedMult);
     f.altitude = 0;
     f.bankAngle = 0;
     f.statusText = '安全著陸 減速脫離跑道';
@@ -1214,7 +1342,7 @@ export class AtcSimulation {
       if (f.phase !== 'FINAL') continue;
       const threshold = GROUND_NODES[f.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
       const distTh = distance(f.pos, threshold);
-      if (distTh < 82) {
+      if (distTh < this.tuning.finalCheckDistPx) {
         if (this.isRunwayOccupied(f.id)) {
           this.triggerGoAround(f.id, false, '跑道佔用中');
           return;
@@ -1231,7 +1359,7 @@ export class AtcSimulation {
       for (let j = i + 1; j < activeFinal.length; j++) {
         const a = activeFinal[i];
         const b = activeFinal[j];
-        if (distance(a.pos, b.pos) < 52) {
+        if (distance(a.pos, b.pos) < this.tuning.airSeparationPx) {
           // Send trailing plane around
           const thresholdA = GROUND_NODES[a.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
           const thresholdB = GROUND_NODES[b.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
@@ -1244,60 +1372,66 @@ export class AtcSimulation {
   }
 
   private awardLandingScore(f: Flight): void {
-    const spec = AIRCRAFT_MODELS[f.model];
+    const spec = this.getModelLiveSpec(f.model);
     const isHeadwind = f.assignedRunway === this.state.wind.recommendedRunway;
-    const mult = 1 + (this.state.combo - 1) * 0.15;
-    let pts = spec.scoreBonus + (isHeadwind ? 50 : 0);
-    if (f.special === 'VIP') pts *= 2;
+    const mult = 1 + (this.state.combo - 1) * this.tuning.comboStepBonus;
+    let pts = spec.scoreBonus + (isHeadwind ? this.tuning.headwindLandingBonusPts : 0);
+    if (f.special === 'VIP') pts *= this.tuning.vipScoreMult;
     pts = Math.round(pts * mult);
 
     this.addScore(pts);
     this.state.stats.landings++;
 
     if (isHeadwind) {
-      this.state.combo = Math.min(8, this.state.combo + 1);
+      this.state.combo = Math.min(this.tuning.maxCombo, this.state.combo + 1);
       this.state.stats.headwindOps++;
       this.state.stats.maxCombo = Math.max(this.state.stats.maxCombo, this.state.combo);
-      this.addStress(-3);
+      this.addStress(-this.tuning.headwindStressRelief);
       if (this.state.combo >= 2) this.emitSound('combo');
     }
 
     if (f.special === 'SOS') {
-      this.addStress(-12);
+      this.addStress(-this.tuning.sosStressRelief);
       this.setCat('happy', `太神了！緊急班機 ${f.callsign} 安全降落，壓力大幅下降！`, 5);
+    } else if (f.special === 'VIP' && this.state.combo >= 4) {
+      this.setCat('victory', `VIP 專機 ${f.callsign} 完美落地！COMBO x${this.state.combo} 超讚！`, 4.5);
     }
 
     f.visualMood = 'happy';
-    f.moodTimer = 3.0;
+    f.moodTimer = this.tuning.planeMoodSec;
     const label = isHeadwind ? `+${pts} ★逆風 x${this.state.combo}` : `+${pts} 著陸`;
     this.addPopup(f.pos, label, isHeadwind ? '#ffe04d' : '#7ef7b4');
     this.pushRadio('TWR', `[TWR] ${f.callsign} 安全著陸 RWY ${f.assignedRunway} (${label})。`, `${f.callsign}, welcome.`, 'success');
   }
 
   private awardTakeoffScore(f: Flight): void {
-    const spec = AIRCRAFT_MODELS[f.model];
+    const spec = this.getModelLiveSpec(f.model);
     const isHeadwind = f.assignedRunway === this.state.wind.recommendedRunway;
-    const mult = 1 + (this.state.combo - 1) * 0.15;
-    let pts = spec.scoreBonus + 20 + (isHeadwind ? 60 : 0);
-    if (f.special === 'VIP') pts *= 2;
+    const mult = 1 + (this.state.combo - 1) * this.tuning.comboStepBonus;
+    let pts = spec.scoreBonus + 20 + (isHeadwind ? this.tuning.headwindTakeoffBonusPts : 0);
+    if (f.special === 'VIP') pts *= this.tuning.vipScoreMult;
     pts = Math.round(pts * mult);
 
     this.addScore(pts);
     this.state.stats.takeoffs++;
 
     if (isHeadwind) {
-      this.state.combo = Math.min(8, this.state.combo + 1);
+      this.state.combo = Math.min(this.tuning.maxCombo, this.state.combo + 1);
       this.state.stats.headwindOps++;
       this.state.stats.maxCombo = Math.max(this.state.stats.maxCombo, this.state.combo);
-      this.addStress(-3);
+      this.addStress(-this.tuning.headwindStressRelief);
       if (this.state.combo >= 2) {
         this.emitSound('combo');
-        this.setCat('happy', `漂亮起飛！COMBO x${this.state.combo} 達成！繼續保持順暢節奏！`, 4);
+        this.setCat(
+          this.state.combo >= 4 ? 'victory' : 'happy',
+          `漂亮起飛！COMBO x${this.state.combo} 達成！繼續保持順暢節奏！`,
+          4
+        );
       }
     }
 
     f.visualMood = 'happy';
-    f.moodTimer = 3.0;
+    f.moodTimer = this.tuning.planeMoodSec;
     const label = isHeadwind ? `+${pts} ★起飛 x${this.state.combo}` : `+${pts} 起飛`;
     this.addPopup(f.pos, label, '#ffe04d');
   }
@@ -1367,7 +1501,7 @@ export class AtcSimulation {
       text,
       color,
       age: 0,
-      duration: 1.8,
+      duration: this.tuning.popupDurationSec,
     });
   }
 
@@ -1384,10 +1518,10 @@ export class AtcSimulation {
     });
   }
 
-  private updateEffects(dt: number): void {
+  private updateEffects(dt: number, msgDt: number): void {
     for (const p of this.state.popups) {
-      p.age += dt;
-      p.pos.y -= 26 * dt;
+      p.age += msgDt;
+      p.pos.y -= this.tuning.popupRiseSpeed * msgDt;
     }
     this.state.popups = this.state.popups.filter((p) => p.age < p.duration);
 
@@ -1399,18 +1533,20 @@ export class AtcSimulation {
     }
     this.state.smokes = this.state.smokes.filter((s) => s.age < s.duration);
 
+    this.state.radioAge += msgDt;
+
     if (this.state.catMessageTimer > 0) {
-      this.state.catMessageTimer -= dt;
+      this.state.catMessageTimer -= msgDt;
       if (this.state.catMessageTimer <= 0 && !this.state.isGameOver && !this.state.isVictory) {
         this.state.catMood = 'normal';
       }
     }
   }
 
-  private setCat(mood: CatMood, message: string, duration: number): void {
+  private setCat(mood: CatMood, message: string, baseDuration: number): void {
     this.state.catMood = mood;
     this.state.catMessage = message;
-    this.state.catMessageTimer = duration;
+    this.state.catMessageTimer = baseDuration >= 900 ? baseDuration : baseDuration * this.tuning.catMessageDurationMult;
   }
 
   private pushRadio(sender: string, text: string, spokenText: string, tone: 'info' | 'success' | 'warn'): void {
@@ -1421,11 +1557,175 @@ export class AtcSimulation {
       spokenText,
       tone,
     });
+    this.state.radioAge = 0;
     if (this.state.radioLog.length > 8) {
       this.state.radioLog.length = 8;
     }
     if (spokenText && this.callbacks.onRadioSpeak) {
       this.callbacks.onRadioSpeak(spokenText);
+    }
+  }
+
+  public debugSpawnHolding(model: AircraftModel, special: SpecialTag = 'NONE'): void {
+    const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
+    const numId = nextNumId();
+    const airline = airlines[numId % airlines.length];
+    const holdingFlights = this.state.flights.filter((f) => f.phase === 'HOLDING');
+    let bestAngle = (numId * 0.27) % 1;
+    let bestSpacing = -1;
+    for (let i = 0; i < 12; i++) {
+      const candidate = (i / 12 + 0.05) % 1;
+      let minDiff = 1;
+      for (const hf of holdingFlights) {
+        const diff = Math.abs(candidate - hf.holdingAngle);
+        minDiff = Math.min(minDiff, diff, 1 - diff);
+      }
+      if (minDiff > bestSpacing) {
+        bestSpacing = minDiff;
+        bestAngle = candidate;
+      }
+    }
+    const sample = sampleHoldingRacetrack(bestAngle);
+    const callsign = `${airline}${700 + (numId % 290)}`;
+    const spec = this.getModelLiveSpec(model);
+    const flight: Flight = {
+      id: `dbg_${numId}`,
+      callsign,
+      airline,
+      model,
+      special,
+      phase: 'HOLDING',
+      isArrival: true,
+      pos: { ...sample.pos },
+      heading: sample.heading,
+      altitude: 1,
+      bankAngle: 0,
+      speedMode: 'NORMAL',
+      blinkTimer: 1.5,
+      moodTimer: 0,
+      visualMood: 'normal',
+      assignedRunway: this.state.wind.recommendedRunway,
+      assignedGate: AIRLINES[airline].homeGate,
+      waypoints: [],
+      taxiPath: [],
+      taxiTargetNode: null,
+      currentTaxiNode: null,
+      holdingAngle: bestAngle,
+      radarTimer: 0,
+      radarAngle: bestAngle * Math.PI * 2,
+      phaseTimer: 0,
+      phaseDuration: 0,
+      waitTimer: 0,
+      turnaroundTotal: spec.turnaroundSec,
+      isColorMatched: true,
+      isHoldingGround: false,
+      statusText: '空中盤旋 請求進場',
+      hasRequestedAlert: true,
+    };
+    this.assignBestGate(flight);
+    this.state.flights.push(flight);
+    this.state.selectedFlightId = flight.id;
+    this.emitSound('newFlight');
+    this.pushRadio(
+      'TEST',
+      `[TEST] 已加入 ${model} 測試機 ${callsign} 至盤旋區，可立即觀察速度與尺寸！`,
+      '',
+      'info'
+    );
+  }
+
+  public debugSpawnTakeoffReady(model: AircraftModel = 'B737'): void {
+    const rec = this.state.wind.recommendedRunway;
+    const holdNodeId = rec === '09' ? 'HOLD_09' : 'HOLD_27';
+    const existing = this.state.flights.find(
+      (f) => f.phase === 'HOLD_SHORT' && f.assignedRunway === rec
+    );
+    if (existing) {
+      this.state.selectedFlightId = existing.id;
+      this.emitSound('click');
+      this.pushRadio(
+        'TEST',
+        `[TEST] 已選取跑道頭待命機 ${existing.callsign}，直接按 1 即可測試起飛加速度！`,
+        '',
+        'info'
+      );
+      return;
+    }
+
+    const airlines: Array<'CRN' | 'BLU' | 'GRN' | 'RBW'> = ['CRN', 'BLU', 'GRN', 'RBW'];
+    const numId = nextNumId();
+    const airline = airlines[numId % airlines.length];
+    const callsign = `${airline}${810 + (numId % 180)}`;
+    const spec = this.getModelLiveSpec(model);
+    const flight: Flight = {
+      id: `dbg_to_${numId}`,
+      callsign,
+      airline,
+      model,
+      special: 'NONE',
+      phase: 'HOLD_SHORT',
+      isArrival: false,
+      pos: { ...GROUND_NODES[holdNodeId].pos },
+      heading: -Math.PI / 2,
+      altitude: 0,
+      bankAngle: 0,
+      speedMode: 'NORMAL',
+      blinkTimer: 1.8,
+      moodTimer: 0,
+      visualMood: 'normal',
+      assignedRunway: rec,
+      assignedGate: null,
+      waypoints: [],
+      taxiPath: [],
+      taxiTargetNode: null,
+      currentTaxiNode: holdNodeId,
+      holdingAngle: 0,
+      radarTimer: 0,
+      radarAngle: 0,
+      phaseTimer: 0,
+      phaseDuration: 0,
+      waitTimer: 0,
+      turnaroundTotal: spec.turnaroundSec,
+      isColorMatched: false,
+      isHoldingGround: false,
+      statusText: `RWY ${rec} 跑道頭待命`,
+      hasRequestedAlert: true,
+    };
+    this.state.flights.push(flight);
+    this.state.selectedFlightId = flight.id;
+    this.emitSound('newFlight');
+    this.pushRadio(
+      'TEST',
+      `[TEST] ${callsign} 已就位於 RWY ${rec} 跑道頭，按 1（核准起飛）可立即測試起飛加速度！`,
+      '',
+      'success'
+    );
+  }
+
+  public debugTriggerMessageTest(): void {
+    const center = islandToWorld(0.5, 0.35);
+    this.addPopup(center, '★ 訊息維持速度測試 +240!', '#ffe04d');
+    this.setCat('happy', '測試訊息維持時間！調整滑桿可立即觀察對話、浮動字卡與無線電停留秒數喔！', 5);
+    this.pushRadio(
+      'TEST',
+      '[TEST] 無線電訊息維持測試中！調整「RADIO LIVE 高亮維持秒數」可觀察變淡時機。',
+      'Test radio message duration.',
+      'success'
+    );
+    this.emitSound('colorMatch');
+  }
+
+  public debugToggleThundercloud(): void {
+    const next = !this.state.thundercloud.active;
+    this.state.thundercloud.active = next;
+    if (next) {
+      this.state.thundercloud.timer = this.tuning.thunderDurationSec;
+      this.state.thundercloud.radius = this.tuning.thunderRadiusPx;
+      this.setCat('alert', '⚡ 測試雷雨雲已開啟！可即時調整雷雨半徑與持續秒數。', 5);
+      this.emitSound('goAround');
+    } else {
+      this.setCat('happy', '☀️ 測試雷雨雲已關閉！', 3);
+      this.emitSound('click');
     }
   }
 
