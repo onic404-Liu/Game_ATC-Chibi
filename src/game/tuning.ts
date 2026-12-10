@@ -70,6 +70,7 @@ export interface GameTuning {
   holdingPatienceSec: number;
   sosPatienceSec: number;
   groundPatienceSec: number;
+  taxiAssignPatienceSec: number;
   waitStressRateMult: number;
   voluntaryGoAroundStress: number;
   forcedGoAroundStress: number;
@@ -157,6 +158,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   holdingPatienceSec: 30,
   sosPatienceSec: 18,
   groundPatienceSec: 29,
+  taxiAssignPatienceSec: 15,
   waitStressRateMult: 1.0,
   voluntaryGoAroundStress: 8,
   forcedGoAroundStress: 20,
@@ -287,6 +289,7 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'holdingPatienceSec', category: 'balance', label: '一般班機盤旋耐心秒數', section: '等待耐心與塔台壓力', min: 6, max: 90, step: 1, unit: '秒' },
   { kind: 'number', key: 'sosPatienceSec', category: 'balance', label: 'SOS 緊急班機盤旋耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'groundPatienceSec', category: 'balance', label: '地面待命後推／起飛耐心秒數', min: 6, max: 90, step: 1, unit: '秒' },
+  { kind: 'number', key: 'taxiAssignPatienceSec', category: 'balance', label: '落地後等待指定機門耐心秒數', min: 4, max: 60, step: 1, unit: '秒' },
   { kind: 'number', key: 'waitStressRateMult', category: 'balance', label: '超時等待壓力累積倍率', min: 0.0, max: 3.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'voluntaryGoAroundStress', category: 'balance', label: '主動指令重飛增加壓力', min: 0, max: 35, step: 1, unit: '%' },
   { kind: 'number', key: 'forcedGoAroundStress', category: 'balance', label: '自動強制重飛增加壓力', min: 0, max: 50, step: 1, unit: '%' },

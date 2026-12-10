@@ -7,7 +7,8 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../game/map';
-import { Flight, GameState, Vec2 } from '../game/types';
+import { Flight, GameState, GateId, Vec2 } from '../game/types';
+import { gateRouteFor } from '../game/sim/gateRoute';
 import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
 import { assets, AssetKey } from './assets';
 import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
@@ -69,7 +70,7 @@ export class IslandCanvasRenderer {
     };
   }
 
-  public render(canvas: HTMLCanvasElement, state: GameState, nowSec: number): void {
+  public render(canvas: HTMLCanvasElement, state: GameState, nowSec: number, previewGate: GateId | null = null): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -107,7 +108,7 @@ export class IslandCanvasRenderer {
 
     // 3. Holding Racetrack & Selected Flight Preview Path
     this.drawHoldingPattern(ctx, nowSec);
-    this.drawSelectedFlightGuides(ctx, state, nowSec);
+    this.drawSelectedFlightGuides(ctx, state, nowSec, previewGate);
 
     // 4. Smoke puffs
     this.drawSmokes(ctx, state);
@@ -149,7 +150,7 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
     const sel = state.flights.find((f) => f.id === state.selectedFlightId);
     if (!sel || sel.phase === 'RADAR_INBOUND' || sel.phase === 'COMPLETED') return;
 
@@ -178,19 +179,49 @@ export class IslandCanvasRenderer {
         ctx.lineTo(wp.x, wp.y);
       }
       ctx.stroke();
-    } else if ((sel.phase === 'TAXI_IN' || sel.phase === 'TAXI_OUT') && sel.taxiPath.length > 0) {
-      ctx.strokeStyle = '#8ef5ff';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(sel.pos.x, sel.pos.y);
-      for (const nid of sel.taxiPath) {
-        const node = GROUND_NODES[nid];
-        if (node) ctx.lineTo(node.pos.x, node.pos.y);
+    } else if (sel.phase === 'TAXI_OUT' && sel.taxiPath.length > 0) {
+      this.strokeGroundRoute(ctx, sel.pos, sel.taxiPath, '#8ef5ff', 3, nowSec);
+    }
+
+    // 落地班機：滑行到停機門的路線預覽（已指定的門＝實線色；滑鼠停在指令上＝黃色預覽）
+    if (sel.isArrival) {
+      const gate = previewGate ?? sel.assignedGate;
+      const route = gate ? gateRouteFor(sel, gate) : null;
+      if (gate && route) {
+        const isPreview = previewGate !== null && previewGate !== sel.assignedGate;
+        const from = route.fromPlane ? sel.pos : null;
+        this.strokeGroundRoute(ctx, from, route.nodes, isPreview ? '#ffe55c' : '#8ef5ff', 3.2, nowSec);
+        const g = GROUND_NODES[gate].pos;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 16 + Math.sin(nowSec * 5) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /** 沿節點畫虛線（from 為 null 時從第一個節點開始）。 */
+  private strokeGroundRoute(ctx: CanvasRenderingContext2D, from: Vec2 | null, nodes: string[], color: string, width: number, nowSec: number): void {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash([5, 5]);
+    ctx.lineDashOffset = -nowSec * 24;
+    ctx.beginPath();
+    let started = false;
+    if (from) {
+      ctx.moveTo(from.x, from.y);
+      started = true;
+    }
+    for (const nid of nodes) {
+      const node = GROUND_NODES[nid];
+      if (!node) continue;
+      if (started) ctx.lineTo(node.pos.x, node.pos.y);
+      else ctx.moveTo(node.pos.x, node.pos.y);
+      started = true;
+    }
+    ctx.stroke();
   }
 
   private drawFlight(ctx: CanvasRenderingContext2D, f: Flight, isSelected: boolean, nowSec: number): void {

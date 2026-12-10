@@ -1,7 +1,8 @@
 // 右下角指令面板：依班機階段列出可用指令。
+import { AIRLINES, GATE_AIRLINE, GATE_ORDER } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
-import { isRunwayOccupied } from './airportResources';
+import { assignGate, isGateAvailableFor, isRunwayOccupied } from './airportResources';
 import { approachSlotBlocked, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
@@ -186,6 +187,11 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     ];
   }
 
+  // 落地後：指定停機門（1~4 對應 G1~G4），滑鼠停在指令上會在地圖預覽路線
+  if (flight.isArrival && (flight.phase === 'LANDING_ROLL' || flight.phase === 'TAXI_IN' || flight.phase === 'TAXI_WAIT')) {
+    return gateCommands(ctx, flight);
+  }
+
   // Transitional / automatic states (TURNAROUND, TAXI_IN, TAXI_OUT, ROLLING, RADAR)
   return [
     {
@@ -221,4 +227,30 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       onExecute: () => {},
     },
   ];
+}
+
+function gateCommands(ctx: SimContext, flight: Flight): CommandAction[] {
+  return GATE_ORDER.map((gid, i): CommandAction => {
+    const gate = ctx.state.gates[gid];
+    const isCurrent = flight.assignedGate === gid && gate.reservedBy === flight.id;
+    const available = isGateAvailableFor(ctx, gid, flight.id);
+    const holder = ctx.state.flights.find((o) => o.id === (gate.occupiedBy ?? gate.reservedBy));
+    const matched = GATE_AIRLINE[gid] === flight.airline;
+    const subLabel = isCurrent
+      ? '目前目標'
+      : !available
+      ? `${holder?.callsign ?? '他機'} ${gate.occupiedBy ? '停靠中' : '預約中'}`
+      : matched
+      ? '★同色門（整備減半）'
+      : `${AIRLINES[GATE_AIRLINE[gid]].nameZh}門`;
+    return {
+      slot: i as 0 | 1 | 2 | 3,
+      label: `滑行至 ${gid}`,
+      subLabel,
+      variant: isCurrent ? 'gold' : !available ? 'disabled' : matched ? 'green' : 'blue',
+      enabled: available && !isCurrent,
+      previewGate: gid,
+      onExecute: () => assignGate(ctx, flight.id, gid),
+    };
+  });
 }

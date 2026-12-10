@@ -10,7 +10,8 @@ export type StressSource =
   | 'VOLUNTARY_GO_AROUND'
   | 'WAIT_HOLDING'
   | 'WAIT_READY_DEP'
-  | 'WAIT_HOLD_SHORT';
+  | 'WAIT_HOLD_SHORT'
+  | 'WAIT_TAXI_ASSIGN';
 
 export type FlightPhase =
   | 'RADAR_INBOUND'
@@ -20,6 +21,7 @@ export type FlightPhase =
   | 'GO_AROUND'
   | 'LANDING_ROLL'
   | 'TAXI_IN'
+  | 'TAXI_WAIT'
   | 'TURNAROUND'
   | 'READY_DEP'
   | 'PUSHBACK'
@@ -224,5 +226,7 @@ export interface CommandAction {
   variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';
   enabled: boolean;
   badge?: string;
+  /** 滑鼠停在這個指令上時，在地圖預覽滑行到該機門的路線。 */
+  previewGate?: GateId;
   onExecute: () => void;
 }

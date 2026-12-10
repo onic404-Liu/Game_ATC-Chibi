@@ -6,6 +6,7 @@ const SOURCE_LABEL: Record<StressSource, string> = {
   WAIT_HOLDING: '空中盤旋等太久',
   WAIT_READY_DEP: '整備完成後等太久沒推出',
   WAIT_HOLD_SHORT: '跑道頭等太久沒放行起飛',
+  WAIT_TAXI_ASSIGN: '落地後等太久沒指定停機門',
 };
 
 const SOURCE_ADVICE: Record<StressSource, string> = {
@@ -14,6 +15,7 @@ const SOURCE_ADVICE: Record<StressSource, string> = {
   WAIT_HOLDING: '盤旋超過約 30 秒壓力就會上升，優先放行等最久的班機進場。',
   WAIT_READY_DEP: '整備完成的班機請盡快推出，同時也會騰出機門。',
   WAIT_HOLD_SHORT: '等待點的班機超過約 28 秒會加壓，跑道淨空就放行起飛。',
+  WAIT_TAXI_ASSIGN: '落地的班機會停在滑行道等你指定停機門，超過約 15 秒會加壓，記得盡快點機門或用指令選單。',
 };
 
 export interface ReviewRow {

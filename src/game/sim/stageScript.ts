@@ -1,5 +1,5 @@
 // 關卡腳本：風向轉變、雷雨雲事件與班機生成。
-import { AIRLINES, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
 import { SimContext } from './types';
@@ -76,7 +76,7 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: ctx.state.wind.recommendedRunway,
-    assignedGate: AIRLINES[sp.airline].homeGate,
+    assignedGate: null,
     waypoints: [],
     taxiPath: [],
     taxiTargetNode: null,

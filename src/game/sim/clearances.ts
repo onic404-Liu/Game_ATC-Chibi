@@ -6,7 +6,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushExchange, pushRadio, emitSound } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
-import { assignBestGate, isRunwayOccupied } from './airportResources';
+import { isRunwayOccupied } from './airportResources';
 import { approachSlotBlocked, pushbackBlocked } from './separation';
 
 export function clearToApproach(ctx: SimContext, flightId: string, runway: RunwayId): void {
@@ -27,11 +27,6 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
   f.phase = 'APPROACH';
   f.waitTimer = 0;
   f.statusText = `進場 RWY ${runway} 中`;
-
-  // Reserve best gate ahead of time if not manually overridden
-  if (!f.assignedGate || (ctx.state.gates[f.assignedGate].occupiedBy && ctx.state.gates[f.assignedGate].reservedBy !== f.id)) {
-    assignBestGate(ctx, f);
-  }
 
   const isHeadwind = runway === ctx.state.wind.recommendedRunway;
   const cs = spokenCallsign(f.callsign);

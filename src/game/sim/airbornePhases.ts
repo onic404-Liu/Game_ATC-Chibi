@@ -3,7 +3,6 @@ import { distance, lerpAngle, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { addStress } from './scoring';
-import { assignBestGate } from './airportResources';
 import { beginLandingRoll } from './taxi';
 import { advanceHolding, approachAllowedStep, findFreeHoldingAngle } from './separation';
 
@@ -21,7 +20,6 @@ export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): voi
     f.heading = sample.heading;
     f.statusText = '空中盤旋 請求進場';
     f.hasRequestedAlert = true;
-    assignBestGate(ctx, f);
     if (!ctx.state.selectedFlightId) {
       ctx.state.selectedFlightId = f.id;
     }
