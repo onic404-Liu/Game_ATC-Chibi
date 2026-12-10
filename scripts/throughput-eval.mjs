@@ -34,7 +34,7 @@ for (const delay of [0, 3, 6]) { // 玩家反應延遲（秒）：每架飛機�
       if (tick % 5 === 0) {
         for (const f of s.state.flights) {
           const key = f.id + f.phase;
-          if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT'].includes(f.phase)) continue;
+          if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'TAXI_WAIT'].includes(f.phase)) continue;
           if (f.phase === 'HOLDING' && f.pendingRunway) continue;
           if (!seen.has(key)) seen.set(key, s.state.elapsedTime);
           if (s.state.elapsedTime - seen.get(key) < delay) continue;
@@ -48,6 +48,8 @@ for (const delay of [0, 3, 6]) { // 玩家反應延遲（秒）：每架飛機�
             const order = [rec, rec === '09' ? '27' : '09'];
             const rw = order.find((r) => !busy(r));
             pick = rw && cmds.find((c) => c.label === `進場 RWY ${rw}`);
+          } else if (f.phase === 'TAXI_WAIT') {
+            pick = cmds.find((c) => c.variant === 'green' && /^滑行至/.test(c.label)) ?? cmds.find((c) => /^滑行至/.test(c.label));
           } else {
             pick = cmds.find((c) => c.variant === 'green') ?? cmds.find((c) => /後推|起飛/.test(c.label));
           }
