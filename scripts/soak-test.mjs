@@ -128,7 +128,7 @@ for (const cfg of configs) {
         const lim = MAX_PHASE_SEC[f.phase];
         const cur = phaseSince.get(f.id);
         // 盤旋橢圓已滿時，重飛機沿外側備用航道繞圈等空位是正常的（沒有速度為零、也沒有倒飛），不算停滯
-        const ovalFull = f.phase === 'GO_AROUND' && st.flights.filter((o) => o.phase === 'HOLDING').length >= 5;
+        const ovalFull = f.phase === 'GO_AROUND' && st.flights.filter((o) => o.phase === 'HOLDING' || o.phase === 'GO_AROUND').length >= 8; // 盤旋＋重飛合計滿 8 架就是圈子擠滿
         if (lim && !ovalFull && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
         if (GROUND.has(f.phase)) g.push(f);
         // 地面排隊停滯：需要玩家動作的階段由策略處理，這裡抓「沒有被前車/玩家擋住」的原地互等
