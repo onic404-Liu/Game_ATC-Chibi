@@ -635,7 +635,7 @@ function renderGatesAndStrips(): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'flight-strip' + (st.selectedFlightId === f.id ? ' is-selected' : '');
-    btn.style.setProperty('--strip-img', `var(--img-strip-${f.airline})`);
+    btn.style.setProperty('--strip-accent', info.color);
     btn.dataset.flightId = f.id;
     btn.style.setProperty('--strip-fallback', info.lightBg);
     btn.setAttribute('role', 'option');
