@@ -158,23 +158,6 @@ body {
   cursor: pointer;
 }
 
-.pause-badge {
-  position: absolute;
-  top: 72px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(18, 29, 58, 0.88);
-  border: 2px solid #ffd85c;
-  color: #ffe98a;
-  padding: 6px 16px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 700;
-  z-index: 8;
-  pointer-events: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
 /* Top-Left Wooden Plaques + Candy Controls */
 .hud-top-left {
   position: absolute;
@@ -1848,7 +1831,6 @@ dialog::backdrop {
 .tutorial-skip { background: #fff; color: #5a4a3a; }
 .tutorial-next { background: #ffd24d; color: #2a1f16; }
 .tutorial-next[hidden] { display: none; }
-.tutorial-on .pause-badge { display: none; }
 .help-tutorial { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; font-weight: 700; }
 .help-tutorial label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
@@ -1985,3 +1967,23 @@ dialog::backdrop {
 .tuning-launch-btn[hidden] { display: none; }
 
 .gate-pill.is-closed { filter: grayscale(1) brightness(0.7); cursor: not-allowed; }
+
+/* ===== 準點評等徽章（結算） ===== */
+.result-rank {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 5px solid var(--outline);
+  font-size: 64px;
+  font-weight: 900;
+  color: #fff;
+  -webkit-text-stroke: 3px var(--outline);
+  paint-order: stroke fill;
+  box-shadow: 0 5px 0 var(--outline);
+}
+.result-rank.rank-S { background: radial-gradient(circle at 35% 30%, #fff6a8, #ffc928 70%); }
+.result-rank.rank-A { background: radial-gradient(circle at 35% 30%, #b8ffd0, #35c46b 70%); }
+.result-rank.rank-B { background: radial-gradient(circle at 35% 30%, #c4e5ff, #3f8fe0 70%); }
+.result-rank.rank-C { background: radial-gradient(circle at 35% 30%, #e6e6ee, #8d93a6 70%); }

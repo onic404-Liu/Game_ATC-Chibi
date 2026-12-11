@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = mkdtempSync(join(tmpdir(), 'soak-'));
 await build({
-  entryPoints: ['simulation', 'stage1', 'stages', 'tuning', 'map'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/review.ts')]),
+  entryPoints: ['simulation', 'stage1', 'stages', 'tuning', 'map', 'punctuality'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/review.ts')]),
   bundle: true, format: 'esm', platform: 'node', outdir: out, outbase: join(root, 'src/game'), logLevel: 'error',
 });
 const imp = (p) => import(pathToFileURL(join(out, p)).href);
@@ -21,6 +21,7 @@ const STAGE = STAGES.find((x) => x.id === Number(process.env.STAGE ?? 1));
 if (!STAGE) throw new Error(`沒有 STAGE=${process.env.STAGE} 這一關`);
 const { DEFAULT_TUNING } = await imp('tuning.js');
 const { buildReview } = await imp('review.js');
+const { computePunctuality } = await imp('punctuality.js');
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -155,7 +156,8 @@ for (const cfg of configs) {
   try { const r = buildReview(st); if (!r.rows.length && !r.advice) fail(`${tag} 結算回顧是空的`); } catch (e) { fail(`${tag} 結算回顧例外：${e.message}`); }
   const srcs = Object.entries(st.report.stressAdded).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${Math.round(v)}`).join(' ');
   const gar = JSON.stringify(st.report.forcedGoAroundReasons);
-  evalRows.push({ gar, srcs, tag, strat, seed, scale, score: st.score, stress: Math.round(st.stress), peak: Math.round(st.report.peakStress), maxActive, L: st.stats.landings, T: st.stats.takeoffs, GA: st.stats.goArounds, aborts: st.report.takeoffAborts, over: st.isGameOver, win: st.isVictory, t: Math.round(st.elapsedTime) });
+  const pun = computePunctuality(st);
+  evalRows.push({ rank: pun.rank, pct: Math.round(pun.ratio * 100), gar, srcs, tag, strat, seed, scale, score: st.score, stress: Math.round(st.stress), peak: Math.round(st.report.peakStress), maxActive, L: st.stats.landings, T: st.stats.takeoffs, GA: st.stats.goArounds, aborts: st.report.takeoffAborts, over: st.isGameOver, win: st.isVictory, t: Math.round(st.elapsedTime) });
 }
 Math.random = realRandom;
 console.error = origErr; console.warn = origWarn;
@@ -166,7 +168,8 @@ for (const strat of by('strat')) {
   const r = evalRows.filter((x) => x.strat === strat);
   const avg = (k) => (r.reduce((a, x) => a + x[k], 0) / r.length).toFixed(0);
   const scores = r.map((x) => x.score);
-  console.log(`${strat.padEnd(10)} 得分 平均 ${avg('score')}（最低 ${Math.min(...scores)}／最高 ${Math.max(...scores)}）降落 ${avg('L')} 起飛 ${avg('T')} 重飛 ${avg('GA')} 中止 ${avg('aborts')} 壓力峰值 ${avg('peak')} 同時最多 ${Math.max(...r.map((x) => x.maxActive))} 架  達 2200：${r.filter((x) => x.score >= 2200).length}/${r.length} 撐完全程：${r.filter((x) => x.win).length}/${r.length}`);
+  const ranks = ['S', 'A', 'B', 'C'].map((k) => `${k}${r.filter((x) => x.rank === k).length}`).join(' ');
+  console.log(`${strat.padEnd(10)} 準點率 平均 ${avg('pct')}%（最低 ${Math.min(...r.map((x) => x.pct))}%）評等 ${ranks}｜降落 ${avg('L')} 起飛 ${avg('T')} 重飛 ${avg('GA')} 中止 ${avg('aborts')} 附加分 ${avg('score')} 壓力峰值 ${avg('peak')} 同時最多 ${Math.max(...r.map((x) => x.maxActive))} 架`);
 }
 if (process.env.VERBOSE) console.table(evalRows);
 if (process.env.SRC) for (const r of evalRows.filter((x) => x.strat === process.env.SRC && x.scale === 1)) console.log(r.tag, `t=${r.t}`, `score=${r.score}`, r.srcs, r.gar);

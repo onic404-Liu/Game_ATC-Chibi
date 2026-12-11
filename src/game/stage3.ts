@@ -107,7 +107,6 @@ export const STAGE_3: StageDef = {
   blurb: '風向轉換、雷雨雲擋路，還有 VIP 與低油量緊急班機。看風向選跑道。',
   mechanics: ['轉風與跑道切換', '雷雨雲', 'VIP／緊急班機'],
   duration: 210,
-  targets: [600, 1400, 2200],
   spawns: SPAWNS,
   events: EVENTS,
 };

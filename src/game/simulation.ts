@@ -60,6 +60,7 @@ export class AtcSimulation implements SimContext {
   }
 
   public getSpeedTierMultiplier(): number {
+    if (this.state.simSpeed === 0.5) return 0.5;
     if (this.state.simSpeed === 2) return this.tuning.speedPreset2;
     if (this.state.simSpeed === 3) return this.tuning.speedPreset3;
     return 1;
@@ -78,13 +79,13 @@ export class AtcSimulation implements SimContext {
   }
 
   public togglePause(): void {
-    if (this.state.isGameOver || this.state.isVictory) return;
+    if (this.state.isVictory) return;
     this.state.isPaused = !this.state.isPaused;
     emitSound(this, 'click');
   }
 
   public cycleSimSpeed(): void {
-    const order: Array<1 | 2 | 3> = [1, 2, 3];
+    const order: Array<0.5 | 1 | 2 | 3> = [1, 2, 3, 0.5];
     const next = order[(order.indexOf(this.state.simSpeed) + 1) % order.length];
     this.state.simSpeed = next;
     emitSound(this, 'click');
@@ -108,7 +109,7 @@ export class AtcSimulation implements SimContext {
   }
 
   public step(rawDt: number): void {
-    if (this.state.isPaused || this.state.isGameOver || this.state.isVictory) return;
+    if (this.state.isPaused || this.state.isVictory) return;
 
     const rawClamped = Math.min(rawDt, 0.05);
     const dt = rawClamped * this.getEffectiveTimeScale();
@@ -134,16 +135,9 @@ export class AtcSimulation implements SimContext {
     // 5. Update popups, smoke particles & cat timer
     updateEffects(this, dt, msgDt);
 
-    // 6. Check victory / failure
-    if (this.tuning.noFail && this.state.stress >= 100) {
-      this.state.stress = 99;
-    }
-    if (this.state.stress >= 100) {
-      this.state.stress = 100;
-      this.state.isGameOver = true;
-      setCat(this, 'alert', '塔台壓力爆表了！別灰心，抓緊推機節奏再挑戰一次吧！', 999);
-      emitSound(this, 'gameOver');
-    } else if (this.state.stageTimeRemaining <= 0) {
+    // 6. 時間到就結算。壓力只是畫面提示，滿了也不會失敗；成績看準點率（見 punctuality.ts）
+    for (const f of this.state.flights) this.state.report.seenFlights[f.id] = true;
+    if (this.state.stageTimeRemaining <= 0) {
       this.state.isVictory = true;
       setCat(this, 'victory', '太棒了！你成功守護了海島機場的每一趟航程！', 999);
       emitSound(this, 'victory');

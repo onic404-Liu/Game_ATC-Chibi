@@ -44,7 +44,6 @@ export const STAGE_2: StageDef = {
   mechanics: ['窄門：只剩 G1、G2', '盤旋排隊'],
   closedGates: ['G3', 'G4'],
   duration: 210,
-  targets: [600, 1400, 2200],
   spawns: SPAWNS,
   events: EVENTS,
 };

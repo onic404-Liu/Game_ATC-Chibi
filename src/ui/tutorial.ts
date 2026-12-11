@@ -155,7 +155,7 @@ export class Tutorial {
   public tick(): void {
     if (!this.active) return;
     const st = this.d.sim.state;
-    if (st.isGameOver || st.isVictory) {
+    if (st.isVictory) {
       this.finish(false);
       return;
     }

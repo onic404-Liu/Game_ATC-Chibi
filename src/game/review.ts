@@ -1,5 +1,6 @@
 import { STRESS_INFO } from './stressInfo';
 import { GameState, StressSource } from './types';
+import { computePunctuality } from './punctuality';
 
 export interface ReviewRow {
   label: string;
@@ -14,6 +15,10 @@ export interface Review {
 export function buildReview(state: GameState): Review {
   const { report } = state;
   const rows: ReviewRow[] = [];
+
+  for (const d of computePunctuality(state).lateFlights) {
+    rows.push({ label: `誤點班機：${d.callsign}（${STRESS_INFO[d.source].short}）`, value: formatClock(d.at) });
+  }
 
   const sources = (Object.keys(report.stressAdded) as StressSource[])
     .filter((k) => report.stressAdded[k] >= 0.5)
@@ -50,7 +55,7 @@ export function buildReview(state: GameState): Review {
 function pickAdvice(sources: StressSource[], tailwindOps: number): string {
   if (sources.length > 0) return STRESS_INFO[sources[0]].advice;
   if (tailwindOps > 0) return '看風向牌，選逆風跑道起降可多拿加分並累積連段；順風起飛還可能中止、降落可能被迫重飛。';
-  return '壓力控制得很好，試著提高連段與同色門配對來拚更高分。';
+  return '全部準點！試著用逆風跑道與同色門配對，把連段與附加分拚高。';
 }
 
 function formatClock(sec: number): string {
