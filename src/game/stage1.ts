@@ -24,7 +24,12 @@ export interface StageScriptEvent {
 }
 
 export interface StageDef {
+  id: number;
   title: string;
+  /** 選關畫面的一行說明。 */
+  blurb: string;
+  /** 本關新增的機制（選關卡片上的標籤）。 */
+  mechanics: string[];
   duration: number;
   targets: [number, number, number]; // 1 / 2 / 3 star score thresholds
   spawns: SpawnSpec[];
@@ -235,7 +240,10 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
 ];
 
 export const STAGE_1: StageDef = {
+  id: 1,
   title: 'Stage 1',
+  blurb: '海風穩定的早晨。學會核准進場、指定機門、核准起飛這條基本流程。',
+  mechanics: ['進場與盤旋', '同色停機門', '逆風跑道'],
   duration: STAGE_1_DURATION,
   targets: STAGE_1_TARGETS,
   spawns: STAGE_1_SPAWNS,

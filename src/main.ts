@@ -5,10 +5,13 @@ import { nextStepFor, stripRoute } from './game/nextStep';
 import { gateRouteFor } from './game/sim/gateRoute';
 import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
-import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { DEV_MODE, stageFromUrl } from './devMode';
+import { DEFAULT_TUNING, GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { recordResult, STAGES } from './game/stages';
+import { StageDef } from './game/stage1';
+import { TitleScreen } from './ui/titleScreen';
 import { createStressFeedback } from './ui/stressFeedback';
 import { buildReview } from './game/review';
-import { STAGE_1 } from './game/stage1';
 import { CatMood, Flight, GateId, WindState } from './game/types';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
@@ -29,7 +32,8 @@ const stripArtProbe = new Image();
 stripArtProbe.onerror = () => (document.getElementById('app') as HTMLElement).classList.add('no-strip-art');
 stripArtProbe.src = ASSET_URLS.ui_strip_CRN;
 
-const initialTuning = loadTuning();
+// 正式版一律用預設值；只有網址加 ?dev 才讀取／儲存調校
+const initialTuning = DEV_MODE ? loadTuning() : { ...DEFAULT_TUNING };
 const sound = new SoundEngine();
 sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
@@ -46,7 +50,7 @@ const stressFeedback = createStressFeedback({
 });
 
 const sim = new AtcSimulation(
-  STAGE_1,
+  STAGES[0],
   {
     onSound: (cue) => sound.play(cue),
     onStress: (e) => stressFeedback.show(e),
@@ -128,7 +132,7 @@ function applyTuning(next: GameTuning): void {
   renderer.tuning = { ...next };
   sound.speechRate = next.radioSpeechRate;
   sound.speechCooldownMs = next.radioCooldownSec * 1000;
-  saveTuning(next);
+  if (DEV_MODE) saveTuning(next);
   updateTuningBadge(next);
   btnNoFail.classList.toggle('is-on', next.noFail);
   const nfLabel = btnNoFail.querySelector('span');
@@ -169,7 +173,9 @@ const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
   },
 });
 updateTuningBadge(sim.tuning);
-if (sim.tuning.noFail) {
+btnTuning.hidden = !DEV_MODE;
+btnNoFail.hidden = !DEV_MODE;
+if (DEV_MODE && sim.tuning.noFail) {
   btnNoFail.classList.add('is-on');
   const nf0 = btnNoFail.querySelector('span');
   if (nf0) nf0.textContent = '不會失敗：開';
@@ -388,18 +394,24 @@ btnTuning.addEventListener('click', () => {
 });
 
 helpDialog.addEventListener('close', () => {
+  const val = helpDialog.returnValue;
   helpDialog.returnValue = '';
+  if (val === 'menu') goToStageSelect();
 });
 
 resultDialog.addEventListener('close', () => {
   const val = resultDialog.returnValue;
   resultDialog.returnValue = '';
   if (val === 'replay') resetStage();
+  else if (val === 'next') {
+    const next = STAGES[STAGES.findIndex((x) => x.id === sim.stage.id) + 1];
+    if (next) startStage(next);
+  } else if (val === 'menu') goToStageSelect();
 });
 
 // Keyboard shortcuts: Space pause, 1-4 execute context command, T toggle tuning panel
 window.addEventListener('keydown', (e) => {
-  if (helpDialog.open || resultDialog.open) return;
+  if (helpDialog.open || resultDialog.open || titleScreen.visible) return;
   const target = e.target as HTMLElement | null;
   if (
     target &&
@@ -416,7 +428,7 @@ window.addEventListener('keydown', (e) => {
     if (tutorial.active) return;
     sim.togglePause();
     lastUiFingerprint = '';
-  } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  } else if (DEV_MODE && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
     const open = tuningPanel.toggle();
@@ -766,6 +778,9 @@ function showResultModal(): void {
     star.className = 'result-star' + (i < stars ? ' is-full' : '');
     resultStars.appendChild(star);
   }
+  recordResult(sim.stage.id, stars, st.isVictory);
+  const nextStage = STAGES[STAGES.findIndex((x) => x.id === sim.stage.id) + 1];
+  (document.getElementById('btn-next-stage') as HTMLElement).hidden = !(st.isVictory && nextStage);
   (document.getElementById('result-trophy') as HTMLElement).hidden = !st.isVictory;
   (document.getElementById('result-seal') as HTMLElement).hidden = stars < 3;
   resultStars.setAttribute('aria-label', `${stars} 顆星`);
@@ -810,8 +825,10 @@ function frame(now: number): void {
   const dt = (now - prevTime) / 1000;
   prevTime = now;
 
-  tutorial.tick();
-  sim.step(dt);
+  if (!titleScreen.visible) {
+    tutorial.tick();
+    sim.step(dt);
+  }
   const nowSec = now / 1000;
 
   renderer.render(islandCanvas, sim.state, nowSec, flightMenu.hoveredPreviewGate());
@@ -822,6 +839,44 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+// 標題畫面／選關：選了關才開始計時。網址 ?stage=N 直接開始該關（測試、分享連結用）。
+const hudStageLabel = document.getElementById('hud-stage-label') as HTMLElement;
+
+function startStage(stage: StageDef): void {
+  sim.setStage(stage);
+  stressFeedback.clear();
+  sound.clearSpeech();
+  resultShown = false;
+  lastUiFingerprint = '';
+  hudStageLabel.textContent = stage.title.toUpperCase();
+  titleScreen.hide();
+  syncDomHud();
+  if (stage.id === STAGES[0].id && shouldAutoStartTutorial()) tutorial.start();
+}
+
+function goToStageSelect(): void {
+  if (tutorial.active) tutorial.finish(false);
+  sim.state.isPaused = false;
+  titleScreen.showSelect();
+}
+
+const titleScreen = new TitleScreen({
+  root: document.getElementById('title-screen') as HTMLElement,
+  unlockAll: DEV_MODE,
+  onStartStage: (stage) => {
+    sound.play('click');
+    startStage(stage);
+  },
+  onHelp: () => {
+    sound.play('click');
+    chkTutorialAuto.checked = getTutorialPref() !== 'off';
+    helpDialog.showModal();
+  },
+});
+
+const urlStage = stageFromUrl();
+const urlStageDef = urlStage !== null ? STAGES.find((x) => x.id === urlStage) : undefined;
 syncDomHud();
-if (shouldAutoStartTutorial()) tutorial.start();
+if (urlStageDef) startStage(urlStageDef);
+else titleScreen.showHome();
 requestAnimationFrame(frame);

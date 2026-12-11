@@ -200,7 +200,7 @@ export class Tutorial {
   }
 
   /** 結束引導：記住已看過；中途離開就重開本關，讓正式遊戲從乾淨的盤面開始。 */
-  private finish(reset: boolean): void {
+  public finish(reset: boolean): void {
     if (!this.active) return;
     this.index = -1;
     this.overlay.hidden = true;
