@@ -20,6 +20,7 @@ const HOLDING_PREVIEW = getHoldingPreviewPoints(52);
 const OUTLINE = '#2a221d';
 
 export class IslandCanvasRenderer {
+  private flipState = new Map<string, { v: number; t: number }>();
   public zoomMode: 'NORMAL' | 'ZOOM_ISLAND' = 'NORMAL';
   public tuning: GameTuning = { ...DEFAULT_TUNING };
   private readonly sprites = new PlaneSpriteAtlas();
@@ -485,7 +486,14 @@ export class IslandCanvasRenderer {
     ctx.save();
     ctx.translate(drawX, drawY + anim.bob);
     ctx.scale(modelScale, modelScale);
-    if (facingLeft) ctx.scale(-1, 1);
+    // 左右翻面：水平縮放在 ±1 間平順過渡（約 0.2 秒），不要一格就鏡射
+    const flip = this.flipState.get(f.id) ?? { v: facingLeft ? -1 : 1, t: nowSec };
+    const flipTarget = facingLeft ? -1 : 1;
+    const flipStep = 10 * Math.max(0, Math.min(0.1, nowSec - flip.t));
+    flip.v += Math.max(-flipStep, Math.min(flipStep, flipTarget - flip.v));
+    flip.t = nowSec;
+    this.flipState.set(f.id, flip);
+    ctx.scale(Math.abs(flip.v) < 0.06 ? 0.06 * Math.sign(flip.v || 1) : flip.v, 1);
     ctx.rotate(Math.max(-0.3, Math.min(0.3, Math.sin(f.heading) * 0.22 + f.bankAngle * 0.4 + anim.pitch)));
     // squash & stretch anchored at the wheels
     ctx.translate(0, 13);
