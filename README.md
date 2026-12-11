@@ -105,6 +105,7 @@ npm run build:standalone # 建置並重新打包單檔離線版 ATC-Chibi.html
 ```
 
 - **預覽圖庫與飛機動畫**：在 `npm run dev` 啟動後開啟 `/sprites.html`，可檢視全數 53 項去背素材、實機動畫狀態與下載備援精靈圖表 `plane_sprites.png`。
+- **線上部署**：Cloudflare 已連接本 repo，合併進 `main` 後會自動建置並部署至 https://atc-chibi.o-corp.workers.dev 。
 - **免伺服器單檔試玩**：直接用瀏覽器開啟專案根目錄的 `ATC-Chibi.html` 即可立即遊玩。
 
 ## 重構回歸測試
