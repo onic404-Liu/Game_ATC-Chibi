@@ -9,7 +9,7 @@ import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
 import { hasQueueBehind, isRunwayOccupied } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
-import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
+import { announcedWindDeg, fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
 import { takeoffRollGeometry } from './groundPhases';
 import { filletCorner, RUNWAY_CORNER_PX } from './kinematics';
@@ -76,7 +76,7 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
 /** 貓咪只講「為什麼」：逆風/順風的差別，順風時說明後果。 */
 function adviseRunwayChoice(ctx: SimContext, callsign: string, runway: RunwayId, isHeadwind: boolean, op: 'land' | 'takeoff'): void {
   const w = ctx.state.wind;
-  const deg = fmtWindDeg(w.directionDeg);
+  const deg = fmtWindDeg(announcedWindDeg(w));
   const tw = Math.round(tailwindKt(w, runway));
   if (tw >= 1) {
     // 順風的後果要讓玩家看到，優先於其他貓咪訊息

@@ -64,5 +64,16 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
 
 /** 資料條右下角：停機位>跑道（原作手冊的寫法）。尚未指定機門以「—」表示。 */
 export function stripRoute(f: Flight): string {
-  return `${f.assignedGate ? gateWithShape(f.assignedGate) : '—'}>${f.assignedRunway}`;
+  return `${f.assignedGate ? gateWithShape(f.assignedGate) : '—'}>${stripRunway(f)}`;
+}
+
+/**
+ * 資料條上的跑道：只顯示管制員已經決定的跑道。班機剛進雷達、還在盤旋沒放行，
+ * 或在機門等待起飛還沒下令時，assignedRunway 只是生成當下的預設值，風向一轉就過時，所以顯示「—」。
+ */
+export function stripRunway(f: Flight): string {
+  if (f.phase === 'RADAR_INBOUND') return '—';
+  if (f.phase === 'HOLDING') return f.pendingRunway ?? '—';
+  if (f.phase === 'READY_DEP') return '—';
+  return f.assignedRunway;
 }

@@ -90,27 +90,32 @@ export function updateWind(ctx: SimContext, dt: number): void {
   }
 }
 
+/** 播報用的風：風向還在轉的時候報「轉向的目標」，風向牌最後停下的數字才會和播報一致。 */
+export function announcedWindDeg(w: { directionDeg: number; targetDeg: number }): number {
+  return w.targetDeg;
+}
+
 function windText(ctx: SimContext): string {
   const w = ctx.state.wind;
-  return `${fmtWindDeg(w.directionDeg)}° ${Math.round(w.speedKt)} 節`;
+  return `${fmtWindDeg(announcedWindDeg(w))}° ${Math.round(w.targetKt)} 節`;
 }
 
 function announceRecommendation(ctx: SimContext, rec: RunwayId): void {
   const w = ctx.state.wind;
   const other = otherRunway(rec);
-  const tw = Math.round(tailwindKt(w, other));
+  const tw = Math.round(tailwindKt({ directionDeg: w.targetDeg, speedKt: w.targetKt }, other));
   emitSound(ctx, 'windShift');
   pushRadio(
     ctx,
     'ATIS',
     `[ATIS] 風向轉為 ${windText(ctx)}，建議使用跑道 ${rec}（逆風）；跑道 ${other} 變成順風 ${tw} 節。`,
-    `${spokenWind(Math.round(w.directionDeg / 10) * 10, Math.round(w.speedKt))}, runway ${spokenRunway(rec)} in use.`,
+    `${spokenWind(Math.round(announcedWindDeg(w) / 10) * 10, Math.round(w.targetKt))}, runway ${spokenRunway(rec)} in use.`,
     'warn'
   );
   setCat(
     ctx,
     'alert',
-    `風轉到 ${fmtWindDeg(w.directionDeg)}° 了！現在迎著風的是 RWY ${rec}（逆風）。RWY ${other} 變成順風：起飛可能中止、降落滾行更長，盡量改用 RWY ${rec}。`,
+    `風正轉向 ${fmtWindDeg(announcedWindDeg(w))}°！迎著風的是 RWY ${rec}（逆風）。RWY ${other} 變成順風：起飛可能中止、降落滾行更長，盡量改用 RWY ${rec}。`,
     7.5
   );
 }

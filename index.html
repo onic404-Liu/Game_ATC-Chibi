@@ -28,7 +28,7 @@
             <div class="wood-plaque">
               <span class="plaque-icon">⏳</span>
               <div class="plaque-body">
-                <span class="plaque-label">STAGE 1</span>
+                <span id="hud-stage-label" class="plaque-label">STAGE 1</span>
                 <strong id="hud-timer" class="plaque-value">03:30</strong>
               </div>
             </div>
@@ -98,11 +98,11 @@
             <canvas id="radar-canvas" width="112" height="112" aria-label="區域雷達"></canvas>
             <img class="radar-bezel-overlay" src="assets/ui_radar_bezel.png" alt="" aria-hidden="true" />
           </div>
-          <button id="btn-tuning" type="button" class="tuning-launch-btn" title="開啟遊戲參數即時調校面板 (快捷鍵 T)">
+          <button id="btn-tuning" type="button" class="tuning-launch-btn" hidden title="開啟遊戲參數即時調校面板 (快捷鍵 T)">
             🎛️ <span>參數調校</span>
             <span id="badge-tuning-count" class="tuning-count-pill" hidden>0</span>
           </button>
-          <button id="btn-nofail" type="button" class="tuning-launch-btn nofail-btn" title="不會失敗模式：壓力爆表也不會結束關卡">
+          <button id="btn-nofail" type="button" class="tuning-launch-btn nofail-btn" hidden title="不會失敗模式：壓力爆表也不會結束關卡">
             🛡️ <span>不會失敗：關</span>
           </button>
         </aside>
@@ -168,12 +168,32 @@
           <div id="command-grid" class="command-grid"></div>
         </section>
       </aside>
+
+      <!-- Title screen + stage select (covers the whole stage until a stage is chosen) -->
+      <div id="title-screen" class="title-screen">
+        <div class="title-clouds" aria-hidden="true"><i></i><i></i><i></i></div>
+        <section id="title-home" class="title-view">
+          <img class="title-cat" src="assets/cat_happy.png" alt="貓咪管制教官" />
+          <p class="title-kicker">CHIBI AIR TRAFFIC CONTROL</p>
+          <h1 class="title-logo">Q版海島航管</h1>
+          <p class="title-sub">當一天海島塔台的管制員：讓每一班飛機安全、準時地降落、停靠、再起飛。</p>
+          <div class="title-actions">
+            <button id="title-start" type="button" class="title-btn primary">開始遊戲</button>
+            <button id="title-help" type="button" class="title-btn">操作說明</button>
+          </div>
+        </section>
+        <section id="title-select" class="title-view" hidden>
+          <h2 class="select-heading">選擇關卡</h2>
+          <div id="stage-cards" class="stage-cards"></div>
+          <button id="select-back" type="button" class="title-btn small">← 回標題</button>
+        </section>
+      </div>
     </div>
 
     <!-- Help Modal Dialog -->
     <dialog id="help-dialog" aria-labelledby="help-dialog-title" closedby="any">
       <div class="modal-card">
-        <h1 id="help-dialog-title">🐱 貓咪教官塔台手冊 (Stage 1)</h1>
+        <h1 id="help-dialog-title">🐱 貓咪教官塔台手冊</h1>
         <div class="modal-body">
           <ul>
             <li><strong>流程：</strong>選飛機（點地圖、資料條或雷達光點）→ 旁邊選單核准進場 → 落地後指定停機門 → 整備完成後「後推滑行」→ 到跑道頭「核准起飛」。資料條的綠色「👉 輪到你」會告訴你下一步。</li>
@@ -181,8 +201,7 @@
             <li><strong>放行＝預約：</strong>盤旋中核准進場後，飛機繞到旗子（離場點）才離開盤旋；前機太近會多繞一圈。</li>
             <li><strong>★ 同色停機門：</strong>落地後要自己指定機門（<code>G1●</code>金 / <code>G2▲</code>藍 / <code>G3■</code>綠 / <code>G4◆</code>紅），選同色門整備減半、分數雙倍。</li>
             <li><strong>壓力：</strong>讓飛機等太久、重飛、順風中止都會增加壓力，爆表就失敗。跑道一次只給一架使用，也不會超車。</li>
-            <li><strong>🎛️ 參數即時調校 (快捷鍵 <code>T</code>)：</strong>可即時調整遊戲速度、機速、計分與壓力。</li>
-            <li><strong>快捷鍵：</strong><code>Space</code> 戰術暫停、<code>1～4</code> 執行選單指令、<code>T</code> 開關參數調校面板。</li>
+            <li><strong>快捷鍵：</strong><code>Space</code> 戰術暫停、<code>1～4</code> 執行選單指令、</li>
           </ul>
           <div class="help-tutorial">
             <button id="btn-tutorial-replay" type="button" class="modal-btn">🐱 重看新手引導（會重新開始本關）</button>
@@ -190,6 +209,7 @@
           </div>
         </div>
         <form method="dialog" class="modal-actions">
+          <button type="submit" value="menu" class="modal-btn">回選關</button>
           <button type="submit" class="modal-btn primary" autofocus>了解，開始管制！</button>
         </form>
       </div>
@@ -208,7 +228,9 @@
         <p id="result-subtitle" class="result-subtitle"></p>
         <div id="result-stats" class="result-stats"></div>
         <form method="dialog" class="modal-actions">
-          <button id="btn-play-again" type="submit" value="replay" class="modal-btn primary" autofocus>再挑戰一次 Stage 1</button>
+          <button id="btn-menu" type="submit" value="menu" class="modal-btn">回選關</button>
+          <button id="btn-next-stage" type="submit" value="next" class="modal-btn" hidden>下一關 ▶</button>
+          <button id="btn-play-again" type="submit" value="replay" class="modal-btn primary" autofocus>再挑戰一次</button>
         </form>
       </div>
     </dialog>

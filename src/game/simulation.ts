@@ -22,7 +22,7 @@ export type { SimCallbacks, SoundCue } from './sim/types';
  */
 export class AtcSimulation implements SimContext {
   public state: GameState;
-  public readonly stage: StageDef;
+  public stage: StageDef;
   public tuning: GameTuning;
   public readonly callbacks: SimCallbacks;
 
@@ -43,6 +43,14 @@ export class AtcSimulation implements SimContext {
 
   public reset(): void {
     this.state = createFreshState(this.tuning, this.nextSeed());
+    // 調校面板沒動過時間長度，就用關卡自己的長度
+    if (this.tuning.stageDurationSec === DEFAULT_TUNING.stageDurationSec) this.state.stageTimeRemaining = this.stage.duration;
+  }
+
+  /** 換關並重新開局。 */
+  public setStage(stage: StageDef): void {
+    this.stage = stage;
+    this.reset();
   }
 
   public getSpeedTierMultiplier(): number {
