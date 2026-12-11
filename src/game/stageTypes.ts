@@ -33,7 +33,6 @@ export interface StageDef {
   /** 本關關閉（維修中）的機門。 */
   closedGates?: GateId[];
   duration: number;
-  targets: [number, number, number]; // 1 / 2 / 3 star score thresholds
   spawns: SpawnSpec[];
   events: StageScriptEvent[];
 }

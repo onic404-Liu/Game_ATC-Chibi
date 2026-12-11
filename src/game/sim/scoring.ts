@@ -94,7 +94,7 @@ export function raiseStress(
 ): void {
   if (amount <= 0) return;
   const { state, callbacks } = ctx;
-  state.stress = Math.min(100, state.stress + amount);
+  state.stress = Math.min(100, state.stress + amount); // 壓力只是提示，滿了也不會失敗
   state.report.stressAdded[source] += amount;
   const event: StressEvent = {
     at: state.elapsedTime,
@@ -104,6 +104,9 @@ export function raiseStress(
     detail: who?.detail,
   };
   state.report.stressLog.push(event);
+  if (who?.flight && !state.report.delayedFlights[who.flight.id]) {
+    state.report.delayedFlights[who.flight.id] = { callsign: who.flight.callsign, source, at: state.elapsedTime, detail: who.detail };
+  }
   trackPeak(ctx);
   callbacks.onStress?.(event);
 }

@@ -233,6 +233,13 @@ export interface StressEvent {
   detail?: string; // 補充原因，例如重飛原因「跑道佔用中」
 }
 
+export interface DelayedFlight {
+  callsign: string;
+  source: StressSource;
+  at: number; // 第一次誤點的時刻（elapsed seconds）
+  detail?: string;
+}
+
 export interface ReportState {
   stressLog: StressEvent[];
   stressAdded: Record<StressSource, number>;
@@ -240,6 +247,10 @@ export interface ReportState {
   peakStress: number;
   peakStressAt: number; // elapsed seconds
   forcedGoAroundReasons: Record<string, number>;
+  /** 誤點班機：第一次因等太久／重飛／中止起飛而加壓力的班機（準點率的依據）。 */
+  delayedFlights: Record<string, DelayedFlight>;
+  /** 到目前為止出現過的班機 id（準點率的分母）。 */
+  seenFlights: Record<string, true>;
   tailwindOps: number;
   takeoffAborts: number;
 }
@@ -248,12 +259,10 @@ export interface GameState {
   stageTimeRemaining: number; // counts down from 210
   elapsedTime: number;
   score: number;
-  targetScore: number;
   combo: number;
   stress: number; // 0..100
   isPaused: boolean;
-  simSpeed: 1 | 2 | 3;
-  isGameOver: boolean;
+  simSpeed: 0.5 | 1 | 2 | 3;
   isVictory: boolean;
   selectedFlightId: string | null;
   wind: WindState;

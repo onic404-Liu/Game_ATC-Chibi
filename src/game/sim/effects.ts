@@ -48,7 +48,7 @@ export function updateEffects(ctx: SimContext, dt: number, msgDt: number): void 
 
   if (ctx.state.catMessageTimer > 0) {
     ctx.state.catMessageTimer -= msgDt;
-    if (ctx.state.catMessageTimer <= 0 && !ctx.state.isGameOver && !ctx.state.isVictory) {
+    if (ctx.state.catMessageTimer <= 0 && !ctx.state.isVictory) {
       ctx.state.catMood = 'normal';
     }
   }

@@ -7,6 +7,7 @@ import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
 import { DEV_MODE, stageFromUrl } from './devMode';
 import { DEFAULT_TUNING, GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES } from './game/stages';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
@@ -63,7 +64,6 @@ if (import.meta.env.DEV) (window as unknown as { __sim: AtcSimulation }).__sim =
 // DOM references
 const islandCanvas = document.getElementById('island-canvas') as HTMLCanvasElement;
 const radarCanvas = document.getElementById('radar-canvas') as HTMLCanvasElement;
-const pauseBadge = document.getElementById('pause-badge') as HTMLDivElement;
 
 const hudTimer = document.getElementById('hud-timer') as HTMLElement;
 const hudScore = document.getElementById('hud-score') as HTMLElement;
@@ -94,19 +94,16 @@ const selectedHeader = document.getElementById('selected-header') as HTMLDivElem
 const commandGrid = document.getElementById('command-grid') as HTMLDivElement;
 const flightMenu = new FlightMenu(document.getElementById('flight-menu') as HTMLElement);
 
-const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
-const btnNoFail = document.getElementById('btn-nofail') as HTMLButtonElement;
 const btnTuning = document.getElementById('btn-tuning') as HTMLButtonElement;
 const badgeTuningCount = document.getElementById('badge-tuning-count') as HTMLSpanElement;
 const tuningHost = document.getElementById('tuning-panel-host') as HTMLElement;
 const btnZoom = document.getElementById('btn-zoom') as HTMLButtonElement;
 const btnFast = document.getElementById('btn-fast') as HTMLButtonElement;
 
-const badgePause = document.getElementById('badge-pause') as HTMLSpanElement;
 const badgeSpeed = document.getElementById('badge-speed') as HTMLSpanElement;
 const badgeAudio = document.getElementById('badge-audio') as HTMLSpanElement;
 const badgeFast = document.getElementById('badge-fast') as HTMLSpanElement;
@@ -134,9 +131,6 @@ function applyTuning(next: GameTuning): void {
   sound.speechCooldownMs = next.radioCooldownSec * 1000;
   if (DEV_MODE) saveTuning(next);
   updateTuningBadge(next);
-  btnNoFail.classList.toggle('is-on', next.noFail);
-  const nfLabel = btnNoFail.querySelector('span');
-  if (nfLabel) nfLabel.textContent = next.noFail ? '不會失敗：開' : '不會失敗：關';
   lastUiFingerprint = '';
 }
 
@@ -174,12 +168,6 @@ const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
 });
 updateTuningBadge(sim.tuning);
 btnTuning.hidden = !DEV_MODE;
-btnNoFail.hidden = !DEV_MODE;
-if (DEV_MODE && sim.tuning.noFail) {
-  btnNoFail.classList.add('is-on');
-  const nf0 = btnNoFail.querySelector('span');
-  if (nf0) nf0.textContent = '不會失敗：開';
-}
 
 // Pre-mount all 4 cat mood portraits and 3 stress face icons at startup so switching moods
 // toggles `.hidden` cleanly without re-fetching images mid-session.
@@ -326,12 +314,6 @@ radarCanvas.addEventListener('click', (e) => {
 });
 radarCanvas.style.cursor = 'pointer';
 
-btnPause.addEventListener('click', () => {
-  if (tutorial.active) return; // 引導中由引導控制暫停
-  sim.togglePause();
-  lastUiFingerprint = '';
-});
-
 btnRestart.addEventListener('click', () => {
   sound.play('click');
   if (tutorial.active) {
@@ -380,13 +362,6 @@ btnHelp.addEventListener('click', () => {
   lastUiFingerprint = '';
 });
 
-btnNoFail.addEventListener('click', () => {
-  sound.play('click');
-  const next = { ...sim.tuning, noFail: !sim.tuning.noFail };
-  applyTuning(next);
-  tuningPanel.setTuning(next);
-});
-
 btnTuning.addEventListener('click', () => {
   sound.play('click');
   const open = tuningPanel.toggle();
@@ -397,6 +372,10 @@ helpDialog.addEventListener('close', () => {
   const val = helpDialog.returnValue;
   helpDialog.returnValue = '';
   if (val === 'menu') goToStageSelect();
+  else if (!tutorial.active && !titleScreen.visible) {
+    sim.state.isPaused = false; // 打開說明時會自動暫停，關掉就繼續
+    lastUiFingerprint = '';
+  }
 });
 
 resultDialog.addEventListener('close', () => {
@@ -409,7 +388,7 @@ resultDialog.addEventListener('close', () => {
   } else if (val === 'menu') goToStageSelect();
 });
 
-// Keyboard shortcuts: Space pause, 1-4 execute context command, T toggle tuning panel
+// Keyboard shortcuts: 1-4 execute context command; T toggles the tuning panel (dev only)
 window.addEventListener('keydown', (e) => {
   if (helpDialog.open || resultDialog.open || titleScreen.visible) return;
   const target = e.target as HTMLElement | null;
@@ -423,12 +402,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'Space') {
-    e.preventDefault();
-    if (tutorial.active) return;
-    sim.togglePause();
-    lastUiFingerprint = '';
-  } else if (DEV_MODE && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (DEV_MODE && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
     const open = tuningPanel.toggle();
@@ -524,8 +498,9 @@ function syncDomHud(): void {
 
   // Always update crisp clock / score / stress numbers
   hudTimer.textContent = formatTime(st.stageTimeRemaining);
-  hudScore.textContent = `${st.score.toLocaleString()} / ${st.targetScore.toLocaleString()}`;
-  hudCombo.textContent = `COMBO x${st.combo}`;
+  const pun = computePunctuality(st);
+  hudScore.textContent = `${pun.onTime} / ${pun.total}`;
+  hudCombo.textContent = `連段 x${st.combo} · ${st.score.toLocaleString()}分`;
 
   const stressInt = Math.round(st.stress);
   hudStressPct.textContent = `${stressInt}%`;
@@ -540,10 +515,6 @@ function syncDomHud(): void {
     }
   }
 
-  pauseBadge.hidden = !st.isPaused;
-  badgePause.hidden = !st.isPaused;
-  btnPause.classList.toggle('is-active', st.isPaused);
-  btnPause.classList.toggle('show-play', st.isPaused);
 
   const effSpeed = sim.getEffectiveTimeScale();
   const speedTxt = `${Number(effSpeed.toFixed(2))}x`;
@@ -585,7 +556,7 @@ function syncDomHud(): void {
   }
 
   // Show end-of-stage modal once
-  if ((st.isVictory || st.isGameOver) && !resultShown) {
+  if (st.isVictory && !resultShown) {
     resultShown = true;
     showResultModal();
   }
@@ -757,38 +728,27 @@ function renderCommandDeck(): void {
 
 function showResultModal(): void {
   const st = sim.state;
-  const t3 = sim.tuning.targetScore3Star;
-  const t2 = Math.round((t3 * sim.stage.targets[1]) / sim.stage.targets[2]);
-  const t1 = Math.round((t3 * sim.stage.targets[0]) / sim.stage.targets[2]);
-  const stars =
-    st.isGameOver
-      ? 0
-      : st.score >= t3
-      ? 3
-      : st.score >= t2
-      ? 2
-      : st.score >= t1
-      ? 1
-      : 0;
+  const pun = computePunctuality(st);
 
   attachCatFallback(resultCat);
-  resultCat.src = catImgs[st.isVictory ? 'victory' : 'alert'].src;
-  resultTitle.textContent = st.isVictory ? `🎉 ${sim.stage.title} 執勤圓滿達成！` : '💦 塔台壓力過高';
+  resultCat.src = catImgs[pun.rank === 'C' ? 'alert' : 'victory'].src;
+  resultTitle.textContent = `🎉 ${sim.stage.title} 執勤結束！`;
   resultStars.textContent = '';
-  for (let i = 0; i < 3; i++) {
-    const star = document.createElement('span');
-    star.className = 'result-star' + (i < stars ? ' is-full' : '');
-    resultStars.appendChild(star);
-  }
-  recordResult(sim.stage.id, stars, st.isVictory);
+  const badge = document.createElement('span');
+  badge.className = `result-rank rank-${pun.rank}`;
+  badge.textContent = pun.rank;
+  resultStars.appendChild(badge);
+  recordResult(sim.stage.id, pun.rank);
   const nextStage = STAGES[STAGES.findIndex((x) => x.id === sim.stage.id) + 1];
-  (document.getElementById('btn-next-stage') as HTMLElement).hidden = !(st.isVictory && nextStage);
-  (document.getElementById('result-trophy') as HTMLElement).hidden = !st.isVictory;
-  (document.getElementById('result-seal') as HTMLElement).hidden = stars < 3;
-  resultStars.setAttribute('aria-label', `${stars} 顆星`);
-  resultSubtitle.textContent = st.isVictory
-    ? `最終得分 ${st.score.toLocaleString()} 分！海島機場在你的指揮下順暢無比！`
-    : '塔台壓力達到 100%，別氣餒，提早推出同色門班機再試一次！';
+  (document.getElementById('btn-next-stage') as HTMLElement).hidden = !nextStage;
+  (document.getElementById('result-trophy') as HTMLElement).hidden = pun.rank === 'C';
+  (document.getElementById('result-seal') as HTMLElement).hidden = pun.rank !== 'S';
+  resultStars.setAttribute('aria-label', `準點評等 ${pun.rank}`);
+  const pct = Math.round(pun.ratio * 100);
+  resultSubtitle.textContent =
+    pun.late === 0
+      ? `全部 ${pun.total} 班都準點，準點率 100%！附加分 ${st.score.toLocaleString()}。`
+      : `${pun.total} 班裡有 ${pun.onTime} 班準點，準點率 ${pct}%。附加分 ${st.score.toLocaleString()}。`;
 
   resultStats.innerHTML = `
     <div>成功降落：<strong>${st.stats.landings} 架</strong></div>

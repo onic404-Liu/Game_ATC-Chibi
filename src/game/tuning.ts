@@ -59,7 +59,6 @@ export interface GameTuning {
   radioSpeechRate: number;
   radioCooldownSec: number;
   messagesUseRealTime: boolean;
-  noFail: boolean;
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: number;
@@ -84,7 +83,6 @@ export interface GameTuning {
   comboStepBonus: number;
   maxCombo: number;
   vipScoreMult: number;
-  targetScore3Star: number;
   clickHitRadiusPx: number;
   islandZoomScale: number;
 
@@ -161,7 +159,6 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   radioSpeechRate: 1.0,
   radioCooldownSec: 2.4,
   messagesUseRealTime: false,
-  noFail: false,
 
   // 6. Safety, Stress, Scoring & Controls
   airSeparationPx: 52,
@@ -186,7 +183,6 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   comboStepBonus: 0.15,
   maxCombo: 8,
   vipScoreMult: 2.0,
-  targetScore3Star: 2200,
   clickHitRadiusPx: 42,
   islandZoomScale: 1.24,
 
@@ -304,7 +300,6 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'radioCooldownSec', category: 'messages', label: '英語語音播報最短間隔', min: 0.3, max: 10.0, step: 0.1, unit: '秒' },
   { kind: 'boolean', key: 'messagesUseRealTime', category: 'messages', label: '倍速快轉時訊息維持原速秒數' },
 
-  { kind: 'boolean', key: 'noFail', category: 'balance', label: '不會失敗模式 (壓力爆表也不結束，持續測試)' },
 
   // 6. balance
   { kind: 'number', key: 'airSeparationPx', category: 'balance', label: '空中進場防撞安全間距', section: '防撞與氣象安全判定', min: 16, max: 120, step: 2, unit: 'px' },
@@ -343,7 +338,6 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'comboStepBonus', category: 'balance', label: '每層 Combo 分數加成', min: 0.0, max: 0.5, step: 0.01, unit: '倍率' },
   { kind: 'number', key: 'maxCombo', category: 'balance', label: 'Combo 倍率上限', min: 1, max: 20, step: 1, unit: 'x' },
   { kind: 'number', key: 'vipScoreMult', category: 'balance', label: 'VIP 專機得分倍率', min: 1.0, max: 5.0, step: 0.5, unit: 'x' },
-  { kind: 'number', key: 'targetScore3Star', category: 'balance', label: '三星通關目標分數', min: 500, max: 8000, step: 100, unit: '分' },
   { kind: 'number', key: 'clickHitRadiusPx', category: 'balance', label: '點選飛機感應半徑', min: 20, max: 85, step: 2, unit: 'px' },
   { kind: 'number', key: 'islandZoomScale', category: 'balance', label: '海島近景縮放倍率', min: 1.05, max: 1.8, step: 0.02, unit: 'x' },
 ];

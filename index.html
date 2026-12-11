@@ -19,9 +19,6 @@
       <main class="viewport-area">
         <canvas id="island-canvas" aria-label="海島機場主畫面"></canvas>
 
-        <!-- Pause Banner Overlay (non-blocking indicator when paused) -->
-        <div id="pause-badge" class="pause-badge" hidden>⏸ 戰術暫停中 — 仍可點選班機預先下令（按 Space 繼續）</div>
-
         <!-- Top-Left Wooden Plaques + 5 Glossy Round Control Buttons -->
         <header class="hud-top-left">
           <div class="plaques-row">
@@ -36,8 +33,8 @@
             <div class="wood-plaque plaque-score">
               <span class="plaque-icon">⭐</span>
               <div class="plaque-body">
-                <span class="plaque-label">分數目標</span>
-                <strong id="hud-score" class="plaque-value">0 / 2,200</strong>
+                <span class="plaque-label">準點班機</span>
+                <strong id="hud-score" class="plaque-value">0 / 0</strong>
               </div>
               <span id="hud-combo" class="combo-pill">COMBO x1</span>
             </div>
@@ -59,11 +56,8 @@
           <div id="stress-toasts" class="stress-toasts" aria-live="polite"></div>
 
           <div class="candy-controls">
-            <button id="btn-pause" type="button" class="candy-btn has-sprite btn-sprite-pause" title="戰術暫停 (Space)">
-              <span id="badge-pause" class="btn-badge" hidden>▶</span>
-            </button>
             <button id="btn-restart" type="button" class="candy-btn has-sprite btn-sprite-restart" title="重新開始本關"></button>
-            <button id="btn-speed" type="button" class="candy-btn has-sprite btn-sprite-speed" title="切換倍速 (1x/2x/3x)">
+            <button id="btn-speed" type="button" class="candy-btn has-sprite btn-sprite-speed" title="切換倍速 (0.5x / 1x / 2x / 3x)">
               <span id="badge-speed" class="btn-badge">1x</span>
             </button>
             <button id="btn-audio" type="button" class="candy-btn has-sprite btn-sprite-audio" title="切換音效與語音">
@@ -102,9 +96,6 @@
             🎛️ <span>參數調校</span>
             <span id="badge-tuning-count" class="tuning-count-pill" hidden>0</span>
           </button>
-          <button id="btn-nofail" type="button" class="tuning-launch-btn nofail-btn" hidden title="不會失敗模式：壓力爆表也不會結束關卡">
-            🛡️ <span>不會失敗：關</span>
-          </button>
         </aside>
 
         <!-- Bottom-Left Cat ATC Mascot & Speech Bubble -->
@@ -135,7 +126,7 @@
         <!-- Bottom-Right Viewport Tools (Zoom + Quick Speed) -->
         <div class="viewport-tools">
           <button id="btn-zoom" type="button" class="candy-btn has-sprite btn-sprite-zoom" title="切換海島近景縮放"></button>
-          <button id="btn-fast" type="button" class="candy-btn has-sprite btn-sprite-speed" title="快速切換倍速">
+          <button id="btn-fast" type="button" class="candy-btn has-sprite btn-sprite-speed" title="快速切換倍速 (0.5x / 1x / 2x / 3x)">
             <span id="badge-fast" class="btn-badge">1x</span>
           </button>
         </div>
@@ -200,8 +191,8 @@
             <li><strong>逆風跑道：</strong>看右上風向牌，順著推薦的逆風跑道起降加分、較穩；順風會讓起飛可能中止、落地滑更久，≥15 節直接封鎖。</li>
             <li><strong>放行＝預約：</strong>盤旋中核准進場後，飛機繞到旗子（離場點）才離開盤旋；前機太近會多繞一圈。</li>
             <li><strong>★ 同色停機門：</strong>落地後要自己指定機門（<code>G1●</code>金 / <code>G2▲</code>藍 / <code>G3■</code>綠 / <code>G4◆</code>紅），選同色門整備減半、分數雙倍。</li>
-            <li><strong>壓力：</strong>讓飛機等太久、重飛、順風中止都會增加壓力，爆表就失敗。跑道一次只給一架使用，也不會超車。</li>
-            <li><strong>快捷鍵：</strong><code>Space</code> 戰術暫停、<code>1～4</code> 執行選單指令、</li>
+            <li><strong>準點評等（成績）：</strong>每班飛機只要沒等太久（盤旋、等機門指示、等推出、等放行）、沒被迫重飛、沒順風中止起飛，就算準點。結算依準點率給 S／A／B／C。壓力條只是提醒，滿了也不會失敗；連段與分數是附加分。</li>
+            <li><strong>快捷鍵：</strong><code>1～4</code> 執行選單指令。右下與左上的倍速鈕可切 0.5x（慢速，想仔細看時用）、1x、2x、3x。</li>
           </ul>
           <div class="help-tutorial">
             <button id="btn-tutorial-replay" type="button" class="modal-btn">🐱 重看新手引導（會重新開始本關）</button>

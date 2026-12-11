@@ -3,7 +3,6 @@ import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 export type { SpawnSpec, StageDef, StageScriptEvent } from './stageTypes';
 
 const STAGE_1_DURATION = 210; // 3:30
-const STAGE_1_TARGETS: [number, number, number] = [600, 1400, 2200];
 
 // 第 1 關：風向固定、只有一般班機。學會「核准進場 → 指定機門 → 後推 → 核准起飛」這條基本流程，
 // 同時在場最多約 6 架。轉風、雷雨、特殊班機留到後面的關卡。
@@ -46,7 +45,6 @@ export const STAGE_1: StageDef = {
   blurb: '海風穩定的早晨。學會核准進場、指定機門、核准起飛這條基本流程。',
   mechanics: ['進場與盤旋', '同色停機門', '逆風跑道'],
   duration: STAGE_1_DURATION,
-  targets: STAGE_1_TARGETS,
   spawns: STAGE_1_SPAWNS,
   events: STAGE_1_EVENTS,
 };

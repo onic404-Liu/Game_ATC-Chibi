@@ -14,7 +14,6 @@ export function applyTuningChange(ctx: SimContext, next: GameTuning): void {
       Math.min(next.stageDurationSec, ctx.state.stageTimeRemaining + (next.stageDurationSec - prev.stageDurationSec))
     );
   }
-  ctx.state.targetScore = next.targetScore3Star;
   ctx.state.thundercloud.radius = next.thunderRadiusPx;
 
   for (const f of ctx.state.flights) {

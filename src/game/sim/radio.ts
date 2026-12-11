@@ -109,8 +109,8 @@ function speechSec(spoken: string): number {
 /** 實際秒換成模擬秒：倍速時語音不會變快，所以延遲要跟著放大。 */
 function timeScale(ctx: SimContext): number {
   const t = ctx.tuning;
-  const tier = ctx.state.simSpeed === 2 ? t.speedPreset2 : ctx.state.simSpeed === 3 ? t.speedPreset3 : 1;
-  return Math.max(1, tier * t.baseTimeScale);
+  const tier = ctx.state.simSpeed === 2 ? t.speedPreset2 : ctx.state.simSpeed === 3 ? t.speedPreset3 : ctx.state.simSpeed;
+  return Math.max(0.5, tier * t.baseTimeScale);
 }
 
 /** 依到期時間排序插入（相同時間維持先進先出），避免較晚到期的項目擋住後來較早到期的項目。 */

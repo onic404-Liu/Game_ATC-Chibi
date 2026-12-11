@@ -74,7 +74,7 @@ export class TitleScreen {
       }
       const best = document.createElement('div');
       best.className = 'stage-card-best';
-      best.textContent = rec?.cleared ? `已通關 ${'★'.repeat(rec.stars)}${'☆'.repeat(3 - rec.stars)}` : unlocked ? '尚未通關' : '';
+      best.textContent = rec ? `最佳準點評等 ${rec.rank}` : unlocked ? '尚未通關' : '';
 
       card.append(num, title, blurb, tags, best);
       card.addEventListener('click', () => this.d.onStartStage(stage));
