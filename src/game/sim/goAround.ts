@@ -1,7 +1,8 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
 import { distance, GROUND_NODES, lerpAngle, sampleHoldingRacetrack } from '../map';
+import { Flight } from '../types';
 import { SimContext } from './types';
-import { pushExchange, emitSound } from './radio';
+import { pushExchange, emitSound, isCommandPending } from './radio';
 import { spokenCallsign } from './phraseology';
 import { addPopup, setCat } from './effects';
 import { raiseStress } from './scoring';
@@ -46,11 +47,50 @@ function bestMergeAngle(from: { x: number; y: number }, heading: number): number
   return best;
 }
 
+/**
+ * 重飛。塔台主動下令（voluntary）要等機師復誦完才拉起；
+ * 系統判定的強制重飛（跑道佔用、間距不足等）是機師自己發現危險，立刻執行。
+ */
 export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: boolean, reason: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
   if (!f) return;
   if (f.phase !== 'APPROACH' && f.phase !== 'FINAL') return;
 
+  const cs = spokenCallsign(f.callsign);
+  const why = REASON_SPOKEN[reason];
+  const exchange = {
+    sender: 'TWR',
+    callsign: f.callsign,
+    tower: {
+      text: voluntary ? `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}` : `[TWR] ${f.callsign}，重飛！${reason}。`,
+      spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
+    },
+    pilot: {
+      text: `[${f.callsign}] 復誦：重飛。`,
+      spoken: `Going around, ${cs}.`,
+    },
+    tone: 'warn' as const,
+  };
+  const action = `${f.callsign} 拉起爬升，回到盤旋區`;
+
+  if (!voluntary) {
+    executeGoAround(ctx, f, false, reason);
+    pushExchange(ctx, { ...exchange, action });
+    return;
+  }
+  if (isCommandPending(ctx, f.id, 'goaround')) return;
+  pushExchange(ctx, exchange, {
+    flightId: f.id,
+    key: 'goaround',
+    apply: () => {
+      if (f.phase !== 'APPROACH' && f.phase !== 'FINAL') return null;
+      executeGoAround(ctx, f, true, reason);
+      return action;
+    },
+  });
+}
+
+function executeGoAround(ctx: SimContext, f: Flight, voluntary: boolean, reason: string): void {
   f.phase = 'GO_AROUND';
   f.phaseTimer = 0;
   f.visualMood = 'sweat';
@@ -78,22 +118,6 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
 
   addPopup(ctx, f.pos, voluntary ? '主動重飛!' : '重飛! GO AROUND!', '#ff5b5b');
   emitSound(ctx, 'goAround');
-  const cs = spokenCallsign(f.callsign);
-  const why = REASON_SPOKEN[reason];
-  pushExchange(ctx, {
-    sender: 'TWR',
-    callsign: f.callsign,
-    tower: {
-      text: voluntary ? `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}` : `[TWR] ${f.callsign}，重飛！${reason}。`,
-      spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
-    },
-    pilot: {
-      text: `[${f.callsign}] 復誦：重飛。`,
-      spoken: `Going around, ${cs}.`,
-    },
-    action: `${f.callsign} 拉起爬升，回到盤旋區`,
-    tone: 'warn',
-  });
 }
 
 export function checkAirborneSafety(ctx: SimContext): void {

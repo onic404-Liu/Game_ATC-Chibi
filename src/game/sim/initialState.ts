@@ -220,6 +220,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
       },
     ],
     radioQueue: [],
+    pendingCommands: [],
     radioAge: 0,
     catMood: 'normal',
     catMessage: '海風穩定 090°！優先讓同色客機停進對應機門拿雙倍分！',

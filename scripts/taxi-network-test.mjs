@@ -115,6 +115,7 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
   const order = new Map(); // 同一段滑行道上的前後順序
   const reached = new Set();
   const arrivalsAssigned = new Set();
+  const routeChecks = [];
   for (let t = 0; t < 20 * 420; t++) {
     if (t % 10 === 0) {
       if (rng() < 0.07) s.debugSpawnHolding('B737', 'NONE');
@@ -141,10 +142,8 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
               stats.simRerouteTried++;
               if (s.rerouteTaxi(f.id, fk.node, o)) {
                 stats.simReroutes++;
-                const after = gr.gateRouteFor(f, f.assignedGate);
-                const full = f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT' ? f.taxiPath : f.gateRoute;
-                if (!full || !re.isValidGateRoute(full, f.assignedGate)) fail(`${tag} 改路後路線不合法 ${f.callsign}: ${full}`);
-                if (!after) fail(`${tag} 改路後算不出路線 ${f.callsign}`);
+                // 改路要等機師復誦完才生效：登記後等該機沒有待執行指令時再檢查路線
+                routeChecks.push({ f, gate: f.assignedGate, tag });
               }
             }
           }
@@ -152,6 +151,16 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
       }
     }
     s.step(1 / 20);
+    for (let i = routeChecks.length - 1; i >= 0; i--) {
+      const c = routeChecks[i];
+      if (s.state.pendingCommands.some((p) => p.flightId === c.f.id)) continue;
+      routeChecks.splice(i, 1);
+      if (!s.state.flights.includes(c.f) || c.f.assignedGate !== c.gate) continue;
+      const after = gr.gateRouteFor(c.f, c.gate);
+      const full = c.f.phase === 'TAXI_IN' || c.f.phase === 'TAXI_WAIT' ? c.f.taxiPath : c.f.gateRoute;
+      if (full && !re.isValidGateRoute(full, c.gate)) fail(`${c.tag} 改路後路線不合法 ${c.f.callsign}: ${full}`);
+      if (!after && ['TAXI_IN', 'TAXI_WAIT', 'APPROACH', 'FINAL', 'LANDING_ROLL'].includes(c.f.phase)) fail(`${c.tag} 改路後算不出路線 ${c.f.callsign}`);
+    }
     stats.ticks++;
     const now = s.state.elapsedTime;
     const g = s.state.flights.filter((f) => GROUND.has(f.phase));

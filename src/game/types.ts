@@ -180,6 +180,19 @@ export interface QueuedRadio {
   exchangeId: number;
 }
 
+/** 已下達、機師還在復誦的指令：復誦結束（due）時才執行 apply，飛機這時才開始動作。 */
+export interface PendingCommand {
+  due: number;
+  flightId: string;
+  callsign: string;
+  /** 去重鍵：同機同鍵的指令復誦中時，再下一次會被忽略。 */
+  key: string;
+  exchangeId: number;
+  tone: RadioMessage['tone'];
+  /** 執行指令；回傳「動作開始」紀錄，情況已變而無法執行則回傳 null。 */
+  apply: () => string | null;
+}
+
 export interface ThundercloudState {
   active: boolean;
   pos: Vec2;
@@ -249,6 +262,7 @@ export interface GameState {
   thundercloud: ThundercloudState;
   radioLog: RadioMessage[];
   radioQueue: QueuedRadio[];
+  pendingCommands: PendingCommand[];
   radioAge: number;
   catMood: CatMood;
   catMessage: string;
