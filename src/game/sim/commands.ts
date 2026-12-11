@@ -284,7 +284,9 @@ function gateCommands(ctx: SimContext, flight: Flight): CommandAction[] {
     const available = isGateAvailableFor(ctx, gid, flight.id);
     const holder = ctx.state.flights.find((o) => o.id === (gate.occupiedBy ?? gate.reservedBy));
     const matched = GATE_AIRLINE[gid] === flight.airline;
-    const subLabel = isCurrent
+    const subLabel = gate.closed
+      ? '整修關閉'
+      : isCurrent
       ? '目前目標'
       : !available
       ? `${holder?.callsign ?? '他機'} ${gate.occupiedBy ? '停靠中' : '預約中'}`

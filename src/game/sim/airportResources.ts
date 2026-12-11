@@ -12,7 +12,7 @@ import { setCat } from './effects';
 /** 機門此刻能不能指派給這架班機：沒有停著別架、也沒被別架預約。 */
 export function isGateAvailableFor(ctx: SimContext, gateId: GateId, flightId: string): boolean {
   const g = ctx.state.gates[gateId];
-  return g.occupiedBy === null && (g.reservedBy === null || g.reservedBy === flightId);
+  return !g.closed && g.occupiedBy === null && (g.reservedBy === null || g.reservedBy === flightId);
 }
 
 const GATE_ASSIGNABLE_PHASES = new Set(['HOLDING', 'APPROACH', 'FINAL', 'GO_AROUND', 'LANDING_ROLL', 'TAXI_IN', 'TAXI_WAIT']);

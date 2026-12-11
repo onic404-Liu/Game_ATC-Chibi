@@ -34,17 +34,23 @@ export class AtcSimulation implements SimContext {
     this.callbacks = callbacks;
     this.tuning = { ...initialTuning };
     this.fixedSeed = seed;
-    this.state = createFreshState(this.tuning, this.nextSeed());
+    this.state = this.freshState();
   }
 
   private nextSeed(): number {
     return this.fixedSeed ?? Math.floor(Math.random() * 0x100000000);
   }
 
-  public reset(): void {
-    this.state = createFreshState(this.tuning, this.nextSeed());
+  private freshState(): GameState {
+    const state = createFreshState(this.tuning, this.nextSeed());
     // 調校面板沒動過時間長度，就用關卡自己的長度
-    if (this.tuning.stageDurationSec === DEFAULT_TUNING.stageDurationSec) this.state.stageTimeRemaining = this.stage.duration;
+    if (this.tuning.stageDurationSec === DEFAULT_TUNING.stageDurationSec) state.stageTimeRemaining = this.stage.duration;
+    for (const g of this.stage.closedGates ?? []) state.gates[g].closed = true;
+    return state;
+  }
+
+  public reset(): void {
+    this.state = this.freshState();
   }
 
   /** 換關並重新開局。 */

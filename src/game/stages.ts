@@ -1,7 +1,9 @@
 // 關卡清單與通關進度（存在 localStorage，只記在這台瀏覽器）。
 import { STAGE_1, StageDef } from './stage1';
+import { STAGE_2 } from './stage2';
+import { STAGE_3 } from './stage3';
 
-export const STAGES: StageDef[] = [STAGE_1];
+export const STAGES: StageDef[] = [STAGE_1, STAGE_2, STAGE_3];
 
 const KEY = 'atc-chibi-progress-v1';
 

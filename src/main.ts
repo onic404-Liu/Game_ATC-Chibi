@@ -575,7 +575,7 @@ function syncDomHud(): void {
     st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
     st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}`).join('|'),
-    GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}`).join('|'),
+    GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}:${st.gates[g].closed ? 'x' : ''}`).join('|'),
   ].join('#');
 
   if (fp !== lastUiFingerprint) {
@@ -611,6 +611,8 @@ function renderGatesAndStrips(): void {
     btn.className = 'gate-pill';
     btn.style.setProperty('--gate-img', `var(--img-gate-${gate.airline})`);
     btn.classList.toggle('is-occupied', !!occFlight);
+    btn.classList.toggle('is-closed', !!gate.closed);
+    btn.disabled = !!gate.closed;
     btn.title = occFlight
       ? `點擊選取 ${occFlight.callsign}`
       : `點擊指派已選到場機前往 ${gid} (${info.nameZh}專屬門)`;
@@ -622,7 +624,7 @@ function renderGatesAndStrips(): void {
 
     const flSpan = document.createElement('span');
     flSpan.className = 'gate-pill-flight';
-    flSpan.textContent = occFlight ? occFlight.callsign : resFlight ? `→${resFlight.callsign}` : '空位';
+    flSpan.textContent = gate.closed ? '整修中' : occFlight ? occFlight.callsign : resFlight ? `→${resFlight.callsign}` : '空位';
 
     btn.append(idSpan, flSpan);
     btn.addEventListener('click', () => {
