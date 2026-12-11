@@ -158,7 +158,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   popupRiseSpeed: 26,
   radioHoldSec: 8.0,
   planeMoodSec: 3.5,
-  radioSpeechRate: 1.12,
+  radioSpeechRate: 1.0,
   radioCooldownSec: 2.4,
   messagesUseRealTime: false,
   noFail: false,

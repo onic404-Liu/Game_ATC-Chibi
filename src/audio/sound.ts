@@ -5,7 +5,7 @@ export type AudioMode = 'ALL' | 'SFX_ONLY' | 'MUTED';
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   public mode: AudioMode = 'ALL';
-  public speechRate = 1.12;
+  public speechRate = 1.0;
   /** 保留舊的調校欄位（相容），佇列播放不再使用冷卻。 */
   public speechCooldownMs = 2400;
   /** 訊息排隊超過這麼久還沒輪到就丟棄（過期不念）。 */
@@ -94,7 +94,15 @@ export class SoundEngine {
       if (all.length === 0) return;
       this.voicesLoaded = true;
       const en = all.filter((v) => v.lang.toLowerCase().startsWith('en'));
-      const rank = (v: SpeechSynthesisVoice) => (v.lang === 'en-US' ? 0 : v.lang === 'en-GB' ? 1 : 2) + (v.localService ? 0 : 0.5);
+      // 排序：自然/神經網路語音最優先，其次 Google、系統高品質語音；新奇或機器人聲音排最後。
+      const rank = (v: SpeechSynthesisVoice) => {
+        let r = v.lang === 'en-US' ? 0 : v.lang === 'en-GB' ? 0.6 : v.lang === 'en-AU' ? 1 : 1.5;
+        if (/natural|neural|online/i.test(v.name)) r -= 4;
+        else if (/google/i.test(v.name)) r -= 2.5;
+        else if (/premium|enhanced|siri|samantha|daniel|alex|karen|aria|guy|jenny|ryan/i.test(v.name)) r -= 2;
+        if (/espeak|zarvox|bells|bad news|bahh|boing|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|albert|fred|junior|kathy|ralph|deranged|hysterical|pipe/i.test(v.name)) r += 10;
+        return r;
+      };
       this.englishVoices = en.sort((a, b) => rank(a) - rank(b));
     };
     load();
@@ -124,16 +132,24 @@ export class SoundEngine {
       const voices = this.englishVoices;
       if (voices.length > 0) {
         // 塔台與機師盡量用不同聲音；只有一個語音時用音高區分。
-        utter.voice = item.role === 'pilot' && voices.length > 1 ? voices[1] : voices[0];
+        const towerVoice = voices[0];
+        const pilotVoice = voices.find((v) => v.name !== towerVoice.name && v.lang === towerVoice.lang) ?? voices.find((v) => v.name !== towerVoice.name) ?? towerVoice;
+        utter.voice = item.role === 'pilot' ? pilotVoice : towerVoice;
         utter.lang = utter.voice.lang;
       }
       utter.rate = this.speechRate;
-      utter.pitch = item.role === 'pilot' ? 1.2 : item.role === 'tower' ? 0.92 : 1.0;
+      // 兩個聲音不同時音高只微調；同一聲音時拉開差距以區分塔台與機師。
+      const sameVoice = voices.length < 2;
+      utter.pitch = item.role === 'pilot' ? (sameVoice ? 1.2 : 1.05) : item.role === 'tower' ? (sameVoice ? 0.92 : 0.95) : 1.0;
       utter.volume = 0.45;
       this.speaking = true;
+      let finished = false;
       const done = () => {
+        if (finished) return;
+        finished = true;
         if (this.speechTimer) clearTimeout(this.speechTimer);
         this.speechTimer = null;
+        this.radioKey(false);
         this.speaking = false;
         this.pumpSpeech();
       };
@@ -142,11 +158,22 @@ export class SoundEngine {
       // 保險：onend 沒觸發時（部分瀏覽器的已知問題）自行前進。
       const words = item.text.split(/\s+/).length;
       this.speechTimer = setTimeout(done, (1500 + (words * 420) / this.speechRate) * 1.8);
+      // 開口前先「喀」一聲模擬按下通話鍵；念完再一聲放開。
+      this.radioKey(true);
       window.speechSynthesis.speak(utter);
     } catch {
       this.speaking = false;
       // Gracefully ignore speech synthesis errors in restricted environments
     }
+  }
+
+  /** 無線電按鍵聲：短促帶通雜訊 + 低頻「喀」。press=true 為按下，false 為放開。 */
+  private radioKey(press: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseSweep(ctx, now, press ? 0.07 : 0.05, press ? 0.05 : 0.035);
+    this.tone(ctx, press ? 1200 : 900, 'square', now, 0.02, 0.025);
   }
 
   public play(cue: SoundCue): void {
