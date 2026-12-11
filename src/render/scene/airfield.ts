@@ -41,37 +41,53 @@ const NEW_LANES: string[][] = [
   ['TX_G4', 'B_G4', 'G4'],
 ];
 
+/** 與底圖一致的滑行道配色（取自 island_airport.png 的柏油與黃色標線）。 */
+const TAXI_STYLE = {
+  shadow: 'rgba(30, 60, 20, 0.18)',
+  edge: '#46464a',
+  surface: '#6b6b6e',
+  centre: '#ecbf45',
+  width: 11.5,
+  cornerRadius: 11,
+} as const;
+
+/** 折線轉角用圓弧連接（與底圖的圓角滑行道一致），不再是尖角或原地折返。 */
+function roundedPath(ctx: CanvasRenderingContext2D, pts: Vec2[], radius: number): void {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    ctx.arcTo(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, radius);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
 function drawExtraTaxiways(ctx: CanvasRenderingContext2D): void {
   const N = GROUND_NODES;
   const lanes = NEW_LANES.map((ids) => ids.map((id) => N[id].pos));
   // 機門前的接駁道只畫 TX→B 這一段（B→機門那段本來就是機坪停機線）
   const links = lanes.slice(1, 4).concat(lanes.slice(4).map((l) => l.slice(0, 2)));
   const paths = [lanes[0], ...links];
-  const trace = (pts: Vec2[]) => {
-    ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-  };
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  // 與底圖一致的柔和柏油：淡淡的陰影、深灰邊、中灰路面、黃色虛線中心線
-  for (const [w, color, dy] of [
-    [15, 'rgba(30, 60, 20, 0.22)', 2.5],
-    [13.5, '#4a5262', 0],
-    [10.5, '#68728a', 0],
-  ] as const) {
+  const { width, cornerRadius } = TAXI_STYLE;
+  const stroke = (w: number, color: string, dy = 0, dash: number[] = []) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = w;
+    ctx.setLineDash(dash);
     ctx.save();
     ctx.translate(0, dy);
-    for (const pts of paths) trace(pts);
+    for (const pts of paths) {
+      roundedPath(ctx, pts, cornerRadius);
+      ctx.stroke();
+    }
     ctx.restore();
-  }
-  ctx.strokeStyle = '#ffd659';
-  ctx.lineWidth = 1.3;
-  ctx.setLineDash([6, 5]);
-  for (const pts of paths) trace(pts);
+  };
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  stroke(width + 3, TAXI_STYLE.shadow, 2);
+  stroke(width + 2.2, TAXI_STYLE.edge);
+  stroke(width, TAXI_STYLE.surface);
+  stroke(1.5, TAXI_STYLE.centre, 0, [6, 4.5]);
   ctx.restore();
 }
 
