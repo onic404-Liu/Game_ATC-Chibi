@@ -11,15 +11,14 @@ import { stepGroundTaxi } from './taxi';
 import {
   ABORT_DECEL,
   ABORT_EXIT_SPEED,
-  advanceAlongHeading,
-  angleDiff,
   approachSpeed,
+  followCurve,
   LINEUP_AHEAD_PX,
+  RUNWAY_CORNER_PX,
+  RUNWAY_CORNER_SPEED,
+  sampleCornerCurve,
   LINEUP_SPEED,
-  TAXI_ACCEL,
   TAXI_DECEL,
-  TAXI_SLOW_TURN_ERR,
-  TAXI_TURN_RATE,
   turnToward,
 } from './kinematics';
 import { gateRouteFor } from './gateRoute';
@@ -35,11 +34,15 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
   const { dt } = env;
   f.phaseTimer += dt;
   const endNodeId = f.assignedRunway === '09' ? 'RWY_C3' : 'RWY_C2';
-  const endPos = GROUND_NODES[endNodeId].pos;
+  const nodePos = GROUND_NODES[endNodeId].pos;
   const from = f.rollFrom ?? f.pos;
-  const L = Math.max(1, distance(from, endPos));
-  const dirX = (endPos.x - from.x) / L;
-  const dirY = (endPos.y - from.y) / L;
+  const L0 = Math.max(1, distance(from, nodePos));
+  const dirX = (nodePos.x - from.x) / L0;
+  const dirY = (nodePos.y - from.y) / L0;
+  // 滾行提早 K 結束，接一段圓弧轉進出口連接道（不在節點上原地轉彎）
+  const K = Math.min(RUNWAY_CORNER_PX, L0 * 0.5);
+  const endPos = { x: nodePos.x - dirX * K, y: nodePos.y - dirY * K };
+  const L = Math.max(1, L0 - K);
   const s0 = f.rollS ?? 0;
   const rem = L - s0;
 
@@ -77,6 +80,11 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
     f.pos = { ...endPos };
     f.currentTaxiNode = endNodeId;
     f.phase = 'TAXI_IN';
+    const nextId = (f.assignedGate ? gateRoute?.nodes ?? planGroundRoute(waitNode, f.assignedGate) : [waitNode]).find((id) => id !== endNodeId) ?? waitNode;
+    const np = GROUND_NODES[nextId].pos;
+    const cl = Math.max(1, distance(nodePos, np));
+    const exitPt = { x: nodePos.x + ((np.x - nodePos.x) / cl) * K, y: nodePos.y + ((np.y - nodePos.y) / cl) * K };
+    f.waypoints = sampleCornerCurve(endPos, nodePos, exitPt, 8);
     if (f.assignedGate) {
       f.taxiPath = gateRoute?.nodes ?? planGroundRoute(waitNode, f.assignedGate);
       f.gateRoute = null;
@@ -92,8 +100,9 @@ export function stepLandingRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
 
 export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec } = env;
-  stepGroundTaxi(ctx, f, dt);
-  if (f.taxiPath.length === 0 && f.assignedGate === null) {
+  if (f.waypoints.length > 0) followCurve(f, RUNWAY_CORNER_SPEED, dt);
+  else stepGroundTaxi(ctx, f, dt);
+  if (f.waypoints.length === 0 && f.taxiPath.length === 0 && f.assignedGate === null) {
     // 走到等待點仍沒有機門：停下來等指示
     f.phase = 'TAXI_WAIT';
     f.waitTimer = 0;
@@ -114,7 +123,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     }
     return;
   }
-  if (f.taxiPath.length === 0) {
+  if (f.waypoints.length === 0 && f.taxiPath.length === 0) {
     const gateId = (f.taxiTargetNode as GateId) ?? 'G1';
     const gate = ctx.state.gates[gateId];
     gate.occupiedBy = f.id;
@@ -311,20 +320,9 @@ export function stepTakeoffRoll(ctx: SimContext, f: Flight, env: PhaseEnv): void
     return;
   }
 
-  // 對正跑道：從等待線沿連接道滑上跑道、轉向跑道方向（慢速、航向有角速度上限），不瞬移
+  // 對正跑道：從等待線沿圓弧連續轉入跑道（航向有角速度上限、速度不降到近乎停住），不瞬移不原地迴轉
   if (f.waypoints.length > 0) {
-    const tgt = f.waypoints[0];
-    const isLast = f.waypoints.length === 1;
-    const err = Math.abs(angleDiff(f.heading, Math.atan2(tgt.y - f.pos.y, tgt.x - f.pos.x)));
-    const want = err > TAXI_SLOW_TURN_ERR ? LINEUP_SPEED * 0.6 : LINEUP_SPEED;
-    const v = approachSpeed(f.gspeed ?? 0, want, TAXI_ACCEL * 0.5, TAXI_DECEL, dt);
-    f.gspeed = v;
-    f.heading = turnToward(f.heading, Math.atan2(tgt.y - f.pos.y, tgt.x - f.pos.x), TAXI_TURN_RATE, dt);
-    advanceAlongHeading(f.pos, f.heading, v * dt);
-    if (distance(f.pos, tgt) <= Math.max(isLast ? 0.35 : 3, v * dt)) {
-      if (isLast) f.pos = { ...tgt };
-      f.waypoints.shift();
-    }
+    followCurve(f, LINEUP_SPEED, dt);
     f.altitude = 0;
     return;
   }

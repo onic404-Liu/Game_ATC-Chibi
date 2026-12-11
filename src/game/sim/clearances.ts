@@ -12,6 +12,7 @@ import { triggerGoAround } from './goAround';
 import { fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
 import { takeoffRollGeometry } from './groundPhases';
+import { filletCorner, RUNWAY_CORNER_PX } from './kinematics';
 
 /**
  * 放行進場。盤旋中的班機不會當場轉出去：這是「預約」，飛機繼續盤旋，
@@ -270,7 +271,7 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
         f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
         // 先對正跑道（滑上跑道並轉向），再開始加速滾行
         const geo = takeoffRollGeometry(f.assignedRunway);
-        f.waypoints = [{ ...geo.cross }, { ...geo.lineUp }];
+        f.waypoints = [...filletCorner({ ...f.pos }, geo.cross, geo.lineUp, RUNWAY_CORNER_PX, 8), { ...geo.lineUp }];
         f.gspeed = 0;
         f.rollFrom = undefined;
         f.rollS = undefined;

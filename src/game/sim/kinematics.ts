@@ -58,3 +58,46 @@ export const LINEUP_SPEED = 22;
 export const LINEUP_AHEAD_PX = 36;
 export const ABORT_DECEL = 100;
 export const ABORT_EXIT_SPEED = 25;
+
+/** 二次貝茲曲線取樣（不含起點 a，含終點 b）：control 是轉角頂點，曲線在 a→control 相切進入、control→b 相切離開。 */
+export function sampleCornerCurve(a: Vec2, control: Vec2, b: Vec2, n: number): Vec2[] {
+  const pts: Vec2[] = [];
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    pts.push({ x: u * u * a.x + 2 * u * t * control.x + t * t * b.x, y: u * u * a.y + 2 * u * t * control.y + t * t * b.y });
+  }
+  return pts;
+}
+
+/** 沿一串曲線取樣點前進（機頭有轉彎率上限、速度有加減速上限）。回傳 true 表示曲線走完。 */
+export function followCurve(f: { pos: Vec2; heading: number; gspeed?: number; waypoints: Vec2[] }, wantSpeed: number, dt: number): boolean {
+  const tgt = f.waypoints[0];
+  if (!tgt) return true;
+  const v = approachSpeed(f.gspeed ?? 0, wantSpeed, TAXI_ACCEL, TAXI_DECEL, dt);
+  f.gspeed = v;
+  f.heading = turnToward(f.heading, Math.atan2(tgt.y - f.pos.y, tgt.x - f.pos.x), TAXI_TURN_RATE, dt);
+  advanceAlongHeading(f.pos, f.heading, v * dt);
+  const last = f.waypoints.length === 1;
+  if (Math.hypot(tgt.x - f.pos.x, tgt.y - f.pos.y) <= Math.max(last ? 0.6 : 4, v * dt)) {
+    if (last) f.pos = { x: tgt.x, y: tgt.y };
+    f.waypoints.shift();
+  }
+  return f.waypoints.length === 0;
+}
+
+/** 進出跑道圓弧的彎前／彎後直線長度（px）與取樣數。 */
+export const RUNWAY_CORNER_PX = 22;
+export const RUNWAY_CORNER_SPEED = 26;
+
+/** 轉角圓弧：在 corner 前後各 k px 處切入／切出，只削掉轉角尖端，其餘仍走在原本的滑行道／跑道上。含起點 P1，不含 a。 */
+export function filletCorner(a: Vec2, corner: Vec2, b: Vec2, k: number, n: number): Vec2[] {
+  const ua = { x: a.x - corner.x, y: a.y - corner.y };
+  const ub = { x: b.x - corner.x, y: b.y - corner.y };
+  const la = Math.max(1, Math.hypot(ua.x, ua.y));
+  const lb = Math.max(1, Math.hypot(ub.x, ub.y));
+  const kk = Math.min(k, la * 0.6, lb * 0.6);
+  const p1 = { x: corner.x + (ua.x / la) * kk, y: corner.y + (ua.y / la) * kk };
+  const p2 = { x: corner.x + (ub.x / lb) * kk, y: corner.y + (ub.y / lb) * kk };
+  return [p1, ...sampleCornerCurve(p1, corner, p2, n)];
+}
