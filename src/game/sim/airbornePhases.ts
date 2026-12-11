@@ -1,5 +1,5 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
-import { buildApproachWaypoints, distance, HOLD_EXIT, RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack, sampleOuterLane } from '../map';
+import { buildApproachPath, buildApproachWaypoints, distance, HOLD_EXIT, RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
@@ -120,12 +120,11 @@ function departHolding(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
     );
     return false;
   }
-  const plan = buildApproachWaypoints(runway);
   f.pos = { ...HOLD_EXIT.pos }; // 本格位移只差不到 1px，沿離場點出去，不用瞬移
   f.assignedRunway = runway;
   f.pendingRunway = null;
   f.exitEtaSec = null;
-  f.waypoints = [...plan.approach, plan.touchdown];
+  f.waypoints = buildApproachPath(runway); // 直線＋圓弧的連續路徑，預覽線也畫這一份
   f.phase = 'APPROACH';
   f.gspeed = holdingLapPerSec(ctx, f) * HOLD_LAP_PX;
   f.waitTimer = 0;
@@ -141,8 +140,18 @@ function departHolding(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
   return true;
 }
 
+/** 前視距離（px）：太大會切弧、太小會抖；路徑取樣間隔約 6px，轉彎半徑 ≥ 22px。 */
+const PATH_LOOKAHEAD = 9;
+
+function finalLegLength(runway: RunwayId | null): number {
+  const plan = buildApproachWaypoints(runway ?? '09');
+  return distance(plan.finalStart, plan.touchdown);
+}
+
 export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec, speedFactor } = env;
+  // 路徑是密集取樣的圓弧＋直線：丟掉已經貼近的點，追前方約 PATH_LOOKAHEAD 的點（pure pursuit），軌跡就貼著圓弧
+  while (f.waypoints.length > 1 && distance(f.pos, f.waypoints[0]) < PATH_LOOKAHEAD) f.waypoints.shift();
   const target = f.waypoints[0];
   if (!target) {
     f.rollFrom = { ...f.pos };
@@ -151,12 +160,12 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
   const isLast = f.waypoints.length === 1;
   const cruise = ctx.tuning.approachSpeed * spec.airSpeedMult * speedFactor;
-  const dist = distance(f.pos, target);
+  const remaining = routeRemaining(f.pos, f.waypoints);
   // 最後一段（五邊）逐步加速到觸地速度，讓落地滾行的起始速度和進場速度連續
   let want = cruise;
-  if (isLast) {
+  if (remaining <= FINAL_RAMP_PX) {
     const tdSpeed = TOUCHDOWN_SPEED / landingRollStretch(ctx, f.assignedRunway);
-    const ramp = Math.max(0, Math.min(1, 1 - dist / FINAL_RAMP_PX));
+    const ramp = Math.max(0, Math.min(1, 1 - remaining / FINAL_RAMP_PX));
     want = cruise + (Math.max(cruise, tdSpeed) - cruise) * ramp;
   }
   want *= airYieldFactor(ctx, f);
@@ -174,17 +183,15 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
   advanceAlongHeading(f.pos, f.heading, v * dt);
 
-  const reach = isLast ? Math.max(1.5, v * dt * 1.5) : AIR_WAYPOINT_CAPTURE;
-  if (distance(f.pos, target) <= reach) {
+  if (isLast && distance(f.pos, target) <= Math.max(1.5, v * dt * 1.5)) {
     f.waypoints.shift();
-    if (f.waypoints.length === 1) {
-      f.phase = 'FINAL';
-      f.statusText = `五邊最後進場 RWY ${f.assignedRunway}`;
-    } else if (f.waypoints.length === 0) {
-      f.rollFrom = { ...f.pos };
-      beginLandingRoll(ctx, f);
-      return; // 落地或被迫重飛：高度交給下一階段
-    }
+    f.rollFrom = { ...f.pos };
+    beginLandingRoll(ctx, f);
+    return; // 落地或被迫重飛：高度交給下一階段
+  }
+  if (f.phase === 'APPROACH' && remaining <= finalLegLength(f.assignedRunway)) {
+    f.phase = 'FINAL';
+    f.statusText = `五邊最後進場 RWY ${f.assignedRunway}`;
   }
 
   // 高度依「沿航線剩餘距離」下降，航線折返時也不會爬升

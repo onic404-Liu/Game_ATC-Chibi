@@ -1,6 +1,6 @@
 // 禁止超車：盤旋、進場、地面滑行的前後間距與排序。
 // 後機的前進量一律被「前機位置 − 最小間距」夾住，所以任何速度指令或機型差異都無法讓後機越過前機。
-import { buildApproachWaypoints, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
+import { buildApproachPath, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -146,8 +146,7 @@ export function approachAllowedStep(ctx: SimContext, f: Flight, wantStep: number
 
 /** 從離場點離場進場時，與同跑道其他進場班機的航線間距是否不足（不足就多繞一圈，不准超車插隊）。 */
 export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
-  const plan = buildApproachWaypoints(runway);
-  const rem = routeRemaining(HOLD_EXIT.pos, [...plan.approach, plan.touchdown]);
+  const rem = routeRemaining(HOLD_EXIT.pos, buildApproachPath(runway));
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'APPROACH' && o.phase !== 'FINAL') || o.assignedRunway !== runway) return false;
     return Math.abs(routeRemaining(o.pos, o.waypoints) - rem) < ctx.tuning.approachGapPx;

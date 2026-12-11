@@ -1,6 +1,6 @@
 import {
   AIRLINES,
-  buildApproachWaypoints,
+  buildApproachPath,
   HOLD_EXIT,
   distance,
   getHoldingPreviewPoints,
@@ -255,14 +255,14 @@ export class IslandCanvasRenderer {
     ctx.save();
     if (sel.phase === 'HOLDING') {
       // 從離場點出發的固定進場航線：已預約者畫預約的跑道，否則畫推薦的逆風跑道
-      const preview = buildApproachWaypoints(sel.pendingRunway ?? state.wind.recommendedRunway);
+      const preview = buildApproachPath(sel.pendingRunway ?? state.wind.recommendedRunway);
       ctx.strokeStyle = sel.pendingRunway ? 'rgba(255, 229, 92, 0.85)' : 'rgba(125, 255, 175, 0.55)';
       ctx.lineWidth = 2.2;
       ctx.setLineDash([6, 6]);
       ctx.lineDashOffset = -nowSec * 20;
       ctx.beginPath();
       ctx.moveTo(HOLD_EXIT.pos.x, HOLD_EXIT.pos.y);
-      for (const wp of [...preview.approach, preview.touchdown]) {
+      for (const wp of preview) {
         ctx.lineTo(wp.x, wp.y);
       }
       ctx.stroke();

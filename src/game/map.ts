@@ -324,7 +324,7 @@ export function buildApproachWaypoints(runway: RunwayId): {
   exitNode: string;
 } {
   if (runway === '09') {
-    const entry = islandToWorld(-0.16, 0.27);
+    const entry = islandToWorld(-0.2, 0.27);
     const finalStart = islandToWorld(-0.02, 0.27);
     const touchdown = islandToWorld(0.165, 0.27);
     const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
@@ -336,7 +336,7 @@ export function buildApproachWaypoints(runway: RunwayId): {
       exitNode: 'C3',
     };
   } else {
-    const entry = islandToWorld(1.16, 0.27);
+    const entry = islandToWorld(1.2, 0.27);
     const finalStart = islandToWorld(1.02, 0.27);
     const touchdown = islandToWorld(0.833, 0.27);
     const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
@@ -348,6 +348,77 @@ export function buildApproachWaypoints(runway: RunwayId): {
       exitNode: 'C2',
     };
   }
+}
+
+/** 進場航線圓弧半徑（px）：大於空中最小轉彎半徑，飛機照限轉彎率飛得過。 */
+export const APPROACH_TURN_RADIUS = 34;
+const PATH_STEP = 6;
+
+/**
+ * 把折線航點改成「直線＋圓弧」的連續路徑（每個轉角用切線弧倒圓角，取樣間隔約 PATH_STEP px）。
+ * 轉角太緊、相鄰線段放不下指定半徑時，自動縮小該處半徑，不會超出線段。
+ * 預覽線與飛機實際追蹤的點是同一份，所以畫面與飛行軌跡一致。
+ */
+export function filletPath(pts: Vec2[], radius: number, step = PATH_STEP): Vec2[] {
+  if (pts.length < 3) return pts.map((p) => ({ ...p }));
+  // 每個轉角的切點距離 t = R*tan(turn/2)；相鄰兩角共用一段線時 t 加起來不能超過線長，超過就按比例縮小（半徑跟著變小）
+  const n = pts.length;
+  const seg = (i: number) => Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+  const unit = (i: number) => ({ x: (pts[i + 1].x - pts[i].x) / seg(i), y: (pts[i + 1].y - pts[i].y) / seg(i) });
+  const turns: number[] = new Array(n).fill(0);
+  const tans: number[] = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    const u1 = unit(i - 1), u2 = unit(i);
+    turns[i] = Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y)));
+    tans[i] = turns[i] < 0.01 ? 0 : radius * Math.tan(turns[i] / 2);
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < n - 1; i++) {
+      const used = (tans[i] || 0) + (tans[i + 1] || 0);
+      const avail = seg(i) * 0.92;
+      if (used > avail) {
+        const k = avail / used;
+        if (i > 0) tans[i] *= k;
+        if (i + 1 < n - 1) tans[i + 1] *= k;
+      }
+    }
+  }
+  const out: Vec2[] = [{ ...pts[0] }];
+  for (let i = 1; i < n - 1; i++) {
+    const b = pts[i];
+    if (tans[i] <= 0) { out.push({ ...b }); continue; }
+    const u1 = unit(i - 1), u2 = unit(i);
+    const turn = turns[i];
+    const t = tans[i];
+    const r = t / Math.tan(turn / 2);
+    const p1 = { x: b.x - u1.x * t, y: b.y - u1.y * t };
+    const sign = u1.x * u2.y - u1.y * u2.x > 0 ? 1 : -1;
+    const center = { x: p1.x - u1.y * r * sign, y: p1.y + u1.x * r * sign };
+    const a0 = Math.atan2(p1.y - center.y, p1.x - center.x);
+    const m = Math.max(2, Math.ceil((r * turn) / step));
+    for (let k = 0; k <= m; k++) {
+      const ang = a0 + sign * turn * (k / m);
+      out.push({ x: center.x + Math.cos(ang) * r, y: center.y + Math.sin(ang) * r });
+    }
+  }
+  out.push({ ...pts[pts.length - 1] });
+  // 直線段補點，讓整條路徑間隔均勻（飛機用前視點追蹤）
+  const dense: Vec2[] = [out[0]];
+  for (let i = 1; i < out.length; i++) {
+    const p = out[i - 1], q = out[i];
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    const n = Math.ceil(d / step);
+    for (let k = 1; k <= n; k++) dense.push({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n });
+  }
+  return dense;
+}
+
+/** 離場點出發、圓弧連接的完整進場路徑（含觸地點）。飛行與預覽共用。 */
+export function buildApproachPath(runway: RunwayId): Vec2[] {
+  const plan = buildApproachWaypoints(runway);
+  // 在離場點前方補一個沿盤旋切線的點，路徑一開始的方向就和飛機離開盤旋時的航向一致
+  const lead = { x: HOLD_EXIT.pos.x + Math.cos(HOLD_EXIT.heading) * 40, y: HOLD_EXIT.pos.y + Math.sin(HOLD_EXIT.heading) * 40 };
+  return filletPath([HOLD_EXIT.pos, lead, ...plan.approach, plan.touchdown], APPROACH_TURN_RADIUS);
 }
 
 export function distance(a: Vec2, b: Vec2): number {

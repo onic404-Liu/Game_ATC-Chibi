@@ -98,7 +98,8 @@ function tracker(s, f) {
   let n = 0; while (n++ < 20 * 120 && f.phase === 'HOLDING') s.step(DT);
   check(f.phase === 'APPROACH' && f.assignedRunway === '09', '覆蓋後應降 09');
   const first = f.waypoints[0];
-  check(first.x < EXIT.x && first.y > EXIT.y, '09 航線應從離場點往西南出去');
+  const ahead = f.waypoints[Math.min(40, f.waypoints.length - 1)];
+  check(ahead.x < EXIT.x && ahead.y > EXIT.y, '09 航線應從離場點往西南出去');
 }
 
 // ── 測試 3：進場中改跑道 → 重飛 → 回盤旋（無瞬移）→ 再放行 ──
