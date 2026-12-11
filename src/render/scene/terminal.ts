@@ -46,6 +46,26 @@ export function drawTerminal(ctx: CanvasRenderingContext2D, state: GameState, t:
       }
     }
 
+    if (gate.closed) {
+      // 整修關閉：灰色罩住機位，擺一個紅白叉叉告示
+      ctx.fillStyle = 'rgba(70, 78, 90, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 26, 14, tilt, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x - 9, p.y - 9);
+      ctx.lineTo(p.x + 9, p.y + 5);
+      ctx.moveTo(p.x + 9, p.y - 9);
+      ctx.lineTo(p.x - 9, p.y + 5);
+      ctx.stroke();
+      ctx.strokeStyle = '#e2453c';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
     if (gate.occupiedBy) {
       const plane = state.flights.find((f) => f.id === gate.occupiedBy);
       if (plane && plane.phase === 'TURNAROUND') {

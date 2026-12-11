@@ -12,6 +12,7 @@ await build({
   entryPoints: {
     simulation: join(root, 'src/game/simulation.ts'),
     stage1: join(root, 'src/game/stage1.ts'),
+    stage3: join(root, 'src/game/stage3.ts'),
     tuning: join(root, 'src/game/tuning.ts'),
     wind: join(root, 'src/game/sim/wind.ts'),
     map: join(root, 'src/game/map.ts'),
@@ -21,6 +22,7 @@ await build({
 const load = (n) => import(pathToFileURL(join(out, `${n}.js`)).href);
 const { AtcSimulation } = await load('simulation');
 const { STAGE_1 } = await load('stage1');
+const { STAGE_3 } = await load('stage3'); // 轉風、雷雨、強陣風的腳本在第 3 關
 const { DEFAULT_TUNING } = await load('tuning');
 const W = await load('wind');
 const { GROUND_NODES } = await load('map');
@@ -100,7 +102,7 @@ function runUntil(s, pred, maxSec = 120, dt = 0.05) {
 
   // 整關跑一次（不下任何指令）：推薦跑道每一格都必須跟著實際風向走，並記錄轉風時間線
   Math.random = mulberry32(5);
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true }, 1);
+  const s = new AtcSimulation(STAGE_3, {}, { ...DEFAULT_TUNING, noFail: true }, 1);
   let prevRec = s.state.wind.recommendedRunway;
   const timeline = [];
   let badTick = 0;
@@ -116,11 +118,11 @@ function runUntil(s, pred, maxSec = 120, dt = 0.05) {
     }
     if (s.state.isGameOver || s.state.isVictory) break;
   }
-  ok(badTick === 0, `Stage 1 全程推薦跑道出現順風 ${badTick} 格`);
-  ok(timeline.length >= 1, 'Stage 1 風向轉變後推薦跑道應換邊');
-  ok(lockedSeen, 'Stage 1 結尾強陣風應鎖住順風跑道');
-  console.log('Stage 1 推薦跑道變化：\n  ' + timeline.join('\n  '));
-  ok(Math.round(s.state.wind.directionDeg) === 270, 'Stage 1 結束時風向應為 270°');
+  ok(badTick === 0, `Stage 3 全程推薦跑道出現順風 ${badTick} 格`);
+  ok(timeline.length >= 1, 'Stage 3 風向轉變後推薦跑道應換邊');
+  ok(lockedSeen, 'Stage 3 結尾強陣風應鎖住順風跑道');
+  console.log('Stage 3 推薦跑道變化：\n  ' + timeline.join('\n  '));
+  ok(Math.round(s.state.wind.directionDeg) === 270, 'Stage 3 結束時風向應為 270°');
 }
 
 // ───────── 2. 中止起飛機率：種子可重現 ─────────

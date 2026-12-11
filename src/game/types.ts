@@ -65,6 +65,8 @@ export interface GateState {
   taxiNode: string;
   occupiedBy: string | null;
   reservedBy: string | null;
+  /** 整修關閉：不能指派、不會有班機停。 */
+  closed?: boolean;
 }
 
 export interface Flight {
