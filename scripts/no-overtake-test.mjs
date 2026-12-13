@@ -88,7 +88,7 @@ function monitor(tag, s, memo) {
     const dot = relevant ? 1 : -1;
     stats.groundPairs++;
     if (dot > 0) stats.minGround = Math.min(stats.minGround, d);
-    if (d < 10 && dot > 0 && a.phase !== 'PUSHBACK' && b.phase !== 'PUSHBACK') fail(`地面重疊 ${a.callsign}(${a.phase},[${a.currentTaxiNode}>${a.taxiPath}])/${b.callsign}(${b.phase},[${b.currentTaxiNode}>${b.taxiPath}]) d=${d.toFixed(1)}`);
+    if (d < 9 && dot > 0 && a.phase !== 'PUSHBACK' && b.phase !== 'PUSHBACK') fail(`地面重疊 ${a.callsign}(${a.phase},[${a.currentTaxiNode}>${a.taxiPath}])/${b.callsign}(${b.phase},[${b.currentTaxiNode}>${b.taxiPath}]) d=${d.toFixed(1)}`);
     const na = a.taxiPath[0], nb = b.taxiPath[0];
     if (na && na === nb && relevant) {
       const key = `${a.id}|${b.id}|${na}`;

@@ -27,7 +27,7 @@ export function holdArcAt(t: number): number {
   return arcTable[i] + (arcTable[i + 1] - arcTable[i]) * (u - i);
 }
 
-function holdParamAt(arc: number): number {
+export function holdParamAt(arc: number): number {
   const a = ((arc % HOLD_LAP_PX) + HOLD_LAP_PX) % HOLD_LAP_PX;
   let lo = 0;
   let hi = ARC_N;
@@ -93,16 +93,36 @@ export function advanceHolding(ctx: SimContext, f: Flight, desiredSpeed: number,
   const vcap = Math.sqrt(2 * AIR_DECEL * 0.6 * Math.max(0, nearestGap - minGap - 3)) + leaderSpeed;
   const allowedArc = Math.max(0, nearestGap - minGap);
   const v = approachSpeed(f.gspeed ?? desiredSpeed, Math.min(desiredSpeed, vcap), AIR_ACCEL, AIR_DECEL, dt);
-  const vSafe = Math.min(v, allowedArc / dt); // 硬上限：絕不穿過前機間距
+  let vSafe = Math.min(v, allowedArc / dt); // 硬上限：絕不穿過前機間距
+  // 剛離場的進場機、剛併入的飛入／重飛機比盤旋機慢：後面的盤旋機照跟車規則跟在後面（速度不超過前機加上煞得住的速度），不可追上去重疊
+  const hx = Math.cos(f.heading);
+  const hy = Math.sin(f.heading);
+  for (const o of ctx.state.flights) {
+    if ((o.phase !== 'APPROACH' && o.phase !== 'GO_AROUND' && o.phase !== 'RADAR_INBOUND') || o.id === f.id) continue;
+    const dx = o.pos.x - f.pos.x;
+    const dy = o.pos.y - f.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d > AIR_MIN_SEP + 60 || dx * hx + dy * hy <= 0) continue; // 只管在我前方的
+    // 只管同向的（在我前面同一條路上走得比較慢）；迎面或交叉的由飛入／重飛機自己讓，否則兩邊互等會卡死
+    if (Math.abs(Math.atan2(Math.sin(o.heading - f.heading), Math.cos(o.heading - f.heading))) > 1.0) continue;
+    const cap = Math.sqrt(2 * AIR_DECEL * 0.6 * Math.max(0, d - AIR_MIN_SEP)) + (o.gspeed ?? 0) * 0.9;
+    vSafe = Math.min(vSafe, cap);
+  }
   f.gspeed = vSafe;
-  return holdParamAt(holdArcAt(f.holdingAngle) + vSafe * dt);
+  const nextT = holdParamAt(holdArcAt(f.holdingAngle) + vSafe * dt);
+  if (airHardBlocked(ctx, f, sampleHoldingRacetrack(nextT).pos)) {
+    f.gspeed = 0;
+    return f.holdingAngle;
+  }
+  return nextT;
 }
 
 /** 盤旋圈上找一個與所有盤旋班機都保持最小間距的位置；從 preferred 往前找，沒有空位回傳 null。 */
-export function findFreeHoldingAngle(ctx: SimContext, f: Flight, preferred: number, margin = 1): number | null {
+export function findFreeHoldingAngle(ctx: SimContext, f: Flight, preferred: number, margin = 1, maxArcPx = HOLD_LAP_PX): number | null {
   const minGap = ctx.tuning.holdingGapPx * margin;
+  const steps = Math.min(ARC_N, Math.ceil((ARC_N * maxArcPx) / HOLD_LAP_PX));
   const others = ctx.state.flights.filter((o) => o.id !== f.id && o.phase === 'HOLDING');
-  for (let k = 0; k < ARC_N; k++) {
+  for (let k = 0; k < steps; k++) {
     const cand = (((preferred + k / ARC_N) % 1) + 1) % 1;
     const ok = others.every((o) => {
       const g = forwardArcGap(cand, o.holdingAngle);
@@ -329,9 +349,31 @@ export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {
 }
 
 // ───────── 空中：機頭前方有別的飛機就減速（後者讓步） ─────────
-const AIR_YIELD_PHASES = new Set(['HOLDING', 'APPROACH', 'FINAL', 'GO_AROUND', 'CLIMB_OUT']);
-const YIELD_NEAR = 16;
-const YIELD_FAR = 40;
+const AIR_YIELD_PHASES = new Set(['HOLDING', 'RADAR_INBOUND', 'APPROACH', 'FINAL', 'GO_AROUND', 'CLIMB_OUT']);
+const YIELD_NEAR = 18;
+const YIELD_FAR = 44;
+/** 硬性保護：任兩架空中班機這一格之後不可靠近到這個距離以內（最後一道防線，正常情況由減速避讓處理）。 */
+export const AIR_HARD_SEP = 20;
+
+/** 這架飛機移到 next 之後，會不會比 AIR_HARD_SEP 更靠近別的空中班機（而且是在靠近中）。 */
+export function airHardBlocked(ctx: SimContext, f: Flight, next: Vec2): boolean {
+  if ((f.holdSec ?? 0) > 8) return false; // 互卡超過 8 秒：寧可慢慢錯開也不要永遠停在空中
+  for (const o of ctx.state.flights) {
+    if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;
+    // 進場／五邊的飛機有自己的間距規則；重飛機剛離地時跟它們貼得近是正常的，這裡只擋「進場機 vs 盤旋機」與盤旋圈上的互撞
+    const onFinalLeg = (p: string): boolean => p === 'APPROACH' || p === 'FINAL';
+    if ((onFinalLeg(o.phase) && f.phase !== 'HOLDING') || (onFinalLeg(f.phase) && o.phase !== 'HOLDING')) continue;
+    const dNext = Math.hypot(o.pos.x - next.x, o.pos.y - next.y);
+    if (dNext >= AIR_HARD_SEP) continue;
+    // 已經貼在一起的：只要這一步讓距離變大就放行，否則永遠分不開
+    if (dNext < Math.hypot(o.pos.x - f.pos.x, o.pos.y - f.pos.y) - 1e-6) return true;
+  }
+  return false;
+}
+
+/** 空中任兩架班機的最小淨距（世界像素）：機身約 30px 寬，小於這個就會在畫面上疊在一起。 */
+export const AIR_MIN_SEP = 30;
+const PREDICT_SEC = [0.5, 1, 1.5, 2, 2.5, 3];
 const YIELD_CONE = 1.3; // 機頭前方左右各約 75°
 
 /** 速度倍率（0.25~1）：機頭前方錐形範圍內有別的空中班機，就依距離減速，讓前機先走。 */
@@ -339,16 +381,83 @@ export function airYieldFactor(ctx: SimContext, f: Flight): number {
   let factor = 1;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;
-    if (o.phase === 'HOLDING' && f.phase !== 'GO_AROUND') continue; // 盤旋機之間另有間距規則；進場機有自己的航線
+    if (o.phase === 'HOLDING' && (f.phase !== 'GO_AROUND' || (o.gspeed ?? 0) < 2)) continue; // 盤旋機之間另有間距規則；進場機有自己的航線
     const dx = o.pos.x - f.pos.x;
     const dy = o.pos.y - f.pos.y;
     const d = Math.hypot(dx, dy);
     if (d >= YIELD_FAR || d < 1e-6) continue;
     let rel = Math.atan2(dy, dx) - f.heading;
     rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-    if (Math.abs(rel) > YIELD_CONE) continue;
+    const sameWay = Math.abs(Math.atan2(Math.sin(o.heading - f.heading), Math.cos(o.heading - f.heading))) < 1.2;
+    if (Math.abs(rel) > YIELD_CONE) {
+      // 已經貼在一起並排（機頭方向的前後差很小）：不在錐形內，但仍要有人讓。比較靠前的先走，一樣前後就 id 大者讓
+      const p = dx * Math.cos(f.heading) + dy * Math.sin(f.heading);
+      if (!(sameWay && d < YIELD_NEAR && (p > 0.5 || (Math.abs(p) <= 0.5 && f.id > o.id)))) continue;
+    }
+    // 兩架同向、互相覺得對方在自己前面（斜向並行）：只有「更靠後」的那架讓，不然兩架一起停住互等
+    if (sameWay) {
+      const pf = dx * Math.cos(f.heading) + dy * Math.sin(f.heading);
+      const po = -dx * Math.cos(o.heading) - dy * Math.sin(o.heading);
+      if (po > pf + 1 || (Math.abs(po - pf) <= 1 && f.id < o.id)) continue;
+    }
     // 對方也正在讓我（我在它的錐形前方且它比我更靠近它自己的目標）時，id 小者先走，避免互等
-    factor = Math.min(factor, Math.max(0.25, (d - YIELD_NEAR) / (YIELD_FAR - YIELD_NEAR)));
+    // 同向跟在後面時可以完全停住（前機一定會走）；對向或交叉時留一點速度，避免兩架互相等到死
+    // 對向或交叉：id 大者完全停下，id 小者留一點速度先走（不會兩架互等到死），但貼得太近時也要停
+    const floor = sameWay || f.id > o.id ? 0 : 0.1;
+    let f1 = Math.max(floor, (d - YIELD_NEAR) / (YIELD_FAR - YIELD_NEAR));
+    // 同向跟車：照煞車曲線限速（前機速度＋能在剩餘距離內煞停的速度），加減速有上限所以不能等貼近了才踩煞車
+    if (sameWay) f1 = Math.min(f1 + 0.0, Math.max(0, (Math.sqrt(2 * AIR_DECEL * 0.5 * Math.max(0, d - YIELD_NEAR)) + (o.gspeed ?? 0)) / 50));
+    factor = Math.min(factor, f1);
+  }
+  factor = Math.min(factor, holderConflictFactor(ctx, f));
+  // 互等逃生：停住超過一段時間（id 小者 2 秒、大者 6 秒）就以慢速繼續走，否則兩架迎面互相讓路會永遠卡住
+  const stalled = f.holdSec ?? 0;
+  if (factor < 0.3 && stalled > 2 + 4 * hash01(f.id)) return 0.3;
+  return factor;
+}
+
+/** 由班機 id 決定的 0~1 固定值，用來讓互等的兩架不在同一刻同時放行。 */
+function hash01(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return (h % 100) / 100;
+}
+
+/**
+ * 盤旋機沿固定軌道走、不會讓路，所以由飛入／重飛／爬升／進場的班機自己避開：
+ * 預測未來 3 秒，若我照目前機頭與速度飛、會在某一刻和某架盤旋機（同一時刻的預測位置）靠近到 AIR_MIN_SEP 以內，就先減速等它過去。
+ */
+function holderConflictFactor(ctx: SimContext, f: Flight): number {
+  if (f.phase === 'HOLDING' || f.phase === 'APPROACH' || f.phase === 'FINAL') return 1; // 進場機離開盤旋圈後的航線由後面的盤旋機讓
+  const v = Math.max(f.gspeed ?? 0, 12);
+  const hx = Math.cos(f.heading);
+  const hy = Math.sin(f.heading);
+  let factor = 1;
+  for (const o of ctx.state.flights) {
+    if (o.id === f.id || o.phase !== 'HOLDING' || (o.gspeed ?? 0) < 2) continue; // 停住的盤旋機是在等我（互等會卡死），我照走
+    const dx = o.pos.x - f.pos.x;
+    const dy = o.pos.y - f.pos.y;
+    if (Math.hypot(dx, dy) > 160) continue;
+    // 後方或側後方的盤旋機是它該讓我（或與我同向前進），我停下來反而會被追撞
+    let rel = Math.atan2(dy, dx) - f.heading;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    if (Math.abs(rel) > YIELD_CONE) continue;
+    const arc0 = holdArcAt(o.holdingAngle);
+    // 併入點兩側的盤旋機（前後鄰居）本來就在併入點附近，不然永遠併不進去
+    const slotGap = Math.abs(((arc0 - holdArcAt(f.holdingAngle)) % HOLD_LAP_PX + HOLD_LAP_PX * 1.5) % HOLD_LAP_PX - HOLD_LAP_PX / 2);
+    if (slotGap < ctx.tuning.holdingGapPx * 1.3) continue;
+    const ov = o.gspeed ?? 0;
+    for (const t of PREDICT_SEC) {
+      const hp = sampleHoldingRacetrack(holdParamAt(arc0 + ov * t)).pos;
+      const mx = f.pos.x + hx * v * t;
+      const my = f.pos.y + hy * v * t;
+      const d = Math.hypot(hp.x - mx, hp.y - my);
+      if (d < AIR_MIN_SEP) {
+        // 越近的時刻越急：1 秒內會撞就幾乎停住，3 秒後才會撞只需輕輕減速
+        factor = Math.min(factor, Math.max(0, (t - 0.5) / 3));
+        break;
+      }
+    }
   }
   return factor;
 }
