@@ -32,7 +32,7 @@ const GO_AROUND_STRAIGHT_PX = 60;
 
 /**
  * 重飛。塔台主動下令（voluntary）要等機師復誦完才拉起；
- * 系統判定的強制重飛（跑道佔用、間距不足等）是機師自己發現危險，立刻執行。
+ * 系統判定的強制重飛（跑道佔用、間距不足等）是機師自己發現危險，先喊話再立刻拉起（機師有權自行重飛），塔台隨後回覆收到。
  */
 export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: boolean, reason: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
@@ -41,19 +41,35 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
 
   const cs = spokenCallsign(f.callsign);
   const why = REASON_SPOKEN[reason];
-  const exchange = {
-    sender: 'TWR',
-    callsign: f.callsign,
-    tower: {
-      text: voluntary ? `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}` : `[TWR] ${f.callsign}，重飛！${reason}。`,
-      spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
-    },
-    pilot: {
-      text: `[${f.callsign}] 復誦：重飛。`,
-      spoken: `Going around, ${cs}.`,
-    },
-    tone: 'warn' as const,
-  };
+  const exchange = voluntary
+    ? {
+        sender: 'TWR',
+        callsign: f.callsign,
+        tower: {
+          text: `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}`,
+          spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
+        },
+        pilot: {
+          text: `[${f.callsign}] 復誦：重飛。`,
+          spoken: `Going around, ${cs}.`,
+        },
+        tone: 'warn' as const,
+      }
+    : {
+        // 機師自己發現危險（跑道佔用、間距不足…）：先喊「重飛」並立刻拉起，塔台再回覆收到
+        sender: 'TWR',
+        callsign: f.callsign,
+        pilotFirst: true,
+        pilot: {
+          text: `[${f.callsign}] 重飛！${reason}。`,
+          spoken: `${cs}, going around${why ? `, ${why}` : ''}!`,
+        },
+        tower: {
+          text: `[TWR] ${f.callsign}，收到，重飛，爬升後回盤旋區。`,
+          spoken: `${cs}, roger, climb and rejoin the hold.`,
+        },
+        tone: 'warn' as const,
+      };
   const action = `${f.callsign} 拉起爬升，回到盤旋區`;
 
   if (!voluntary) {

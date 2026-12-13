@@ -2,6 +2,7 @@
 import { distance, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
+import { scaleSpawns } from '../stageTypes';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
@@ -61,7 +62,7 @@ export function processStageScript(ctx: SimContext, dt: number): void {
     }
   }
 
-  for (const sp of ctx.stage.spawns) {
+  for (const sp of scaleSpawns(ctx.stage.spawns, ctx.tuning.arrivalCountMult)) {
     if (ctx.state.triggeredEvents[sp.id]) continue;
     if (ctx.state.elapsedTime >= sp.atElapsedSec / tempo) {
       ctx.state.triggeredEvents[sp.id] = true;

@@ -414,6 +414,18 @@ function beginTakeoffAbort(ctx: SimContext, f: Flight, dir: { x: number; y: numb
   f.visualMood = 'sweat';
   f.moodTimer = ctx.tuning.planeMoodSec * 1.5;
   f.statusText = '順風距離不足！中止起飛，煞車中';
+  {
+    // 機師自己判斷速度不夠：先喊中止起飛並煞車，塔台隨後回覆
+    const cs = spokenCallsign(f.callsign);
+    pushExchange(ctx, {
+      sender: 'TWR',
+      callsign: f.callsign,
+      pilotFirst: true,
+      pilot: { text: `[${f.callsign}] 中止起飛！順風，速度不夠。`, spoken: `${cs}, rejecting takeoff, tailwind!` },
+      tower: { text: `[TWR] ${f.callsign}，收到，中止起飛。`, spoken: `${cs}, roger.` },
+      tone: 'warn',
+    });
+  }
 
   const tw = Math.round(tailwindKt(ctx.state.wind, f.assignedRunway));
   ctx.state.combo = 1;
