@@ -1987,3 +1987,19 @@ dialog::backdrop {
 .result-rank.rank-A { background: radial-gradient(circle at 35% 30%, #b8ffd0, #35c46b 70%); }
 .result-rank.rank-B { background: radial-gradient(circle at 35% 30%, #c4e5ff, #3f8fe0 70%); }
 .result-rank.rank-C { background: radial-gradient(circle at 35% 30%, #e6e6ee, #8d93a6 70%); }
+
+/* ===== 結算：準點率扣分圖表 ===== */
+.rv-chart, .rv-mini { grid-column: 1 / -1; }
+.rv-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 14px; }
+.rv-head span { opacity: 0.75; font-size: 12px; }
+.rv-stack { display: flex; height: 18px; border-radius: 9px; overflow: hidden; background: rgba(255, 255, 255, 0.1); }
+.rv-seg { display: block; height: 100%; }
+.rv-ontime { background: linear-gradient(#5be38a, #2fb866); }
+.rv-row { display: grid; grid-template-columns: 112px 1fr minmax(110px, auto); gap: 8px; align-items: center; margin: 7px 0; }
+.rv-label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rv-label i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.rv-track { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.rv-fill { display: block; height: 100%; border-radius: 6px; min-width: 0; }
+.rv-val { font-weight: 700; text-align: right; display: flex; flex-direction: column; line-height: 1.25; }
+.rv-stress { font-weight: 400; font-size: 11px; opacity: 0.75; }
+.rv-mini { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; opacity: 0.9; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 4px; }

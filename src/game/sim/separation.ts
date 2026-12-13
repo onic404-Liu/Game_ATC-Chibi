@@ -212,6 +212,9 @@ function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
 }
 
 /** 地面班機本格最多可前進的距離（px）：前車在自己路線上時，保持 groundYieldDistPx 的間距。 */
+/** 滑入機通常不為離場機讓路，但兩機貼到這個距離以內就一定要停，否則會疊在一起。 */
+const OVERLAP_YIELD_PX = 22;
+
 export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number): number {
   // 煞車要距離：把本機目前速度的煞停距離加進間距（有減速上限的物理，不能再瞬間停住）
   const gv = f.gspeed ?? 0;
@@ -235,7 +238,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
       if (!routesMeet(f, o)) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
       const nearAhead = nn !== null && distance(f.pos, o.pos) < minGap && distance(o.pos, nn.pos) < distance(f.pos, nn.pos);
-      if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN')) {
+      if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN' && distance(f.pos, o.pos) > OVERLAP_YIELD_PX)) {
         // 互相禮讓時 id 小者先走，避免卡死
         const mutual = (() => {
           const on = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
@@ -282,7 +285,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   if (!f.assignedGate) return false;
   const junctions = GATE_SPUR_NODES[f.assignedGate].map((id) => GROUND_NODES[id].pos);
-  const clearR = ctx.tuning.groundYieldDistPx + 24 + 50; // 後推要幾秒，滑入機每秒走 60px：多留一段提前量
+  const clearR = ctx.tuning.groundYieldDistPx + 24 + ctx.tuning.taxiSpeed * 1.1; // 後推要幾秒，滑入機照滑行速度走：多留一段提前量
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK')) return false;
     const poly = routePoints(o);
