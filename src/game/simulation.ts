@@ -3,7 +3,7 @@ import { DEFAULT_TUNING, GameTuning } from './tuning';
 import { AircraftModel, CommandAction, Flight, GateId, GameState, SpecialTag } from './types';
 import { getContextCommands } from './sim/commands';
 import { clickGatePill, rerouteTaxi } from './sim/airportResources';
-import { debugSpawnHolding, debugSpawnTakeoffReady, debugToggleThundercloud, debugTriggerMessageTest } from './sim/debug';
+import { debugSpawnHolding, debugSpawnTakeoffReady, setupPracticeScenario, debugToggleThundercloud, debugTriggerMessageTest } from './sim/debug';
 import { updateEffects, setCat } from './sim/effects';
 import { updateFlight } from './sim/flightUpdate';
 import { checkAirborneSafety } from './sim/goAround';
@@ -149,6 +149,11 @@ export class AtcSimulation implements SimContext {
 
   public debugSpawnHolding(model: AircraftModel, special: SpecialTag = 'NONE'): void {
     debugSpawnHolding(this, model, special);
+  }
+
+  /** 新手引導／測試用：加入盤旋中的 BLU205 與跑道頭待命的 RBW301。 */
+  public setupPracticeScenario(): void {
+    setupPracticeScenario(this);
   }
 
   public debugSpawnTakeoffReady(model: AircraftModel = 'B737'): void {

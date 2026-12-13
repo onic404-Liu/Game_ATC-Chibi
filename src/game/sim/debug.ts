@@ -184,3 +184,34 @@ export function debugToggleThundercloud(ctx: SimContext): void {
     emitSound(ctx, 'click');
   }
 }
+
+/**
+ * 新手引導的練習盤面：空中盤旋一架 BLU205 等進場、RWY 09 等待線一架 RBW301 等起飛。
+ * 正式開局不會有這兩架（開場空域淨空、跑道上沒有人），所以只給引導和測試腳本用。
+ */
+export function setupPracticeScenario(ctx: SimContext): void {
+  const before = new Set(ctx.state.flights.map((f) => f.id));
+  debugSpawnHolding(ctx, 'B737');
+  const arr = ctx.state.flights.find((f) => !before.has(f.id) && f.phase === 'HOLDING');
+  if (arr) {
+    arr.id = 'init_blu205';
+    arr.callsign = 'BLU205';
+    arr.airline = 'BLU';
+    arr.assignedRunway = '09';
+    ctx.state.selectedFlightId = arr.id;
+  }
+  const had = new Set(ctx.state.flights.map((f) => f.id));
+  const wind = ctx.state.wind.recommendedRunway;
+  ctx.state.wind.recommendedRunway = '09';
+  debugSpawnTakeoffReady(ctx, 'B737');
+  ctx.state.wind.recommendedRunway = wind;
+  const dep = ctx.state.flights.find((f) => !had.has(f.id) && f.phase === 'HOLD_SHORT');
+  if (dep) {
+    dep.id = 'init_rbw301';
+    dep.callsign = 'RBW301';
+    dep.airline = 'RBW';
+    ctx.state.selectedFlightId = arr ? arr.id : dep.id;
+  }
+  // 測試機的「TEST」無線電訊息不留在紀錄裡
+  ctx.state.radioLog = ctx.state.radioLog.filter((m) => m.sender !== 'TEST');
+}

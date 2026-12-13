@@ -33,7 +33,8 @@ function mk(over = {}) {
 let onTick = null;
 const settle = (s) => { for (let i = 0; i < 20 * 30 && s.state.pendingCommands.length > 0; i++) { s.step(DT); onTick?.(); } };
 const cmd = (s, f, label) => { s.selectFlight(f.id); const c = s.getContextCommands(f).find((x) => x.label === label); if (!c || !c.enabled) throw new Error(`no cmd ${label}`); c.onExecute(); settle(s); };
-const EXIT = map.HOLD_EXIT.pos;
+const EXIT = map.HOLD_EXITS['27'].pos; // 測試 1 用 27；測試 2 用 09 的離場點
+const EXIT09 = map.HOLD_EXITS['09'].pos;
 
 // 追蹤器：每格檢查位移（瞬移）與機頭變化
 function tracker(s, f) {
@@ -99,7 +100,7 @@ function tracker(s, f) {
   check(f.phase === 'APPROACH' && f.assignedRunway === '09', '覆蓋後應降 09');
   const first = f.waypoints[0];
   const ahead = f.waypoints[Math.min(40, f.waypoints.length - 1)];
-  check(ahead.x < EXIT.x && ahead.y > EXIT.y, '09 航線應從離場點往西南出去');
+  check(ahead.x < EXIT09.x && ahead.y > EXIT09.y, '09 航線應從離場點往西南出去');
 }
 
 // ── 測試 3：進場中改跑道 → 重飛 → 回盤旋（無瞬移）→ 再放行 ──
@@ -109,12 +110,12 @@ function tracker(s, f) {
   const f = s.state.flights[0];
   const tr = tracker(s, f);
   onTick = tr;
-  cmd(s, f, '進場 RWY 27');
+  cmd(s, f, '進場 RWY 09');
   let n = 0; while (n++ < 20 * 120 && f.phase !== 'APPROACH') { s.step(DT); tr(); }
   for (let i = 0; i < 20 * 10; i++) { s.step(DT); tr(); }
   check(f.phase === 'APPROACH', '應在進場中');
   const before = f.assignedRunway;
-  cmd(s, f, '改降 RWY 09');
+  cmd(s, f, '改降 RWY 27');
   check(f.phase === 'GO_AROUND', `進場中改跑道應先重飛（目前 ${f.phase}）`);
   check(f.assignedRunway === before, '重飛期間不得直接換跑道');
   n = 0; while (n++ < 20 * 120 && f.phase !== 'HOLDING') { s.step(DT); tr(); }
@@ -123,9 +124,9 @@ function tracker(s, f) {
   const back = log.switches.find((x) => x.from === 'GO_AROUND' && x.to === 'HOLDING');
   check(!!back && back.jump < 3, `併回盤旋瞬間位移 ${back ? back.jump.toFixed(2) : '?'}px 應 <3`);
   check(log.maxJump < 15, `改跑道全程最大單格位移 ${log.maxJump.toFixed(1)}px`);
-  cmd(s, f, '進場 RWY 09');
+  cmd(s, f, '進場 RWY 27');
   n = 0; while (n++ < 20 * 120 && f.phase === 'HOLDING') { s.step(DT); tr(); }
-  check(f.phase === 'APPROACH' && f.assignedRunway === '09', '回盤旋後可再放行到 09');
+  check(f.phase === 'APPROACH' && f.assignedRunway === '27', '回盤旋後可再放行到 27');
 }
 
 // ── 測試 4：前機太近時，多繞一圈不超車 ──

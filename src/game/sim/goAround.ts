@@ -1,5 +1,5 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
-import { distance, GROUND_NODES, lerpAngle, sampleHoldingRacetrack } from '../map';
+import { distance, GROUND_NODES, holdTopParamAtX } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { pushExchange, emitSound, isCommandPending } from './radio';
@@ -27,29 +27,12 @@ const REASON_SPOKEN: Record<string, string> = {
   '改降另一條跑道': 'changing runway',
 };
 
-/** 重飛拉起後併回盤旋橢圓的位置：離拉起點近、且併入時機頭方向和橢圓切線接近的點（避免迴轉或瞬移）。 */
-function bestMergeAngle(from: { x: number; y: number }, heading: number): number {
-  let best = 0;
-  let bestCost = Infinity;
-  const N = 96;
-  for (let i = 0; i < N; i++) {
-    const s = sampleHoldingRacetrack(i / N);
-    const bearing = Math.atan2(s.pos.y - from.y, s.pos.x - from.x);
-    const turnIn = Math.abs(lerpAngle(heading, bearing, 1) - heading);
-    const mismatch = Math.abs(lerpAngle(bearing, s.heading, 1) - bearing);
-    // 併入點最好在機頭前方：要回頭的點加重罰（轉彎半徑有限，回頭要繞很大一圈）
-    const cost = distance(from, s.pos) + 70 * turnIn + 70 * mismatch + (turnIn > Math.PI / 2 ? 400 : 0);
-    if (cost < bestCost) {
-      bestCost = cost;
-      best = i / N;
-    }
-  }
-  return best;
-}
+/** 重飛先沿機頭方向直線爬升的距離（px），之後以平緩的弧線轉向盤旋跑道上邊（朝東）。 */
+const GO_AROUND_STRAIGHT_PX = 60;
 
 /**
  * 重飛。塔台主動下令（voluntary）要等機師復誦完才拉起；
- * 系統判定的強制重飛（跑道佔用、間距不足等）是機師自己發現危險，立刻執行。
+ * 系統判定的強制重飛（跑道佔用、間距不足等）是機師自己發現危險，先喊話再立刻拉起（機師有權自行重飛），塔台隨後回覆收到。
  */
 export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: boolean, reason: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
@@ -58,19 +41,35 @@ export function triggerGoAround(ctx: SimContext, flightId: string, voluntary: bo
 
   const cs = spokenCallsign(f.callsign);
   const why = REASON_SPOKEN[reason];
-  const exchange = {
-    sender: 'TWR',
-    callsign: f.callsign,
-    tower: {
-      text: voluntary ? `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}` : `[TWR] ${f.callsign}，重飛！${reason}。`,
-      spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
-    },
-    pilot: {
-      text: `[${f.callsign}] 復誦：重飛。`,
-      spoken: `Going around, ${cs}.`,
-    },
-    tone: 'warn' as const,
-  };
+  const exchange = voluntary
+    ? {
+        sender: 'TWR',
+        callsign: f.callsign,
+        tower: {
+          text: `[TWR] ${f.callsign}，重飛！${reason === '塔台主動指令重飛' ? '' : reason + '。'}`,
+          spoken: `${cs}, go around${why ? `, ${why}` : ''}!`,
+        },
+        pilot: {
+          text: `[${f.callsign}] 復誦：重飛。`,
+          spoken: `Going around, ${cs}.`,
+        },
+        tone: 'warn' as const,
+      }
+    : {
+        // 機師自己發現危險（跑道佔用、間距不足…）：先喊「重飛」並立刻拉起，塔台再回覆收到
+        sender: 'TWR',
+        callsign: f.callsign,
+        pilotFirst: true,
+        pilot: {
+          text: `[${f.callsign}] 重飛！${reason}。`,
+          spoken: `${cs}, going around${why ? `, ${why}` : ''}!`,
+        },
+        tower: {
+          text: `[TWR] ${f.callsign}，收到，重飛，爬升後回盤旋區。`,
+          spoken: `${cs}, roger, climb and rejoin the hold.`,
+        },
+        tone: 'warn' as const,
+      };
   const action = `${f.callsign} 拉起爬升，回到盤旋區`;
 
   if (!voluntary) {
@@ -95,14 +94,12 @@ function executeGoAround(ctx: SimContext, f: Flight, voluntary: boolean, reason:
   f.phaseTimer = 0;
   f.visualMood = 'sweat';
   f.moodTimer = ctx.tuning.planeMoodSec * 1.25;
-  f.waypoints = [
-    {
-      x: f.pos.x + Math.cos(f.heading) * 140,
-      y: Math.max(165, f.pos.y - 65),
-    },
-  ];
+  // 重飛航線：先沿機頭方向直線爬升一小段，再以平緩的大半徑弧線往右上方轉，併回盤旋跑道上邊（朝東）。
+  // 併入點選在機身東邊遠處，航線的仰角平緩，不會垂直往上拉。
+  f.waypoints = [{ x: f.pos.x + Math.cos(f.heading) * GO_AROUND_STRAIGHT_PX, y: f.pos.y + Math.sin(f.heading) * GO_AROUND_STRAIGHT_PX }];
   f.pendingRunway = null;
-  f.holdingAngle = bestMergeAngle(f.waypoints[0], f.heading);
+  f.holdingAngle = holdTopParamAtX(f.pos.x + (Math.cos(f.heading) > 0 ? 450 : -60));
+  f.phaseTimer = 0;
   f.statusText = '重飛拉起中！';
 
   if (voluntary) {

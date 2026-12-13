@@ -2,7 +2,7 @@ import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 
 export type { SpawnSpec, StageDef, StageScriptEvent } from './stageTypes';
 
-const STAGE_1_DURATION = 210; // 3:30
+const STAGE_1_DURATION = 240; // 4:00：最後一班 162 秒到場，要留夠時間盤旋、進場、停機
 
 // 第 1 關：風向固定、只有一般班機。學會「核准進場 → 指定機門 → 後推 → 核准起飛」這條基本流程，
 // 同時在場最多約 6 架。轉風、雷雨、特殊班機留到後面的關卡。
@@ -21,7 +21,7 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     atElapsedSec: 0,
     kind: 'WAVE_BANNER',
     catMood: 'normal',
-    catMessage: '海風穩定 090°！先讓跑道頭的 RBW301 起飛，再引導 BLU205 進場 RWY 09 拿逆風加分！',
+    catMessage: '海風穩定 090°！空域淨空，機門有飛機在整備。班機會從螢幕外飛進盤旋區，核准進場、指定機門、再放行後推起飛，這條流程做順就過關！',
   },
   {
     id: 'ev_wave2_speed',

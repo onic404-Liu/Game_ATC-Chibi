@@ -6,11 +6,12 @@ export interface GameTuning {
   speedPreset2: number;
   speedPreset3: number;
   waveTempoMult: number;
+  arrivalCountMult: number;
   stageDurationSec: number;
-  radarInboundSec: number;
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: number;
+  holdingSpeedPx: number;
+  inboundSpeed: number;
   sosHoldingSpeedMult: number;
   approachSpeed: number;
   climbOutSpeed: number;
@@ -106,15 +107,16 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   speedPreset2: 2.0,
   speedPreset3: 3.0,
   waveTempoMult: 1.0,
+  arrivalCountMult: 1.0,
   stageDurationSec: 210,
-  radarInboundSec: 5.5,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: 0.035,
+  holdingSpeedPx: 34,
+  inboundSpeed: 36,
   sosHoldingSpeedMult: 1.3,
-  approachSpeed: 30,
+  approachSpeed: 26,
   climbOutSpeed: 50,
-  goAroundSpeed: 40,
+  goAroundSpeed: 36,
   speedCmdFastMult: 1.08,
   speedCmdSlowMult: 0.45,
   airTurnRate: 1.5,
@@ -144,7 +146,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   b777VisualScale: 1.18,
 
   // 4. Ground Taxi & Operations
-  taxiSpeed: 62,
+  taxiSpeed: 85,
   groundTurnRate: 10,
   pushbackSec: 1.4,
   groundYieldDistPx: 48,
@@ -246,15 +248,16 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'speedPreset2', category: 'speed', label: '倍速鈕第 2 段倍率 (原 2x)', min: 1.1, max: 4.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'speedPreset3', category: 'speed', label: '倍速鈕第 3 段倍率 (原 3x)', min: 1.5, max: 6.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'waveTempoMult', category: 'speed', label: '班機與氣象事件登場節奏', min: 0.4, max: 2.5, step: 0.05, unit: 'x' },
+  { kind: 'number', key: 'arrivalCountMult', category: 'speed', label: '到場班機數量倍率（1=關卡原設定）', min: 0.3, max: 2.5, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'stageDurationSec', category: 'speed', label: '關卡總時長', min: 60, max: 600, step: 10, unit: '秒' },
-  { kind: 'number', key: 'radarInboundSec', category: 'speed', label: '雷達進場預告秒數', min: 1.0, max: 15.0, step: 0.5, unit: '秒' },
 
   // 2. flight
-  { kind: 'number', key: 'holdingOrbitSpeed', category: 'flight', label: '空中盤旋角速度', section: '空中飛行速度', min: 0.02, max: 0.25, step: 0.004, unit: '圈/秒' },
+  { kind: 'number', key: 'holdingSpeedPx', category: 'flight', label: '空中盤旋速度', section: '空中飛行速度', min: 15, max: 120, step: 1, unit: 'px/秒' },
+  { kind: 'number', key: 'inboundSpeed', category: 'flight', label: '新班機飛入速度', min: 15, max: 120, step: 1, unit: 'px/秒' },
   { kind: 'number', key: 'sosHoldingSpeedMult', category: 'flight', label: 'SOS 已預約離場時的盤旋加速倍率（優先離場）', min: 1.0, max: 2.0, step: 0.05, unit: 'x' },
-  { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 30, max: 240, step: 5, unit: 'px/s' },
-  { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 50, max: 320, step: 5, unit: 'px/s' },
-  { kind: 'number', key: 'goAroundSpeed', category: 'flight', label: '重飛拉起航速', min: 40, max: 260, step: 5, unit: 'px/s' },
+  { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 10, max: 240, step: 5, unit: 'px/s' },
+  { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 15, max: 320, step: 5, unit: 'px/s' },
+  { kind: 'number', key: 'goAroundSpeed', category: 'flight', label: '重飛拉起航速', min: 15, max: 260, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'speedCmdFastMult', category: 'flight', label: '指令「加速」航速倍率', min: 1.05, max: 2.2, step: 0.03, unit: 'x' },
   { kind: 'number', key: 'speedCmdSlowMult', category: 'flight', label: '指令「減速」航速倍率', min: 0.3, max: 0.95, step: 0.03, unit: 'x' },
   { kind: 'number', key: 'airTurnRate', category: 'flight', label: '空中轉彎靈敏度', min: 1.5, max: 14.0, step: 0.2, unit: 'rad/s' },
@@ -415,7 +418,10 @@ export function loadTuning(): GameTuning {
 
 export function saveTuning(tuning: GameTuning): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tuning));
+    // 只存和預設值不同的項目：之後預設值調整時，沒動過的項目會跟著新預設
+    const changed: Record<string, GameTuning[keyof GameTuning]> = {};
+    for (const f of TUNING_FIELDS) if (isTuningFieldModified(tuning, f.key)) changed[f.key] = tuning[f.key];
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(changed));
   } catch {
     // Ignore storage quota or private mode failures
   }

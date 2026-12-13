@@ -153,7 +153,7 @@ for (const cfg of configs) {
     fail(`${tag} 例外：${e.stack?.split('\n').slice(0, 3).join(' | ')}`);
   }
   const st = s.state;
-  try { const r = buildReview(st); if (!r.rows.length && !r.advice) fail(`${tag} 結算回顧是空的`); } catch (e) { fail(`${tag} 結算回顧例外：${e.message}`); }
+  try { const r = buildReview(st); if (!r.categories.length || !r.advice) fail(`${tag} 結算回顧是空的`); } catch (e) { fail(`${tag} 結算回顧例外：${e.message}`); }
   const srcs = Object.entries(st.report.stressAdded).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${Math.round(v)}`).join(' ');
   const gar = JSON.stringify(st.report.forcedGoAroundReasons);
   const pun = computePunctuality(st);

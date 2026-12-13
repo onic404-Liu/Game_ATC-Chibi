@@ -1,5 +1,6 @@
 // 背景圖層：天空、太陽、海面、雲朵與船隻。
-import { WORLD_HEIGHT, WORLD_WIDTH } from '../../game/map';
+import { RUNWAY_HEADING_09, WORLD_HEIGHT, WORLD_WIDTH } from '../../game/map';
+import { WindState } from '../../game/types';
 import { assets, AssetKey } from '../assets';
 import { OUTLINE, TAU, puffs } from './common';
 import { horizonY, SPARKLES, WAVES } from './layout';
@@ -12,6 +13,56 @@ function star4(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): 
   ctx.quadraticCurveTo(x, y, x - r, y);
   ctx.quadraticCurveTo(x, y, x, y - r);
   ctx.fill();
+}
+
+
+// ───────── 順風飄移的雲 ─────────
+// 雲朵朝風「吹去」的方向飄，速度跟風速成正比；風慢慢轉向時，飄移方向也平順跟著轉，用雲就能看出風從哪裡來。
+interface DriftCloud {
+  x: number;
+  y: number;
+  kind: 'lg' | 'sm';
+  w: number;
+}
+const CLOUD_SPAN_X = [-220, WORLD_WIDTH + 220] as const;
+const CLOUD_SPAN_Y = [40, 330] as const;
+const DRIFT_CLOUDS: DriftCloud[] = [
+  { x: 60, y: 120, kind: 'lg', w: 126 },
+  { x: 330, y: 190, kind: 'sm', w: 92 },
+  { x: 560, y: 90, kind: 'lg', w: 112 },
+  { x: 760, y: 215, kind: 'sm', w: 78 },
+  { x: 930, y: 140, kind: 'lg', w: 120 },
+  { x: 1120, y: 250, kind: 'sm', w: 86 },
+  { x: 200, y: 280, kind: 'sm', w: 74 },
+  { x: 700, y: 60, kind: 'sm', w: 80 },
+];
+const cloudDrift = { vx: -14, vy: 0 };
+let lastCloudT: number | null = null;
+
+/** 風「吹去」的世界座標方向（單位向量）：羅盤 090 的風從東邊來，吹向跑道 09 的反方向（機頭後方）。 */
+export function windBlowVector(directionDeg: number): { x: number; y: number } {
+  const ang = RUNWAY_HEADING_09 + ((directionDeg + 180 - 90) * Math.PI) / 180;
+  return { x: Math.cos(ang), y: Math.sin(ang) };
+}
+
+function updateClouds(t: number, wind: WindState): void {
+  const dt = lastCloudT === null ? 0 : Math.max(0, Math.min(0.1, t - lastCloudT));
+  lastCloudT = t;
+  const dir = windBlowVector(wind.directionDeg);
+  const speed = 5 + wind.speedKt * 1.7; // 8 節≈ 19 px/s，15 節≈ 30 px/s
+  const k = 1 - Math.exp(-2 * dt);
+  cloudDrift.vx += (dir.x * speed - cloudDrift.vx) * k;
+  cloudDrift.vy += (dir.y * speed - cloudDrift.vy) * k;
+  const [x0, x1] = CLOUD_SPAN_X;
+  const [y0, y1] = CLOUD_SPAN_Y;
+  for (const c of DRIFT_CLOUDS) {
+    c.x += cloudDrift.vx * dt * (c.w / 100);
+    c.y += cloudDrift.vy * dt * (c.w / 100);
+    if (c.x > x1) c.x = x0;
+    else if (c.x < x0) c.x = x1;
+    if (c.y > y1) c.y = y0;
+    else if (c.y < y0) c.y = y1;
+  }
 }
 
 const SUN = { x: 118, y: 132 };
@@ -98,23 +149,18 @@ function drawSpriteBoat(
   ctx.restore();
 }
 
-export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number): void {
+export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number, wind: WindState): void {
+  updateClouds(t, wind);
   const bg = assets.get('bg_ocean');
   if (bg) {
     ctx.drawImage(bg, -180, 0, 1380, WORLD_HEIGHT);
 
-    // Drifting clouds
+    // Drifting clouds（順風飄移）
     const cloudLg = assets.get('vfx_cloud_lg');
     const cloudSm = assets.get('vfx_cloud_sm');
-    if (cloudLg) {
-      const cx1 = ((t * 7) % 1380) - 130;
-      ctx.drawImage(cloudLg, cx1, 116, 126, 126 * (cloudLg.naturalHeight / cloudLg.naturalWidth));
-    }
-    if (cloudSm) {
-      const cx2 = ((t * 4.5 + 480) % 1380) - 110;
-      ctx.drawImage(cloudSm, cx2, 148, 92, 92 * (cloudSm.naturalHeight / cloudSm.naturalWidth));
-      const cx3 = 960 - ((t * 3.2) % 1160);
-      ctx.drawImage(cloudSm, cx3, 124, 78, 78 * (cloudSm.naturalHeight / cloudSm.naturalWidth));
+    for (const c of DRIFT_CLOUDS) {
+      const img = c.kind === 'lg' ? cloudLg : cloudSm;
+      if (img) ctx.drawImage(img, c.x, c.y, c.w, c.w * (img.naturalHeight / img.naturalWidth));
     }
 
     // Water sparkles
@@ -191,9 +237,7 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number): void {
   ctx.stroke();
 
   // Clouds
-  drawCloud(ctx, ((t * 7) % 1350) - 80, 178, 1.15);
-  drawCloud(ctx, ((t * 4.5 + 520) % 1350) - 80, 150, 0.9);
-  drawCloud(ctx, 1020 - ((t * 3) % 1100), 194, 0.8);
+  for (const c of DRIFT_CLOUDS) drawCloud(ctx, c.x + c.w / 2, c.y + c.w * 0.3, c.w / 110);
 
   // Sea
   const sea = ctx.createLinearGradient(0, 200, 0, WORLD_HEIGHT);

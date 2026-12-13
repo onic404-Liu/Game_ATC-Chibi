@@ -32,7 +32,7 @@ for (const rw of ['09', '27']) {
   check(maxStepTurn < 0.3, `RWY ${rw} 預覽路徑有尖角（單步轉 ${maxStepTurn.toFixed(2)} rad）`);
   check(minR >= 20, `RWY ${rw} 預覽路徑圓弧半徑 ${minR.toFixed(1)} 小於 20`);
   const startDir = Math.atan2(path[1].y - path[0].y, path[1].x - path[0].x);
-  check(Math.abs(angDiff(startDir, map.HOLD_EXIT.heading)) < 0.5, `RWY ${rw} 離場點切線與盤旋航向不符`);
+  check(Math.abs(angDiff(startDir, map.HOLD_EXITS[rw].heading)) < 0.5, `RWY ${rw} 離場點切線與盤旋航向不符`);
 
   // 2. 實飛
   const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 9999 });

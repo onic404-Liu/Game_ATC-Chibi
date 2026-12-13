@@ -33,16 +33,39 @@ export function showResultDialog(dialog: HTMLDialogElement, st: GameState, stage
       : `${pun.total} 班裡有 ${pun.onTime} 班準點，準點率 ${pct}%。附加分 ${st.score.toLocaleString()}。`;
 
   const review = buildReview(st);
+  const escape = (t: string): string => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string);
+  // 準點率堆疊條：綠色＝準點，其他顏色＝各類原因扣掉的部分
+  const lateTotal = review.categories.reduce((n, c) => n + c.lossPct, 0);
+  const segs = [
+    `<span class="rv-seg rv-ontime" style="width:${Math.max(0, 100 - lateTotal)}%"></span>`,
+    ...review.categories.filter((c) => c.lossPct > 0).map((c) => `<span class="rv-seg" style="width:${c.lossPct}%;background:${c.color}"></span>`),
+  ].join('');
+  // 各類原因的長條：長度＝準點率被扣掉的百分點（最少留一點寬度讓 0 也看得到軌道）
+  const maxLoss = Math.max(20, ...review.categories.map((c) => c.lossPct));
+  const bars = review.categories
+    .map((c) => {
+      const w = Math.round((c.lossPct / maxLoss) * 100);
+      const note = c.lateCount > 0 ? `-${c.lossPct}%（${c.lateCount} 班誤點）` : c.stressPct > 0 ? '沒有誤點' : '沒有扣分';
+      const stress = c.stressPct > 0 ? `<span class="rv-stress">壓力 +${c.stressPct}%</span>` : '';
+      return `<div class="rv-row"><span class="rv-label"><i style="background:${c.color}"></i>${escape(c.label)}</span><span class="rv-track"><span class="rv-fill" style="width:${w}%;background:${c.color}"></span></span><span class="rv-val">${note}${stress}</span></div>`;
+    })
+    .join('');
   byId('result-stats').innerHTML = `
-    <div>成功降落：<strong>${st.stats.landings} 架</strong></div>
-    <div>安全起飛：<strong>${st.stats.takeoffs} 架</strong></div>
-    <div>★同色門配對：<strong>${st.stats.colorMatches} 次</strong></div>
-    <div>★逆風操作：<strong>${st.stats.headwindOps} 次</strong></div>
-    <div>最高連段：<strong>x${st.stats.maxCombo}</strong></div>
-    <div>自動重飛：<strong>${st.stats.goArounds} 次</strong></div>
-    <h2 class="result-review-title">本局回顧</h2>
-    ${review.rows.map((r) => `<div>${r.label}：<strong>${r.value}</strong></div>`).join('')}
-    <p class="result-advice">💡 ${review.advice}</p>
+    <div class="rv-chart" role="img" aria-label="準點率 ${review.onTimePct}%，扣分：${review.categories.filter((c) => c.lossPct > 0).map((c) => `${c.label} ${c.lossPct}%`).join('、') || '無'}">
+      <div class="rv-head"><strong>準點 ${review.onTimePct}%</strong><span>${review.onTime} / ${review.total} 班</span></div>
+      <div class="rv-stack">${segs}</div>
+      <h2 class="result-review-title">準點率被扣在哪裡</h2>
+      ${bars}
+    </div>
+    <div class="rv-mini">
+      <span>降落 <strong>${st.stats.landings}</strong></span>
+      <span>起飛 <strong>${st.stats.takeoffs}</strong></span>
+      <span>★同色門 <strong>${st.stats.colorMatches}</strong></span>
+      <span>★逆風 <strong>${st.stats.headwindOps}</strong></span>
+      <span>最高連段 <strong>x${st.stats.maxCombo}</strong></span>
+      <span>壓力最高 <strong>${review.peakStress}%</strong></span>
+    </div>
+    <p class="result-advice">💡 ${escape(review.advice)}</p>
   `;
 
   dialog.showModal();

@@ -9,7 +9,7 @@ function blipPosition(f: Flight): { x: number; y: number } {
   const cy = RADAR_CSS_SIZE / 2;
   const r = RADAR_CSS_SIZE / 2 - 4;
   if (f.phase === 'RADAR_INBOUND') {
-    const distFrac = 0.55 + (f.radarTimer / 5.5) * 0.38;
+    const distFrac = 0.55 + Math.min(1, f.radarTimer / 12) * 0.38;
     return { x: cx + Math.cos(f.radarAngle) * r * distFrac, y: cy + Math.sin(f.radarAngle) * r * distFrac };
   }
   const nx = (f.pos.x - WORLD_WIDTH * 0.5) / (WORLD_WIDTH * 0.65);

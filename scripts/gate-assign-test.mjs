@@ -35,7 +35,7 @@ const violations = [];
 const fail = (m) => violations.length < 100 && !violations.includes(m) && violations.push(m);
 const newSim = (seed, extra = {}) => {
   Math.random = mulberry32(seed * 7919 + 13);
-  return new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, ...extra });
+  return new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, ...extra });
 };
 const cmd = (s, f, prefix) => { s.selectFlight(f.id); return s.getContextCommands(f).find((c) => c.label.startsWith(prefix)); };
 const clearLand = (s, f) => { const c = cmd(s, f, '進場'); if (c?.enabled) { c.onExecute(); return true; } return false; };
@@ -114,7 +114,7 @@ for (const seed of [41, 42, 43, 44, 45, 46]) {
     s.step(1 / 20);
     const now = s.state.elapsedTime;
     if (t % 10 === 0) {
-      if (rng() < 0.05) s.debugSpawnHolding('B737', 'NONE');
+      if (rng() < 0.025) s.debugSpawnHolding('B737', 'NONE');
       for (const f of s.state.flights) {
         if (f.phase === 'HOLDING' && rng() < 0.4) clearLand(s, f);
         if (f.phase === 'READY_DEP' && rng() < 0.5) { const c = s.getContextCommands(f).find((e) => e.enabled && e.label.startsWith('後推')); if (c) { s.selectFlight(f.id); c.onExecute(); } }

@@ -24,8 +24,8 @@
   - 左上木牌倒數／分數／壓力計（三段臉譜）、貓咪教官四段表情立繪（`normal` / `happy` / `alert` / `victory`）與手繪對話框、黃銅質感 `SECTOR RADAR`、右側星空 `FLIGHT STRIPS` 飛航資料條與 2×2 糖果指令面板，搭配 Web Audio 程序化音效與 Web Speech 無線電英語語音（`ALL` / `SFX_ONLY` / `MUTED`）。
 - ✅ **動態演出與程序化備援精靈圖（`src/render/canvasRenderer.ts`, `src/render/scene/`, `src/render/planeSprites.ts`）**：
   - 結合手繪機身與即時動態起落架機輪、螺旋槳旋轉殘影、觸地彈性壓縮、爬升仰角、航行燈、加速線、塔台閃爍信標、跑道兔躍進場燈與海浪船跡；保留 `PlaneSpriteAtlas` 作為載入備援與 `sprites.html` 圖庫檢視／圖表匯出工具。
-- ✅ **即時參數調校與設計匯出面板（`src/game/tuning.ts`, `src/ui/tuningPanel.ts`，只在 `?dev` 開發模式載入）**：
-  - 網址加 `?dev` 後，點擊右上角雷達下方 `🎛️ 參數調校`（或按 `T`）可即時微調遊戲倍速、各類飛行／地面滑行速度、大中小機（`DH8B` / `B737` / `B777`）專屬航速與尺寸、起飛加速度曲線、訊息維持秒數、塔台壓力與計分參數，內建搜尋、快速測試鈕、`localStorage` 自動記憶與一鍵複製 Markdown + JSON 參數對照表。
+- ✅ **即時參數調校與設計匯出面板（`src/game/tuning.ts`, `src/ui/tuningPanel.ts`，常駐顯示、動態載入）**：
+  - 點擊右上角雷達下方 `🎛️ 參數調校`（或按 `T`）可即時微調遊戲倍速、到場數量倍率、盤旋／進場／滑行速度、各類飛行／地面滑行速度、大中小機（`DH8B` / `B737` / `B777`）專屬航速與尺寸、起飛加速度曲線、訊息維持秒數、塔台壓力與計分參數，內建搜尋、快速測試鈕、`localStorage` 自動記憶與一鍵複製 Markdown + JSON 參數對照表。
 - ✅ **單檔免安裝可玩版（`scripts/build-standalone.mjs`）**：
   - 執行 `npm run build:standalone` 會在根目錄產生 `ATC-Chibi.html`，把遊戲邏輯、樣式與所有圖片內嵌成單一離線檔，雙擊即可遊玩。這個檔案不進版控，要用時再產生。
 
@@ -73,7 +73,7 @@
     │       └── debug.ts            # 調校面板的測試功能
     ├── ui/
     │   ├── resultDialog.ts     # 結算視窗（評等、統計、本局回顧）
-    │   └── tuningPanel.ts      # 可拖曳浮動即時調校面板元件（?dev 才載入）
+    │   └── tuningPanel.ts      # 可拖曳浮動即時調校面板元件（動態載入，不影響首屏）
     └── render/
         ├── assets.ts           # 53 項資產集中註冊表、預載器與 CSS 變數綁定
         ├── canvasRenderer.ts   # 主畫面渲染協調、飛機動態疊加特效與點選判定
@@ -94,7 +94,7 @@
 - 點擊畫面飛機或右側 `FLIGHT STRIPS` 資料條選取班機
 - 點擊空停機門標籤 `G1–G4` 可手動指派或改派目標機門
 - `1`～`4`：快速執行指令選單的按鈕
-- `T`：開啟／關閉「🎛️ 參數調校」面板（只在 `?dev` 開發模式）
+- `T`：開啟／關閉「🎛️ 參數調校」面板
 - 畫面控制鈕：左上可重開本關、切換倍速（`0.5x/1x/2x/3x`）、音效／語音模式與塔台手冊（`?`，打開時遊戲會暫停）；右下可切換海島近景縮放（`🔍`）與快速倍速
 
 ## 本機開發、預覽與建置
@@ -110,7 +110,7 @@ npm test                 # 跑全部無頭模擬測試（約 1～2 分鐘）
 
 `npm test` 依序跑 `scripts/` 底下的 soak、no-overtake、hold-exit、gate-assign、wind、approach-arc、taxi-network 測試，任何一項失敗就會停下並回傳錯誤碼。GitHub Actions（`.github/workflows/ci.yml`）會在每個 PR 與推上 `main` 時跑型別檢查、`npm test` 與建置。
 
-> 開發／測試網址參數：`?dev` 顯示「參數調校」並解鎖全部關卡；`?stage=2` 略過標題直接開始指定關卡（可組合：`?dev&stage=2`）。正式版不加參數時看不到這些。
+> 開發／測試網址參數：`?dev` 解鎖全部關卡（參數調校面板已常駐顯示）；`?stage=2` 略過標題直接開始指定關卡（可組合：`?dev&stage=2`）。正式版不加參數時不會解鎖關卡。
 
 
 - **預覽圖庫與飛機動畫**：在 `npm run dev` 啟動後開啟 `/sprites.html`，可檢視全數 53 項去背素材、實機動畫狀態與下載備援精靈圖表 `plane_sprites.png`。

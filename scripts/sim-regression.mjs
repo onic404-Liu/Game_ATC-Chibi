@@ -78,7 +78,7 @@ function act(s, rng, policy, events) {
   if (policy === 'chaos' && r > 0.05 && r < 0.06) s.debugSpawnTakeoffReady('B777');
   if (policy === 'chaos' && r > 0.06 && r < 0.065) s.debugToggleThundercloud();
   if (policy === 'chaos' && r > 0.065 && r < 0.07) s.debugTriggerMessageTest();
-  if (policy === 'chaos' && r > 0.07 && r < 0.075) s.setTuning({ ...s.tuning, taxiSpeed: s.tuning.taxiSpeed * 1.2, pushbackSec: 2, radarInboundSec: 3, stageDurationSec: s.tuning.stageDurationSec + 5 });
+  if (policy === 'chaos' && r > 0.07 && r < 0.075) s.setTuning({ ...s.tuning, taxiSpeed: s.tuning.taxiSpeed * 1.2, pushbackSec: 2, stageDurationSec: s.tuning.stageDurationSec + 5 });
   if (s.state.isPaused && policy === 'chaos') { if (r > 0.9) s.togglePause(); return; }
   const live = s.state.flights.filter((f) => f.phase !== 'COMPLETED');
   if (live.length === 0) return;

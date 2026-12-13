@@ -17,9 +17,11 @@ export const ACTION_DELAY_SEC = 0.6;
 const SPEECH_WORDS_PER_SEC = 3.0;
 /** 復誦念完後到飛機動作之間的緩衝（秒）。 */
 const AFTER_READBACK_SEC = 0.4;
-/** 指令從下達到飛機動作的時間上下限（以實際秒計，模擬倍速會換算）。 */
+/** 指令從下達到飛機動作的時間下限與上限（以實際秒計，模擬倍速會換算）。上限只是防呆：飛機一定要等復誦念完才動作。 */
 const COMMAND_DELAY_MIN_SEC = 2.5;
-const COMMAND_DELAY_MAX_SEC = 6.0;
+const COMMAND_DELAY_MAX_SEC = 10.0;
+/** 復誦最短念多久（秒）：太短的復誦還沒聽清楚飛機就動，不合理。 */
+const READBACK_MIN_SEC = 1.2;
 /** 歷史紀錄保留筆數。 */
 export const RADIO_LOG_LIMIT = 60;
 
@@ -75,6 +77,11 @@ export interface RadioExchange {
   pilot: { text: string; spoken: string };
   /** 動作開始的中文紀錄，說明「發生了什麼」。deferred 指令改由 apply 回傳。 */
   action?: string;
+  /**
+   * 機師主動通報（發現危險自行重飛、中止起飛）：機師先喊話、飛機立刻動作，塔台隨後回覆收到。
+   * 這時 tower 是「塔台的回覆」，pilot 是「機師的通報」；其他情況一律是塔台指令→機師復誦→飛機動作。
+   */
+  pilotFirst?: boolean;
   tone: Tone;
 }
 
@@ -124,14 +131,39 @@ function enqueue(ctx: SimContext, item: QueuedRadio): void {
 /** 塔台指令 → 機師復誦 → 動作開始。回傳這組對話的編號。 */
 export function pushExchange(ctx: SimContext, ex: RadioExchange, deferred?: DeferredCommand): number {
   const exchangeId = nextNumId();
+  if (ex.pilotFirst) {
+    appendRadio(ctx, ex.callsign, ex.pilot.text, ex.pilot.spoken, ex.tone, 'pilot', exchangeId, exchangeId);
+    enqueue(ctx, {
+      due: ctx.state.elapsedTime + READBACK_DELAY_SEC,
+      sender: ex.sender,
+      text: ex.tower.text,
+      spokenText: ex.tower.spoken,
+      tone: 'info',
+      role: 'tower',
+      exchangeId,
+    });
+    if (ex.action) {
+      enqueue(ctx, {
+        due: ctx.state.elapsedTime + READBACK_DELAY_SEC + ACTION_DELAY_SEC,
+        sender: 'ACT',
+        text: ex.action,
+        spokenText: '',
+        tone: ex.tone,
+        role: 'event',
+        exchangeId,
+      });
+    }
+    return exchangeId;
+  }
   appendRadio(ctx, ex.sender, ex.tower.text, ex.tower.spoken, ex.tone, 'tower', exchangeId, exchangeId);
   const now = ctx.state.elapsedTime;
   if (deferred) {
     // 復誦在塔台念完後出現；動作在復誦念完後才開始。
     const k = timeScale(ctx);
     const towerSec = speechSec(ex.tower.spoken);
-    const total = Math.min(COMMAND_DELAY_MAX_SEC, Math.max(COMMAND_DELAY_MIN_SEC, towerSec + speechSec(ex.pilot.spoken) + AFTER_READBACK_SEC));
-    const readbackAt = Math.min(Math.max(READBACK_DELAY_SEC, towerSec), total - AFTER_READBACK_SEC);
+    // 塔台念完 → 機師復誦（至少念 READBACK_MIN_SEC）→ 再等一小段才動作；總時間上限只防呆，不會在復誦念完前就動作
+    const readbackAt = Math.max(READBACK_DELAY_SEC, towerSec);
+    const total = Math.min(COMMAND_DELAY_MAX_SEC, Math.max(COMMAND_DELAY_MIN_SEC, readbackAt + Math.max(READBACK_MIN_SEC, speechSec(ex.pilot.spoken)) + AFTER_READBACK_SEC));
     enqueue(ctx, {
       due: now + readbackAt * k,
       sender: ex.callsign,

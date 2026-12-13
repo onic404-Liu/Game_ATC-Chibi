@@ -262,44 +262,47 @@ export function planGroundRoute(startId: string, endId: string, via: string[] = 
   return route;
 }
 
-// Holding racetrack oval above the island (safe from top HUD & top-right radar)
-const HOLD_CENTER = { x: 395, y: 196 };
-const HOLD_RX = 165;
-const HOLD_RY = 27;
-const HOLD_TILT = (-6 * Math.PI) / 180;
-const COS_HOLD = Math.cos(HOLD_TILT);
-const SIN_HOLD = Math.sin(HOLD_TILT);
+// 盤旋跑道（賽道形：上下兩條直線＋左右半圓）橫跨島上方整片海面，順時針繞：上邊朝東、右端轉南、下邊朝西、左端轉北。
+// 右上角是雷達、左上角是 HUD，所以高度只放在中間一條帶子。
+const HOLD_CENTER = { x: 540, y: 184 };
+const HOLD_RX = 470; // 從中心到左右端點的距離
+const HOLD_R = 36; // 兩端半圓半徑（也是機身轉得過去的最小半徑）
+const HOLD_H = HOLD_RX - HOLD_R; // 直線段的一半長
+const HOLD_LEN = 4 * HOLD_H + 2 * Math.PI * HOLD_R;
+
+/** 賽道形曲線上的點：t∈[0,1) 依弧長均勻，t=0 在右端點、朝南，順時針（螢幕座標）。 */
+function stadiumSample(t: number, cx: number, cy: number, h: number, r: number): { pos: Vec2; heading: number } {
+  const len = 4 * h + 2 * Math.PI * r;
+  const s = (((t % 1) + 1) % 1) * len;
+  const quarter = (Math.PI * r) / 2;
+  let pos: Vec2;
+  let heading: number;
+  const cap = (centerX: number, theta: number): void => {
+    pos = { x: centerX + r * Math.cos(theta), y: cy + r * Math.sin(theta) };
+    heading = theta + Math.PI / 2;
+  };
+  if (s < quarter) cap(cx + h, s / r); // 右端下半四分之一圓
+  else if (s < quarter + 2 * h) {
+    pos = { x: cx + h - (s - quarter), y: cy + r };
+    heading = Math.PI;
+  } else if (s < quarter + 2 * h + Math.PI * r) cap(cx - h, Math.PI / 2 + (s - quarter - 2 * h) / r); // 左端半圓
+  else if (s < quarter + 4 * h + Math.PI * r) {
+    pos = { x: cx - h + (s - quarter - 2 * h - Math.PI * r), y: cy - r };
+    heading = 0;
+  } else cap(cx + h, (3 * Math.PI) / 2 + (s - quarter - 4 * h - Math.PI * r) / r); // 右端上半四分之一圓
+  return { pos: pos!, heading: Math.atan2(Math.sin(heading!), Math.cos(heading!)) };
+}
 
 export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number } {
-  const angle = ((t % 1) + 1) % 1 * Math.PI * 2;
-  const lx = Math.cos(angle) * HOLD_RX;
-  const ly = Math.sin(angle) * HOLD_RY;
-  const dx = -Math.sin(angle) * HOLD_RX;
-  const dy = Math.cos(angle) * HOLD_RY;
-
-  const pos = {
-    x: HOLD_CENTER.x + lx * COS_HOLD - ly * SIN_HOLD,
-    y: HOLD_CENTER.y + lx * SIN_HOLD + ly * COS_HOLD,
-  };
-  const vx = dx * COS_HOLD - dy * SIN_HOLD;
-  const vy = dx * SIN_HOLD + dy * COS_HOLD;
-
-  return {
-    pos,
-    heading: Math.atan2(vy, vx),
-  };
+  return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R);
 }
 
-/** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋橢圓大一圈，同向），不會停在空中。 */
-export function sampleOuterLane(t: number, scale = 1.7): { pos: Vec2; heading: number } {
-  const s = sampleHoldingRacetrack(t);
-  return {
-    pos: { x: HOLD_CENTER.x + (s.pos.x - HOLD_CENTER.x) * scale, y: Math.max(150, HOLD_CENTER.y + (s.pos.y - HOLD_CENTER.y) * scale) },
-    heading: s.heading,
-  };
+/** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋跑道大一圈、同向），不會停在空中。 */
+export function sampleOuterLane(t: number): { pos: Vec2; heading: number } {
+  return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y - 30, HOLD_H, HOLD_R + 38);
 }
 
-export function getHoldingPreviewPoints(segments = 48): Vec2[] {
+export function getHoldingPreviewPoints(segments = 140): Vec2[] {
   const pts: Vec2[] = [];
   for (let i = 0; i < segments; i++) {
     pts.push(sampleHoldingRacetrack(i / segments).pos);
@@ -307,14 +310,33 @@ export function getHoldingPreviewPoints(segments = 48): Vec2[] {
   return pts;
 }
 
-/** 盤旋橢圓上唯一的「離場點」（橢圓右端、機頭朝南）：所有進場一律從這裡離開盤旋，不能從橢圓其他位置轉出去。 */
-export const HOLD_EXIT_T = 0;
-export const HOLD_EXIT = sampleHoldingRacetrack(HOLD_EXIT_T);
+/** 盤旋跑道上「下邊中央」（朝西、09 離場點）與「右端點」（朝南、27 離場點）的參數。 */
+const HOLD_BOTTOM_MID_T = (Math.PI * HOLD_R / 2 + HOLD_H) / HOLD_LEN;
+/** 盤旋跑道「上邊」（朝東）在橫座標 x 處的參數；x 夾在直線段範圍內。 */
+export function holdTopParamAtX(x: number): number {
+  const cx = Math.max(HOLD_CENTER.x - HOLD_H, Math.min(HOLD_CENTER.x + HOLD_H, x));
+  return (Math.PI * HOLD_R / 2 + 2 * HOLD_H + Math.PI * HOLD_R + (cx - (HOLD_CENTER.x - HOLD_H))) / HOLD_LEN;
+}
+/** 盤旋跑道「下邊」（朝西）在橫座標 x 處的參數。 */
+export function holdBottomParamAtX(x: number): number {
+  const cx = Math.max(HOLD_CENTER.x - HOLD_H, Math.min(HOLD_CENTER.x + HOLD_H, x));
+  return (Math.PI * HOLD_R / 2 + (HOLD_CENTER.x + HOLD_H - cx)) / HOLD_LEN;
+}
 
 /**
- * 從離場點出發的固定進場航線（兩條跑道共用同一個出口）。
- * 09 往西南繞到島的西側再折返對準；27 往東繞到島的東側再折返對準。
- * 兩條航線出口後立刻分開，不穿過盤旋橢圓，彼此也不交叉。
+ * 每條跑道各有一個「離場點」（旗子）：09 在下邊中央（機頭朝西，順勢往島西側繞），
+ * 27 在右端點（機頭朝南，順勢往島東側繞）。進場一律從自己跑道的離場點離開盤旋，不能從別處轉出去。
+ */
+export const HOLD_EXIT_T: Record<RunwayId, number> = { '09': HOLD_BOTTOM_MID_T, '27': 0 };
+export const HOLD_EXITS: Record<RunwayId, { pos: Vec2; heading: number }> = {
+  '09': sampleHoldingRacetrack(HOLD_EXIT_T['09']),
+  '27': sampleHoldingRacetrack(HOLD_EXIT_T['27']),
+};
+
+/**
+ * 從各自離場點出發的固定進場航線。
+ * 09 往西南繞到島的西側再折返對準；27 往東南繞到島的東側再折返對準。
+ * 兩條航線不穿過盤旋跑道，彼此也不交叉。
  */
 export function buildApproachWaypoints(runway: RunwayId): {
   approach: Vec2[];
@@ -329,7 +351,7 @@ export function buildApproachWaypoints(runway: RunwayId): {
     const touchdown = islandToWorld(0.165, 0.27);
     const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
     return {
-      approach: [{ x: 548, y: 235 }, { x: 400, y: 300 }, { x: 240, y: 350 }, entry, finalStart],
+      approach: [{ x: 400, y: 300 }, { x: 240, y: 350 }, entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,
@@ -341,7 +363,7 @@ export function buildApproachWaypoints(runway: RunwayId): {
     const touchdown = islandToWorld(0.833, 0.27);
     const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
     return {
-      approach: [{ x: 650, y: 215 }, { x: 800, y: 250 }, entry, finalStart],
+      approach: [entry, finalStart],
       finalStart,
       touchdown,
       rolloutEnd,
@@ -417,8 +439,9 @@ export function filletPath(pts: Vec2[], radius: number, step = PATH_STEP): Vec2[
 export function buildApproachPath(runway: RunwayId): Vec2[] {
   const plan = buildApproachWaypoints(runway);
   // 在離場點前方補一個沿盤旋切線的點，路徑一開始的方向就和飛機離開盤旋時的航向一致
-  const lead = { x: HOLD_EXIT.pos.x + Math.cos(HOLD_EXIT.heading) * 40, y: HOLD_EXIT.pos.y + Math.sin(HOLD_EXIT.heading) * 40 };
-  return filletPath([HOLD_EXIT.pos, lead, ...plan.approach, plan.touchdown], APPROACH_TURN_RADIUS);
+  const exit = HOLD_EXITS[runway];
+  const lead = { x: exit.pos.x + Math.cos(exit.heading) * 40, y: exit.pos.y + Math.sin(exit.heading) * 40 };
+  return filletPath([exit.pos, lead, ...plan.approach, plan.touchdown], APPROACH_TURN_RADIUS);
 }
 
 export function distance(a: Vec2, b: Vec2): number {

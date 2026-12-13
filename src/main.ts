@@ -6,7 +6,7 @@ import { gateRouteFor } from './game/sim/gateRoute';
 import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
 import { DEV_MODE, stageFromUrl } from './devMode';
-import { DEFAULT_TUNING, GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
+import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES } from './game/stages';
 import { StageDef } from './game/stage1';
@@ -33,8 +33,8 @@ const stripArtProbe = new Image();
 stripArtProbe.onerror = () => (document.getElementById('app') as HTMLElement).classList.add('no-strip-art');
 stripArtProbe.src = ASSET_URLS.ui_strip_CRN;
 
-// 正式版一律用預設值；只有網址加 ?dev 才讀取／儲存調校
-const initialTuning = DEV_MODE ? loadTuning() : { ...DEFAULT_TUNING };
+// 調校值存在瀏覽器裡（調校面板可隨時改：遊戲時間、飛機數量、飛行／滑行速度等），下次開啟沿用
+const initialTuning = loadTuning();
 const sound = new SoundEngine();
 sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
@@ -124,7 +124,7 @@ function applyTuning(next: GameTuning): void {
   renderer.tuning = { ...next };
   sound.speechRate = next.radioSpeechRate;
   sound.speechCooldownMs = next.radioCooldownSec * 1000;
-  if (DEV_MODE) saveTuning(next);
+  saveTuning(next);
   updateTuningBadge(next);
   lastUiFingerprint = '';
 }
@@ -138,7 +138,7 @@ function resetStage(): void {
   lastUiFingerprint = '';
 }
 
-// 調校面板只在 ?dev 開發模式用得到：動態載入，正式版玩家不必下載這段程式
+// 調校面板（常駐，按右上角「調校」或 T 鍵開關）：動態載入，不拖慢首頁
 let tuningPanel: TuningPanelController | null = null;
 const createTuningPanel = (Panel: typeof TuningPanelController): TuningPanelController => new Panel(tuningHost, sim.tuning, {
   onChange: (next) => applyTuning(next),
@@ -163,9 +163,8 @@ const createTuningPanel = (Panel: typeof TuningPanelController): TuningPanelCont
     lastUiFingerprint = '';
   },
 });
-if (DEV_MODE) void import('./ui/tuningPanel').then(({ TuningPanelController: Panel }) => (tuningPanel = createTuningPanel(Panel)));
+void import('./ui/tuningPanel').then(({ TuningPanelController: Panel }) => (tuningPanel = createTuningPanel(Panel)));
 updateTuningBadge(sim.tuning);
-btnTuning.hidden = !DEV_MODE;
 
 // Pre-mount all 4 cat mood portraits and 3 stress face icons at startup so switching moods
 // toggles `.hidden` cleanly without re-fetching images mid-session.
@@ -401,7 +400,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (DEV_MODE && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
     const open = tuningPanel?.toggle() ?? false;

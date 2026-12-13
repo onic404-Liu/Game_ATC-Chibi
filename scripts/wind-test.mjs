@@ -62,6 +62,7 @@ const realRandom = Math.random;
 function makeSim(seed, windDeg, windKt, tuning = {}) {
   Math.random = mulberry32(seed * 31 + 7); // 只影響煙霧、眨眼等外觀，不影響機率判定
   const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, ...tuning }, seed);
+  s.setupPracticeScenario(); // 正式開局沒有盤旋班機與跑道頭待命機，測試用練習盤面補上
   setWind(s, windDeg, windKt);
   return s;
 }

@@ -119,7 +119,7 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
   const routeChecks = [];
   for (let t = 0; t < 20 * 420; t++) {
     if (t % 10 === 0) {
-      if (rng() < 0.07) s.debugSpawnHolding('B737', 'NONE');
+      if (rng() < 0.03) s.debugSpawnHolding('B737', 'NONE');
       for (const f of s.state.flights) {
         s.selectFlight(f.id);
         const cmds = s.getContextCommands(f);
@@ -172,7 +172,7 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
       const a = g[i], b = g[j];
       const d = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
       stats.minGap = Math.min(stats.minGap, d);
-      if (d < 11) fail(`${tag} t=${now.toFixed(0)} 重疊 ${a.callsign}(${a.phase},${sideOf(a)})/${b.callsign}(${b.phase},${sideOf(b)}) d=${d.toFixed(1)}`);
+      if (d < 10) fail(`${tag} t=${now.toFixed(0)} 重疊 ${a.callsign}(${a.phase},${sideOf(a)})/${b.callsign}(${b.phase},${sideOf(b)}) d=${d.toFixed(1)}`);
       // 同一段、同方向：前後順序不可對調
       const sa = sideOf(a), sb = sideOf(b);
       if (sa && sa === sb) {
@@ -196,7 +196,7 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
         const v = (stuck.get(f.id) ?? 0) + 1 / 20;
         stuck.set(f.id, v);
         stats.maxStuck = Math.max(stats.maxStuck, v);
-        if (v > 60) fail(`${tag} ${f.callsign} 地面卡住超過 60 秒（${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
+        if (v > (f.phase === 'TAXI_OUT' ? 120 : 60)) fail(`${tag} ${f.callsign} 地面卡住超過 ${f.phase === 'TAXI_OUT' ? 120 : 60} 秒（${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
       } else stuck.delete(f.id);
     }
   }

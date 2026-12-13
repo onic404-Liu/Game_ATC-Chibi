@@ -1,6 +1,6 @@
 // 禁止超車：盤旋、進場、地面滑行的前後間距與排序。
 // 後機的前進量一律被「前機位置 − 最小間距」夾住，所以任何速度指令或機型差異都無法讓後機越過前機。
-import { buildApproachPath, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_EXIT, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
+import { buildApproachPath, distance, GATE_SPUR_NODES, GROUND_NODES, HOLD_EXITS, HOLD_EXIT_T, sampleHoldingRacetrack } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -44,27 +44,27 @@ function forwardArcGap(from: number, to: number): number {
   return (((holdArcAt(to) - holdArcAt(from)) % HOLD_LAP_PX) + HOLD_LAP_PX) % HOLD_LAP_PX;
 }
 
-/** 從盤旋參數 t 沿航向走到離場點還有多少弧長（px）；剛好在離場點上為 0。 */
-export function arcToHoldExit(t: number): number {
-  return forwardArcGap(t, HOLD_EXIT_T);
+/** 從盤旋參數 t 沿航向走到該跑道離場點還有多少弧長（px）；剛好在離場點上為 0。 */
+export function arcToHoldExit(t: number, runway: RunwayId): number {
+  return forwardArcGap(t, HOLD_EXIT_T[runway]);
 }
 
 /** 盤旋參數從 prev 前進到 next 的過程是否經過（或剛好落在）離場點。 */
-export function passedHoldExit(prev: number, next: number): boolean {
-  return arcToHoldExit(prev) <= forwardArcGap(prev, next);
+export function passedHoldExit(prev: number, next: number, runway: RunwayId): boolean {
+  return arcToHoldExit(prev, runway) <= forwardArcGap(prev, next);
 }
 
-/** 盤旋班機目前每秒繞橢圓的圈數（含機型、速度指令；SOS 已預約離場時加速）。 */
+/** 盤旋班機目前每秒繞盤旋跑道的圈數（含機型、速度指令；SOS 已預約離場時加速）。 */
 export function holdingLapPerSec(ctx: SimContext, f: Flight): number {
   const t = ctx.tuning;
   const speedFactor = f.speedMode === 'FAST' ? t.speedCmdFastMult : f.speedMode === 'SLOW' ? t.speedCmdSlowMult : 1;
   const sosBoost = f.pendingRunway !== null && f.special === 'SOS' ? t.sosHoldingSpeedMult : 1;
-  return t.holdingOrbitSpeed * getModelLiveSpec(t, f.model).airSpeedMult * speedFactor * sosBoost;
+  return (t.holdingSpeedPx * getModelLiveSpec(t, f.model).airSpeedMult * speedFactor * sosBoost) / HOLD_LAP_PX;
 }
 
 /** 預約離場的班機，還要幾秒經過離場點。 */
 export function holdExitEtaSec(ctx: SimContext, f: Flight): number {
-  return arcToHoldExit(f.holdingAngle) / Math.max(1e-6, holdingLapPerSec(ctx, f) * HOLD_LAP_PX);
+  return arcToHoldExit(f.holdingAngle, f.pendingRunway ?? f.assignedRunway) / Math.max(1e-6, holdingLapPerSec(ctx, f) * HOLD_LAP_PX);
 }
 
 /** 依「不得追過前機」的限制，回傳盤旋班機本格實際可前進到的新參數。 */
@@ -146,7 +146,7 @@ export function approachAllowedStep(ctx: SimContext, f: Flight, wantStep: number
 
 /** 從離場點離場進場時，與同跑道其他進場班機的航線間距是否不足（不足就多繞一圈，不准超車插隊）。 */
 export function approachSlotBlocked(ctx: SimContext, f: Flight, runway: RunwayId): boolean {
-  const rem = routeRemaining(HOLD_EXIT.pos, buildApproachPath(runway));
+  const rem = routeRemaining(HOLD_EXITS[runway].pos, buildApproachPath(runway));
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'APPROACH' && o.phase !== 'FINAL') || o.assignedRunway !== runway) return false;
     return Math.abs(routeRemaining(o.pos, o.waypoints) - rem) < ctx.tuning.approachGapPx;
@@ -212,6 +212,9 @@ function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
 }
 
 /** 地面班機本格最多可前進的距離（px）：前車在自己路線上時，保持 groundYieldDistPx 的間距。 */
+/** 滑入機通常不為離場機讓路，但兩機貼到這個距離以內就一定要停，否則會疊在一起。 */
+const OVERLAP_YIELD_PX = 22;
+
 export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number): number {
   // 煞車要距離：把本機目前速度的煞停距離加進間距（有減速上限的物理，不能再瞬間停住）
   const gv = f.gspeed ?? 0;
@@ -235,7 +238,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
       if (!routesMeet(f, o)) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
       const nearAhead = nn !== null && distance(f.pos, o.pos) < minGap && distance(o.pos, nn.pos) < distance(f.pos, nn.pos);
-      if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN')) {
+      if (nearAhead && !(o.phase !== 'PUSHBACK' && f.phase === 'TAXI_IN' && o.phase !== 'TAXI_IN' && distance(f.pos, o.pos) > OVERLAP_YIELD_PX)) {
         // 互相禮讓時 id 小者先走，避免卡死
         const mutual = (() => {
           const on = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
@@ -282,7 +285,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
 export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   if (!f.assignedGate) return false;
   const junctions = GATE_SPUR_NODES[f.assignedGate].map((id) => GROUND_NODES[id].pos);
-  const clearR = ctx.tuning.groundYieldDistPx + 24 + 50; // 後推要幾秒，滑入機每秒走 60px：多留一段提前量
+  const clearR = ctx.tuning.groundYieldDistPx + 24 + ctx.tuning.taxiSpeed * 1.1; // 後推要幾秒，滑入機照滑行速度走：多留一段提前量
   return ctx.state.flights.some((o) => {
     if (o.id === f.id || (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK')) return false;
     const poly = routePoints(o);
