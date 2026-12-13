@@ -148,7 +148,7 @@ const nodePos = Object.fromEntries(Object.entries(mapMod.GROUND_NODES).map(([k, 
 for (const sc of scenarios) {
   const rng = mulberry32(sc.seed);
   Math.random = mulberry32(sc.seed * 7919 + 13);
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, ...(sc.speed ? { baseTimeScale: sc.speed } : {}) });
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, ...(sc.speed ? { baseTimeScale: sc.speed } : {}) });
   if (sc.wind) {
     // 不讓關卡腳本把風轉走：固定風況
     const w = s.state.wind;

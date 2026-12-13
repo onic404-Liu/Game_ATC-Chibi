@@ -95,7 +95,7 @@ for (const cfg of configs) {
   Math.random = mulberry32(seed * 7919 + 13);
   const delay = strat === 'lazy' ? 8 : strat === 'competent' ? 0.5 : strat === 'expert' ? 0 : 2;
   const pick = mkStrategy(strat, rng, delay);
-  const s = new AtcSimulation(STAGE, {}, { ...DEFAULT_TUNING, noFail: process.env.NOFAIL !== '0', baseTimeScale: scale, ...JSON.parse(process.env.TUNE ?? '{}') }, seed);
+  const s = new AtcSimulation(STAGE, {}, { ...DEFAULT_TUNING, baseTimeScale: scale, ...JSON.parse(process.env.TUNE ?? '{}') }, seed);
   const seen = new Map();
   const phaseSince = new Map();
   const overlapSince = new Map();

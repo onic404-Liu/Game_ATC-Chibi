@@ -5,3 +5,7 @@ dist/
 .DS_Store
 Thumbs.db
 .wrangler/
+
+# 單檔離線版由 npm run build:standalone 產生，不進版控
+ATC-Chibi.html
+__pycache__/

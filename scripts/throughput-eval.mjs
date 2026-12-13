@@ -27,7 +27,7 @@ const rows = [];
 for (const delay of [0, 3, 6]) { // 玩家反應延遲（秒）：每架飛機等這麼久才處理
   for (const seed of [1]) {
     Math.random = mulberry32(seed * 7919 + 13);
-    const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true });
+    const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING });
     const seen = new Map();
     let maxStress = 0, waitSum = 0, waitN = 0;
     for (let tick = 0; tick < 20 * 900 && !s.state.isGameOver && !s.state.isVictory; tick++) {

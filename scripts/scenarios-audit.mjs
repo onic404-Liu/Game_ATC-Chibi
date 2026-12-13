@@ -11,7 +11,7 @@ const imp = (p) => import(pathToFileURL(join(out, p)).href);
 const { AtcSimulation } = await imp('simulation.js'); const { STAGE_1 } = await imp('stage1.js'); const { DEFAULT_TUNING } = await imp('tuning.js'); const map = await imp('map.js');
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const DT = 1 / 60;
-function mk(over = {}) { const s = new AtcSimulation({ ...STAGE_1, spawns: [], events: [], duration: 99999 }, {}, { ...DEFAULT_TUNING, noFail: true, stageDurationSec: 9999, ...over }, 7); s.state.flights = []; s.state.wind.directionDeg = 270; s.state.wind.targetDeg = 270; s.state.wind.speedKt = 0; s.state.wind.targetKt = 0; return s; }
+function mk(over = {}) { const s = new AtcSimulation({ ...STAGE_1, spawns: [], events: [], duration: 99999 }, {}, { ...DEFAULT_TUNING, stageDurationSec: 9999, ...over }, 7); s.state.flights = []; s.state.wind.directionDeg = 270; s.state.wind.targetDeg = 270; s.state.wind.speedKt = 0; s.state.wind.targetKt = 0; return s; }
 const cmd = (s, f, label) => { s.selectFlight(f.id); const c = s.getContextCommands(f).find((x) => x.label === label); if (!c || !c.enabled) throw new Error(`no cmd ${label}: ${s.getContextCommands(f).map((x) => x.label + (x.enabled ? '' : '(off)')).join('|')}`); c.onExecute(); };
 // 記錄器
 function rec(s) { const R = new Map(); return { R, tick() { for (const f of s.state.flights) { if (!R.has(f.id)) R.set(f.id, { cs: f.callsign, pts: [] }); R.get(f.id).pts.push([+s.state.elapsedTime.toFixed(3), +f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.heading.toFixed(4), +f.altitude.toFixed(3), f.phase]); } } }; }

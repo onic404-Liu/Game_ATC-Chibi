@@ -35,7 +35,7 @@ for (const rw of ['09', '27']) {
   check(Math.abs(angDiff(startDir, map.HOLD_EXIT.heading)) < 0.5, `RWY ${rw} 離場點切線與盤旋航向不符`);
 
   // 2. 實飛
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, stageDurationSec: 9999 });
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 9999 });
   s.state.flights = [];
   s.debugSpawnHolding('B737', 'NONE');
   const f = s.state.flights[0];

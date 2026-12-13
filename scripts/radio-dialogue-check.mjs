@@ -37,7 +37,7 @@ const errors = [];
 for (const seed of [1, 2, 3, 41, 42]) {
   const rng = mulberry32(seed);
   Math.random = mulberry32(seed * 7919 + 13);
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, baseTimeScale: 1 });
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, baseTimeScale: 1 });
   const dt = 1 / 20;
   for (let tick = 0; tick < 20 * 260; tick++) {
     endTime.set(seed, s.state.elapsedTime);

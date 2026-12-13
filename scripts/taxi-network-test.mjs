@@ -86,7 +86,7 @@ if (stats.forks < 8) fail(`B 分岔點太少（${stats.forks}），玩家沒有�
 // ───── B2：貼身對頭（滑入機與剛後推出來的離場機在同一段滑行道迎面相遇）要自行解開 ─────
 {
   Math.random = () => 0.5;
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true });
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING });
   s.state.flights = [];
   for (const g of Object.values(s.state.gates)) { g.occupiedBy = null; g.reservedBy = null; }
   s.debugSpawnHolding('B737', 'NONE'); s.debugSpawnHolding('B737', 'NONE');
@@ -109,7 +109,8 @@ const sideOf = (f) => (f.taxiPath[0] && f.currentTaxiNode ? `${f.currentTaxiNode
 for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]) {
   const rng = mulberry32(seed);
   Math.random = mulberry32(seed * 7919 + 13);
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, baseTimeScale: seed % 2 ? 2 : 1 });
+  // 關卡時間要長過整段測試（420 秒 x 倍速 2）：時間到模擬就停住，停住後的飛機會被誤判成「卡住」
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, baseTimeScale: seed % 2 ? 2 : 1 });
   const tag = `C#${seed}`;
   const stuck = new Map();
   const order = new Map(); // 同一段滑行道上的前後順序
@@ -151,6 +152,7 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
       }
     }
     s.step(1 / 20);
+    if (s.state.isVictory) { fail(`${tag} 關卡在測試結束前就結算了（t=${s.state.elapsedTime.toFixed(0)}），後面的檢查會失真`); break; }
     for (let i = routeChecks.length - 1; i >= 0; i--) {
       const c = routeChecks[i];
       if (s.state.pendingCommands.some((p) => p.flightId === c.f.id)) continue;
@@ -158,7 +160,9 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
       if (!s.state.flights.includes(c.f) || c.f.assignedGate !== c.gate) continue;
       const after = gr.gateRouteFor(c.f, c.gate);
       const full = c.f.phase === 'TAXI_IN' || c.f.phase === 'TAXI_WAIT' ? c.f.taxiPath : c.f.gateRoute;
-      if (full && !re.isValidGateRoute(full, c.gate)) fail(`${c.tag} 改路後路線不合法 ${c.f.callsign}: ${full}`);
+      // 復誦完時飛機可能已經滑到機門前最後一段，剩下的路線只剩機門本身，這是合法的
+      const atGate = full && full.length === 1 && full[0] === c.gate;
+      if (full && !atGate && !re.isValidGateRoute(full, c.gate)) fail(`${c.tag} 改路後路線不合法 ${c.f.callsign}: ${full}`);
       if (!after && ['TAXI_IN', 'TAXI_WAIT', 'APPROACH', 'FINAL', 'LANDING_ROLL'].includes(c.f.phase)) fail(`${c.tag} 改路後算不出路線 ${c.f.callsign}`);
     }
     stats.ticks++;

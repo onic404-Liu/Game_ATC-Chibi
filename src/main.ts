@@ -11,8 +11,8 @@ import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES } from './game/stages';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
+import { showResultDialog } from './ui/resultDialog';
 import { createStressFeedback } from './ui/stressFeedback';
-import { buildReview } from './game/review';
 import { CatMood, Flight, GateId, WindState } from './game/types';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
@@ -21,7 +21,7 @@ import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
 import { RadioHistory } from './ui/radioHistory';
-import { TuningPanelController } from './ui/tuningPanel';
+import type { TuningPanelController } from './ui/tuningPanel';
 import { setTutorialAutoStart, shouldAutoStartTutorial, Tutorial, getTutorialPref } from './ui/tutorial';
 
 installStageScale(document.getElementById('app') as HTMLElement);
@@ -112,11 +112,6 @@ const helpDialog = document.getElementById('help-dialog') as HTMLDialogElement;
 const btnTutorialReplay = document.getElementById('btn-tutorial-replay') as HTMLButtonElement;
 const chkTutorialAuto = document.getElementById('chk-tutorial-auto') as HTMLInputElement;
 const resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
-const resultCat = document.getElementById('result-cat') as HTMLImageElement;
-const resultTitle = document.getElementById('result-dialog-title') as HTMLElement;
-const resultStars = document.getElementById('result-stars') as HTMLElement;
-const resultSubtitle = document.getElementById('result-subtitle') as HTMLElement;
-const resultStats = document.getElementById('result-stats') as HTMLElement;
 
 function updateTuningBadge(tuning: GameTuning): void {
   const count = getModifiedKeys(tuning).length;
@@ -143,7 +138,9 @@ function resetStage(): void {
   lastUiFingerprint = '';
 }
 
-const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
+// 調校面板只在 ?dev 開發模式用得到：動態載入，正式版玩家不必下載這段程式
+let tuningPanel: TuningPanelController | null = null;
+const createTuningPanel = (Panel: typeof TuningPanelController): TuningPanelController => new Panel(tuningHost, sim.tuning, {
   onChange: (next) => applyTuning(next),
   onResetStage: () => {
     sound.play('click');
@@ -166,6 +163,7 @@ const tuningPanel = new TuningPanelController(tuningHost, sim.tuning, {
     lastUiFingerprint = '';
   },
 });
+if (DEV_MODE) void import('./ui/tuningPanel').then(({ TuningPanelController: Panel }) => (tuningPanel = createTuningPanel(Panel)));
 updateTuningBadge(sim.tuning);
 btnTuning.hidden = !DEV_MODE;
 
@@ -186,6 +184,7 @@ function attachCatFallback(img: HTMLImageElement): void {
 }
 
 attachCatFallback(catPortrait);
+attachCatFallback(document.getElementById('result-cat') as HTMLImageElement);
 catPortrait.src = ASSET_URLS.cat_normal;
 
 const catRing = catPortrait.parentElement as HTMLElement;
@@ -364,7 +363,7 @@ btnHelp.addEventListener('click', () => {
 
 btnTuning.addEventListener('click', () => {
   sound.play('click');
-  const open = tuningPanel.toggle();
+  const open = tuningPanel?.toggle() ?? false;
   btnTuning.classList.toggle('is-open', open);
 });
 
@@ -405,7 +404,7 @@ window.addEventListener('keydown', (e) => {
   if (DEV_MODE && e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
-    const open = tuningPanel.toggle();
+    const open = tuningPanel?.toggle() ?? false;
     btnTuning.classList.toggle('is-open', open);
   } else if (e.key >= '1' && e.key <= '4') {
     const idx = parseInt(e.key, 10) - 1;
@@ -537,7 +536,7 @@ function syncDomHud(): void {
   radioHistory.render(st.radioLog);
   radioBar.classList.toggle('is-stale', st.radioAge > sim.tuning.radioHoldSec);
 
-  btnTuning.classList.toggle('is-open', tuningPanel.getIsOpen());
+  btnTuning.classList.toggle('is-open', tuningPanel?.getIsOpen() ?? false);
 
   // Structural fingerprint to avoid unnecessary DOM rebuilds on 60fps frames
   const fp = [
@@ -558,7 +557,8 @@ function syncDomHud(): void {
   // Show end-of-stage modal once
   if (st.isVictory && !resultShown) {
     resultShown = true;
-    showResultModal();
+    const rank = showResultDialog(resultDialog, sim.state, sim.stage, (r) => catImgs[r === 'C' ? 'alert' : 'victory'].src);
+    recordResult(sim.stage.id, rank);
   }
 }
 
@@ -724,51 +724,6 @@ function renderCommandDeck(): void {
     chip.append(key, document.createTextNode(c.label));
     commandGrid.appendChild(chip);
   });
-}
-
-function showResultModal(): void {
-  const st = sim.state;
-  const pun = computePunctuality(st);
-
-  attachCatFallback(resultCat);
-  resultCat.src = catImgs[pun.rank === 'C' ? 'alert' : 'victory'].src;
-  resultTitle.textContent = `🎉 ${sim.stage.title} 執勤結束！`;
-  resultStars.textContent = '';
-  const badge = document.createElement('span');
-  badge.className = `result-rank rank-${pun.rank}`;
-  badge.textContent = pun.rank;
-  resultStars.appendChild(badge);
-  recordResult(sim.stage.id, pun.rank);
-  const nextStage = STAGES[STAGES.findIndex((x) => x.id === sim.stage.id) + 1];
-  (document.getElementById('btn-next-stage') as HTMLElement).hidden = !nextStage;
-  (document.getElementById('result-trophy') as HTMLElement).hidden = pun.rank === 'C';
-  (document.getElementById('result-seal') as HTMLElement).hidden = pun.rank !== 'S';
-  resultStars.setAttribute('aria-label', `準點評等 ${pun.rank}`);
-  const pct = Math.round(pun.ratio * 100);
-  resultSubtitle.textContent =
-    pun.late === 0
-      ? `全部 ${pun.total} 班都準點，準點率 100%！附加分 ${st.score.toLocaleString()}。`
-      : `${pun.total} 班裡有 ${pun.onTime} 班準點，準點率 ${pct}%。附加分 ${st.score.toLocaleString()}。`;
-
-  resultStats.innerHTML = `
-    <div>成功降落：<strong>${st.stats.landings} 架</strong></div>
-    <div>安全起飛：<strong>${st.stats.takeoffs} 架</strong></div>
-    <div>★同色門配對：<strong>${st.stats.colorMatches} 次</strong></div>
-    <div>★逆風操作：<strong>${st.stats.headwindOps} 次</strong></div>
-    <div>最高連段：<strong>x${st.stats.maxCombo}</strong></div>
-    <div>自動重飛：<strong>${st.stats.goArounds} 次</strong></div>
-  `;
-
-  const review = buildReview(st);
-  resultStats.innerHTML += `
-    <h2 class="result-review-title">本局回顧</h2>
-    ${review.rows.map((r) => `<div>${r.label}：<strong>${r.value}</strong></div>`).join('')}
-    <p class="result-advice">💡 ${review.advice}</p>
-  `;
-  resultDialog.showModal();
-  // 「再挑戰」按鈕有 autofocus，會把很長的結算視窗捲到最底，一打開就看不到標題與得分；強制回到最上面
-  resultDialog.scrollTop = 0;
-  requestAnimationFrame(() => { resultDialog.scrollTop = 0; });
 }
 
 function positionFlightMenu(): void {
