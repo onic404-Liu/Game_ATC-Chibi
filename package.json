@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:standalone": "npm run build && node scripts/build-standalone.mjs",
+    "build:standalone": "tsc && vite build --mode standalone && node scripts/build-standalone.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/soak-test.mjs && node scripts/no-overtake-test.mjs && node scripts/hold-exit-test.mjs && node scripts/gate-assign-test.mjs && node scripts/wind-test.mjs && node scripts/approach-arc-test.mjs && node scripts/taxi-network-test.mjs",
     "preview": "vite preview",
