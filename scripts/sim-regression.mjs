@@ -102,10 +102,10 @@ for (const seed of [1, 2, 3, 4, 5, 6]) runScenario(seed, 'smart');
 for (const seed of [11, 12, 13, 14]) runScenario(seed, 'random');
 for (const seed of [21, 22, 23, 24, 25, 26]) runScenario(seed, 'chaos');
 runScenario(31, 'idle');
-// noFail：跑完整關卡，涵蓋風向轉變、雷雨雲、全部班次
-for (const seed of [41, 42, 43]) runScenario(seed, 'smart', { noFail: true, baseTimeScale: 1 });
-for (const seed of [51, 52]) runScenario(seed, 'random', { noFail: true });
-for (const seed of [61, 62, 63]) runScenario(seed, 'chaos', { noFail: true });
+// 跑完整關卡，涵蓋風向轉變、雷雨雲、全部班次
+for (const seed of [41, 42, 43]) runScenario(seed, 'smart', { baseTimeScale: 1 });
+for (const seed of [51, 52]) runScenario(seed, 'random', {});
+for (const seed of [61, 62, 63]) runScenario(seed, 'chaos', {});
 Math.random = realRandom;
 
 const json = JSON.stringify(trace);

@@ -11,7 +11,7 @@ const imp = (p) => import(pathToFileURL(join(out, p)).href);
 const { AtcSimulation } = await imp('simulation.js'); const { STAGE_1 } = await imp('stage1.js'); const { DEFAULT_TUNING } = await imp('tuning.js'); const map = await imp('map.js');
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const DT = 1 / 60;
-function mk() { const s = new AtcSimulation({ ...STAGE_1, spawns: [], events: [], duration: 99999 }, {}, { ...DEFAULT_TUNING, noFail: true }, 7); s.state.flights = []; const w = s.state.wind; w.directionDeg = w.targetDeg = 270; w.speedKt = w.targetKt = 0; return s; }
+function mk() { const s = new AtcSimulation({ ...STAGE_1, spawns: [], events: [], duration: 99999 }, {}, { ...DEFAULT_TUNING }, 7); s.state.flights = []; const w = s.state.wind; w.directionDeg = w.targetDeg = 270; w.speedKt = w.targetKt = 0; return s; }
 const cmd = (s, f, label) => { s.selectFlight(f.id); const c = s.getContextCommands(f).find((x) => x.label.startsWith(label)); if (!c || !c.enabled) throw new Error(`no cmd ${label}: ${s.getContextCommands(f).map((x) => x.label + (x.enabled ? '' : '(off)')).join('|')}`); c.onExecute(); };
 function track(s, f, until, maxSec = 400) {
   const pts = []; let prev = null; const events = []; let n = 0;

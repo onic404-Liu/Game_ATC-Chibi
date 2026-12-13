@@ -51,7 +51,7 @@ for (const strat of STRATS) for (const seed of SEEDS) {
   const tag = `${strat}#${seed}`;
   const rng = mulberry32(seed * 101 + strat.length);
   Math.random = mulberry32(seed * 7919 + 13);
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, baseTimeScale: SCALE }, seed);
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, baseTimeScale: SCALE }, seed);
   const prev = new Map();
   const goAroundCount = new Map();
   let tick = 0;

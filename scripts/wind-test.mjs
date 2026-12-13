@@ -61,7 +61,7 @@ const realRandom = Math.random;
 
 function makeSim(seed, windDeg, windKt, tuning = {}) {
   Math.random = mulberry32(seed * 31 + 7); // 只影響煙霧、眨眼等外觀，不影響機率判定
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, noFail: true, ...tuning }, seed);
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, ...tuning }, seed);
   setWind(s, windDeg, windKt);
   return s;
 }
@@ -102,7 +102,7 @@ function runUntil(s, pred, maxSec = 120, dt = 0.05) {
 
   // 整關跑一次（不下任何指令）：推薦跑道每一格都必須跟著實際風向走，並記錄轉風時間線
   Math.random = mulberry32(5);
-  const s = new AtcSimulation(STAGE_3, {}, { ...DEFAULT_TUNING, noFail: true }, 1);
+  const s = new AtcSimulation(STAGE_3, {}, { ...DEFAULT_TUNING }, 1);
   let prevRec = s.state.wind.recommendedRunway;
   const timeline = [];
   let badTick = 0;
