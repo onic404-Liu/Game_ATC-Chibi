@@ -2,7 +2,7 @@ import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 
 export type { SpawnSpec, StageDef, StageScriptEvent } from './stageTypes';
 
-const STAGE_1_DURATION = 210; // 3:30
+const STAGE_1_DURATION = 240; // 4:00：最後一班 162 秒到場，要留夠時間盤旋、進場、停機
 
 // 第 1 關：風向固定、只有一般班機。學會「核准進場 → 指定機門 → 後推 → 核准起飛」這條基本流程，
 // 同時在場最多約 6 架。轉風、雷雨、特殊班機留到後面的關卡。

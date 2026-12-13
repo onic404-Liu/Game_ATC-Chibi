@@ -5,12 +5,10 @@ import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 const SPAWNS: SpawnSpec[] = [
   arrival('s2_crn301', 1.5, 'CRN301', 'CRN', 'B737', -2.2),
   arrival('s2_blu412', 9, 'BLU412', 'BLU', 'DH8B', -1.4),
-  arrival('s2_grn233', 52, 'GRN233', 'GRN', 'DH8B', -0.6),
-  arrival('s2_rbw618', 60, 'RBW618', 'RBW', 'B737', 0.3),
-  arrival('s2_crn725', 104, 'CRN725', 'CRN', 'B737', 0.9),
-  arrival('s2_blu530', 112, 'BLU530', 'BLU', 'B777', -0.3),
-  arrival('s2_grn840', 156, 'GRN840', 'GRN', 'DH8B', 1.5),
-  arrival('s2_rbw107', 164, 'RBW107', 'RBW', 'DH8B', 2.4),
+  arrival('s2_grn233', 70, 'GRN233', 'GRN', 'DH8B', -0.6),
+  arrival('s2_rbw618', 78, 'RBW618', 'RBW', 'B737', 0.3),
+  arrival('s2_crn725', 140, 'CRN725', 'CRN', 'B737', 0.9),
+  arrival('s2_blu530', 148, 'BLU530', 'BLU', 'B777', -0.3),
 ];
 
 const EVENTS: StageScriptEvent[] = [
@@ -23,14 +21,14 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 's2_hold_tip',
-    atElapsedSec: 50,
+    atElapsedSec: 18,
     kind: 'WAVE_BANNER',
     catMood: 'normal',
     catMessage: '兩架一起到的時候，先放一架進場，另一架留在盤旋區繞圈等。核准後它會繞到旗子（離場點）才離開，不用急。',
   },
   {
     id: 's2_gate_tip',
-    atElapsedSec: 102,
+    atElapsedSec: 95,
     kind: 'WAVE_BANNER',
     catMood: 'normal',
     catMessage: '機門滿了，後面落地的飛機會停在滑行道等。整備完的班機趕快後推起飛，才有空位給下一架。',
@@ -40,10 +38,10 @@ const EVENTS: StageScriptEvent[] = [
 export const STAGE_2: StageDef = {
   id: 2,
   title: 'Stage 2',
-  blurb: '兩個機門整修關閉，班機兩架兩架一起到。學會盤旋排隊與機門輪替。',
+  blurb: '兩個機門整修關閉，班機兩架兩架一起到（約每 70 秒一組）。學會盤旋排隊與機門輪替。',
   mechanics: ['窄門：只剩 G1、G2', '盤旋排隊'],
   closedGates: ['G3', 'G4'],
-  duration: 210,
+  duration: 240,
   spawns: SPAWNS,
   events: EVENTS,
 };

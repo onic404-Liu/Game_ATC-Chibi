@@ -11,6 +11,9 @@ import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
 
 type RunwayOp = 'approach' | 'push' | 'takeoff';
 
+/** 從核准起飛到離地約占用跑道這麼久（秒）：復誦等待＋對正＋滾行。進場機在這段時間內會抵達跑頭，就會被迫重飛。 */
+const TAKEOFF_CONFLICT_SEC = 16;
+
 /** 依風況決定某條跑道按鈕的說明文字與外觀：逆風、順風警告、強風封鎖。 */
 function runwayNote(ctx: SimContext, runway: RunwayId, op: RunwayOp): { sub: string; variant: CommandAction['variant']; locked: boolean; tailwind: boolean } {
   const tw = Math.round(tailwindKt(ctx.state.wind, runway));
@@ -179,15 +182,13 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
     const otherNote = runwayNote(ctx, otherRwy, 'push');
     const queued = hasQueueBehind(ctx, flight);
-    // 進場機已接近跑頭：仍可放行，但會讓它被迫重飛，先提醒玩家
-    const th = GROUND_NODES[flight.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
-    const arrivalNear = ctx.state.flights.some(
-      (o) =>
-        o.id !== flight.id &&
-        o.assignedRunway === flight.assignedRunway &&
-        (o.phase === 'FINAL' || o.phase === 'APPROACH') &&
-        distance(o.pos, th) < ctx.tuning.finalCheckDistPx + 140
-    );
+    // 進場機已接近跑頭：仍可放行，但會讓它被迫重飛，先提醒玩家。
+    // 兩個方向的跑道是同一條跑道面，所以不分 09／27：任何一架快到跑頭的進場機都算。
+    const arrivalNear = ctx.state.flights.some((o) => {
+      if (o.id === flight.id || (o.phase !== 'FINAL' && o.phase !== 'APPROACH')) return false;
+      const th = GROUND_NODES[o.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
+      return distance(o.pos, th) < ctx.tuning.finalCheckDistPx + ctx.tuning.approachSpeed * TAKEOFF_CONFLICT_SEC;
+    });
     return [
       {
         slot: 0,

@@ -3,17 +3,13 @@ import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 // 第 3 關：轉風與雷雨。風向會轉、順風跑道會變、雷雨雲會擋進場、還有 VIP 與低油量緊急班機。
 const SPAWNS: SpawnSpec[] = [
   arrival('s3_grn408', 1.5, 'GRN408', 'GRN', 'DH8B', -2.55),
-  arrival('s3_crn214', 18, 'CRN214', 'CRN', 'B737', -1.9),
-  arrival('s3_rbw502', 36, 'RBW502', 'RBW', 'DH8B', -0.7),
-  arrival('s3_blu319', 52, 'BLU319', 'BLU', 'B737', 0.4),
-  arrival('s3_grn601', 76, 'GRN601', 'GRN', 'DH8B', 0.2),
-  arrival('s3_blu770', 88, 'BLU770', 'BLU', 'B777', 0.65),
-  arrival('s3_crn412', 108, 'CRN412', 'CRN', 'B737', -0.45),
-  arrival('s3_rbw620', 124, 'RBW620', 'RBW', 'DH8B', 1.15),
+  arrival('s3_crn214', 24, 'CRN214', 'CRN', 'B737', -1.9),
+  arrival('s3_rbw502', 46, 'RBW502', 'RBW', 'DH8B', -0.7),
+  arrival('s3_blu319', 70, 'BLU319', 'BLU', 'B737', 0.4),
+  arrival('s3_blu770', 100, 'BLU770', 'BLU', 'B777', 0.65),
   arrival('s3_crn888', 142, 'CRN888', 'CRN', 'B777', -0.3, 'VIP'),
   arrival('s3_rbw911', 162, 'RBW911', 'RBW', 'B737', -2.4, 'SOS'),
-  arrival('s3_blu808', 178, 'BLU808', 'BLU', 'B737', 0.5),
-  arrival('s3_grn905', 192, 'GRN905', 'GRN', 'DH8B', 2.6),
+  arrival('s3_blu808', 188, 'BLU808', 'BLU', 'B737', 0.5),
 ];
 
 const EVENTS: StageScriptEvent[] = [
@@ -106,7 +102,7 @@ export const STAGE_3: StageDef = {
   title: 'Stage 3',
   blurb: '風向轉換、雷雨雲擋路，還有 VIP 與低油量緊急班機。看風向選跑道。',
   mechanics: ['轉風與跑道切換', '雷雨雲', 'VIP／緊急班機'],
-  duration: 210,
+  duration: 270,
   spawns: SPAWNS,
   events: EVENTS,
 };

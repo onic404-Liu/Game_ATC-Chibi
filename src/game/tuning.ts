@@ -111,12 +111,12 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   stageDurationSec: 210,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingSpeedPx: 38,
-  inboundSpeed: 40,
+  holdingSpeedPx: 34,
+  inboundSpeed: 36,
   sosHoldingSpeedMult: 1.3,
-  approachSpeed: 30,
+  approachSpeed: 26,
   climbOutSpeed: 50,
-  goAroundSpeed: 40,
+  goAroundSpeed: 36,
   speedCmdFastMult: 1.08,
   speedCmdSlowMult: 0.45,
   airTurnRate: 1.5,
@@ -146,7 +146,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   b777VisualScale: 1.18,
 
   // 4. Ground Taxi & Operations
-  taxiSpeed: 62,
+  taxiSpeed: 85,
   groundTurnRate: 10,
   pushbackSec: 1.4,
   groundYieldDistPx: 48,

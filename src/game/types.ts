@@ -256,7 +256,7 @@ export interface ReportState {
 }
 
 export interface GameState {
-  stageTimeRemaining: number; // counts down from 210
+  stageTimeRemaining: number; // counts down from stage.duration
   elapsedTime: number;
   score: number;
   combo: number;
