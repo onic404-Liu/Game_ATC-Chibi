@@ -42,10 +42,6 @@ export function applyTuningChange(ctx: SimContext, next: GameTuning): void {
       const newDur = Math.max(0.2, next.pushbackSec);
       f.phaseDuration = newDur;
       f.phaseTimer = Math.min(newDur, ratio * newDur);
-    } else if (f.phase === 'RADAR_INBOUND' && next.radarInboundSec !== prev.radarInboundSec) {
-      const ratio = prev.radarInboundSec > 0 ? f.radarTimer / prev.radarInboundSec : 1;
-      f.radarTimer = Math.max(0.1, ratio * next.radarInboundSec);
-      f.phaseDuration = next.radarInboundSec;
     }
   }
 

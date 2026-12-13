@@ -1,5 +1,5 @@
 // 關卡腳本：風向轉變、雷雨雲事件與班機生成。
-import { islandToWorld, sampleHoldingRacetrack } from '../map';
+import { distance, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
 import { SimContext } from './types';
@@ -71,7 +71,11 @@ export function processStageScript(ctx: SimContext, dt: number): void {
 }
 
 export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
-  const holdPos = sampleHoldingRacetrack(0.15);
+  // 新班機從螢幕外飛進來：雷達角度偏西從左邊進、偏東從右邊進，一路飛到盤旋跑道上的空位併入
+  const fromLeft = sp.radarAngle < 0.1;
+  const startPos = fromLeft ? { x: -70, y: 136 } : { x: 1270, y: 226 };
+  const mergeT = fromLeft ? holdTopParamAtX(260) : holdBottomParamAtX(820);
+  const etaSec = Math.ceil(distance(startPos, sampleHoldingRacetrack(mergeT).pos) / ctx.tuning.inboundSpeed);
   const spec = getModelLiveSpec(ctx.tuning, sp.model);
   const flight: Flight = {
     id: sp.id,
@@ -81,8 +85,8 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     special: sp.special,
     phase: 'RADAR_INBOUND',
     isArrival: true,
-    pos: { ...holdPos.pos },
-    heading: holdPos.heading,
+    pos: { ...startPos },
+    heading: fromLeft ? 0 : Math.PI,
     altitude: 1,
     bankAngle: 0,
     speedMode: 'NORMAL',
@@ -99,11 +103,11 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
     holdSec: 0,
     taxiTargetNode: null,
     currentTaxiNode: null,
-    holdingAngle: (sp.radarAngle / (Math.PI * 2) + 1) % 1,
-    radarTimer: ctx.tuning.radarInboundSec,
+    holdingAngle: mergeT,
+    radarTimer: etaSec,
     radarAngle: sp.radarAngle,
     phaseTimer: 0,
-    phaseDuration: ctx.tuning.radarInboundSec,
+    phaseDuration: etaSec,
     waitTimer: 0,
     turnaroundTotal: spec.turnaroundSec,
     isColorMatched: true,
@@ -117,7 +121,7 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
   const tag = sp.special === 'VIP' ? ' ★VIP' : sp.special === 'SOS' ? ' ⚠低油量' : '';
   pushRadio(ctx, 
     'RADAR',
-    `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，預計 ${Math.ceil(ctx.tuning.radarInboundSec)} 秒後進入盤旋區。`,
+    `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，約 ${etaSec} 秒後從${fromLeft ? '左側' : '右側'}飛入盤旋區。`,
     `Island approach, ${spokenCallsign(sp.callsign)}, ${sp.special === 'SOS' ? 'mayday, low fuel, requesting priority' : 'inbound'}.`,
     sp.special === 'SOS' ? 'warn' : 'info',
     'pilot'

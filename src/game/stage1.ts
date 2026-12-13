@@ -21,7 +21,7 @@ const STAGE_1_EVENTS: StageScriptEvent[] = [
     atElapsedSec: 0,
     kind: 'WAVE_BANNER',
     catMood: 'normal',
-    catMessage: '海風穩定 090°！先讓跑道頭的 RBW301 起飛，再引導 BLU205 進場 RWY 09 拿逆風加分！',
+    catMessage: '海風穩定 090°！空域淨空，機門有飛機在整備。班機會從螢幕外飛進盤旋區，核准進場、指定機門、再放行後推起飛，這條流程做順就過關！',
   },
   {
     id: 'ev_wave2_speed',

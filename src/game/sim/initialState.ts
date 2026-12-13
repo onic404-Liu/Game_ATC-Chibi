@@ -1,5 +1,5 @@
-// 開局狀態：初始機門與三架開場班機。
-import { AIRLINES, GROUND_NODES, islandToWorld, sampleHoldingRacetrack } from '../map';
+// 開局狀態：機門與開場停在機門整備的班機。
+import { AIRLINES, GATE_AIRLINE, GROUND_NODES, islandToWorld } from '../map';
 import { Flight, GateId, GateState, GameState } from '../types';
 import { GameTuning } from '../tuning';
 import { nextNumId } from './ids';
@@ -52,19 +52,16 @@ export function createInitialGates(): Record<GateId, GateState> {
 export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
   const gates = createInitialGates();
 
-  // Initial board matches the approved UI preview:
-  // 1. CRN102 parked at G1 finishing turnaround -> READY_DEP quickly
-  // 2. RBW301 holding short of RWY 09 ready for immediate takeoff
-  // 3. BLU205 orbiting in HOLDING (selected!)
-  const crn102: Flight = {
-    id: 'init_crn102',
-    callsign: 'CRN102',
-    airline: 'CRN',
-    model: 'B737',
+  // 開場：兩架飛機停在機門整備、準備出發；跑道上沒有等起飛的飛機，空中也沒有班機（班機之後從螢幕外飛進來）。
+  const parked = (id: string, callsign: string, airline: Flight['airline'], model: Flight['model'], gate: GateId, left: number, total: number): Flight => ({
+    id,
+    callsign,
+    airline,
+    model,
     special: 'NONE',
     phase: 'TURNAROUND',
     isArrival: false,
-    pos: { ...GROUND_NODES.G1.pos },
+    pos: { ...GROUND_NODES[gate].pos },
     heading: -Math.PI / 2,
     altitude: 0,
     bankAngle: 0,
@@ -73,7 +70,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     moodTimer: 0,
     visualMood: 'normal',
     assignedRunway: '09',
-    assignedGate: 'G1',
+    assignedGate: gate,
     waypoints: [],
     pendingRunway: null,
     exitEtaSec: null,
@@ -81,99 +78,23 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     gateRoute: null,
     holdSec: 0,
     taxiTargetNode: null,
-    currentTaxiNode: 'G1',
+    currentTaxiNode: gate,
     holdingAngle: 0,
     radarTimer: 0,
     radarAngle: 0,
-    phaseTimer: 3.5,
-    phaseDuration: 6,
+    phaseTimer: total - left,
+    phaseDuration: total,
     waitTimer: 0,
-    turnaroundTotal: 6,
-    isColorMatched: true,
+    turnaroundTotal: total,
+    isColorMatched: GATE_AIRLINE[gate] === airline,
     isHoldingGround: false,
-    statusText: '整備即將完成...',
+    statusText: '整備中...',
     hasRequestedAlert: false,
-  };
+  });
+  const crn102 = parked('init_crn102', 'CRN102', 'CRN', 'B737', 'G1', 6, 12);
+  const blu210 = parked('init_blu210', 'BLU210', 'BLU', 'DH8B', 'G2', 14, 20);
   gates.G1.occupiedBy = crn102.id;
-
-  const rbw301: Flight = {
-    id: 'init_rbw301',
-    callsign: 'RBW301',
-    airline: 'RBW',
-    model: 'B737',
-    special: 'NONE',
-    phase: 'HOLD_SHORT',
-    isArrival: false,
-    pos: { ...GROUND_NODES.HOLD_09.pos },
-    heading: -Math.PI / 2,
-    altitude: 0,
-    bankAngle: 0,
-    speedMode: 'NORMAL',
-    blinkTimer: 2.3,
-    moodTimer: 0,
-    visualMood: 'normal',
-    assignedRunway: '09',
-    assignedGate: null,
-    waypoints: [],
-    pendingRunway: null,
-    exitEtaSec: null,
-    taxiPath: [],
-    gateRoute: null,
-    holdSec: 0,
-    taxiTargetNode: null,
-    currentTaxiNode: 'HOLD_09',
-    holdingAngle: 0,
-    radarTimer: 0,
-    radarAngle: 0,
-    phaseTimer: 0,
-    phaseDuration: 0,
-    waitTimer: 0,
-    turnaroundTotal: 12,
-    isColorMatched: false,
-    isHoldingGround: false,
-    statusText: '跑道頭待命 起飛請求',
-    hasRequestedAlert: true,
-  };
-
-  const holdSample = sampleHoldingRacetrack(0.62);
-  const blu205: Flight = {
-    id: 'init_blu205',
-    callsign: 'BLU205',
-    airline: 'BLU',
-    model: 'B737',
-    special: 'NONE',
-    phase: 'HOLDING',
-    isArrival: true,
-    pos: { ...holdSample.pos },
-    heading: holdSample.heading,
-    altitude: 1,
-    bankAngle: 0,
-    speedMode: 'NORMAL',
-    blinkTimer: 0.8,
-    moodTimer: 0,
-    visualMood: 'normal',
-    assignedRunway: '09',
-    assignedGate: null,
-    waypoints: [],
-    pendingRunway: null,
-    exitEtaSec: null,
-    taxiPath: [],
-    gateRoute: null,
-    holdSec: 0,
-    taxiTargetNode: null,
-    currentTaxiNode: null,
-    holdingAngle: 0.62,
-    radarTimer: 0,
-    radarAngle: -1.3,
-    phaseTimer: 0,
-    phaseDuration: 0,
-    waitTimer: 0,
-    turnaroundTotal: 12,
-    isColorMatched: true,
-    isHoldingGround: false,
-    statusText: '空中盤旋 請求進場',
-    hasRequestedAlert: true,
-  };
+  gates.G2.occupiedBy = blu210.id;
 
   return {
     stageTimeRemaining: tuning.stageDurationSec,
@@ -184,7 +105,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     isPaused: false,
     simSpeed: 1,
     isVictory: false,
-    selectedFlightId: blu205.id,
+    selectedFlightId: null,
     wind: {
       directionDeg: 90,
       speedKt: 8,
@@ -194,7 +115,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
       lockedRunway: null,
     },
     gates,
-    flights: [crn102, blu205, rbw301],
+    flights: [crn102, blu210],
     popups: [],
     smokes: [],
     thundercloud: {
@@ -209,8 +130,8 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
       {
         id: nextNumId(),
         sender: 'TWR',
-        text: '[TWR] 海島塔台開機！RBW301 已在 RWY 09 跑道頭待命起飛。',
-        spokenText: 'Island tower open. Rainbow 301 ready for departure runway 09.',
+        text: '[TWR] 海島塔台開機！機門有 CRN102、BLU210 整備中，空域淨空。',
+        spokenText: 'Island tower open. Airspace clear.',
         tone: 'info',
         role: 'tower',
         time: 0,
@@ -221,7 +142,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     pendingCommands: [],
     radioAge: 0,
     catMood: 'normal',
-    catMessage: '海風穩定 090°！優先讓同色客機停進對應機門拿雙倍分！',
+    catMessage: '海風穩定 090°！空域淨空，機門有飛機在整備。班機從螢幕外飛進來時，優先讓同色客機停進對應機門拿雙倍分！',
     catMessageTimer: 8 * tuning.catMessageDurationMult,
     stats: {
       landings: 0,

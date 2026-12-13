@@ -1,7 +1,7 @@
 import {
   AIRLINES,
   buildApproachPath,
-  HOLD_EXIT,
+  HOLD_EXITS,
   distance,
   getHoldingPreviewPoints,
   GROUND_NODES,
@@ -46,7 +46,7 @@ export class IslandCanvasRenderer {
     let best: Flight | null = null;
     let bestDist = this.tuning.clickHitRadiusPx;
     for (const f of state.flights) {
-      if (f.phase === 'RADAR_INBOUND' || f.phase === 'COMPLETED') continue;
+      if (f.phase === 'COMPLETED') continue;
       const hitPos = { x: f.pos.x, y: f.pos.y - f.altitude * 16 };
       const d = distance(worldPt, hitPos);
       if (d < bestDist) {
@@ -127,7 +127,7 @@ export class IslandCanvasRenderer {
     ctx.scale(targetW / WORLD_WIDTH, targetH / WORLD_HEIGHT);
 
     // 1. Sky + Horizon + Ocean + Clouds + Boats (background)
-    drawBackdrop(ctx, nowSec);
+    drawBackdrop(ctx, nowSec, state.wind);
 
     // Apply subtle zoom-in toward island if toggled
     if (this.zoomMode === 'ZOOM_ISLAND') {
@@ -154,7 +154,7 @@ export class IslandCanvasRenderer {
 
     // 5. Aircraft sorted by altitude/y so airborne fly cleanly over ground
     const visibleFlights = state.flights
-      .filter((f) => f.phase !== 'RADAR_INBOUND' && f.phase !== 'COMPLETED')
+      .filter((f) => f.phase !== 'COMPLETED')
       .sort((a, b) => a.altitude - b.altitude || a.pos.y - b.pos.y);
 
     for (const f of visibleFlights) {
@@ -189,43 +189,49 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  /** 盤旋橢圓上唯一的離場點：小旗子＋預約班機的跑道與倒數。 */
+  /** 每條跑道各一個離場點：小旗子＋跑道標示；預約班機機上顯示「RWY・倒數秒」。 */
   private drawHoldExitFlag(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
-    const { x, y } = HOLD_EXIT.pos;
     const reserved = state.flights.filter((f) => f.phase === 'HOLDING' && f.pendingRunway);
-    ctx.save();
-    // 旗桿與旗面
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(x, y + 4);
-    ctx.lineTo(x, y - 30);
-    ctx.stroke();
-    const wave = Math.sin(nowSec * 4) * 2;
-    ctx.fillStyle = reserved.length > 0 ? '#ffd23f' : '#ff7a59';
-    ctx.strokeStyle = '#7a3a1c';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 30);
-    ctx.quadraticCurveTo(x + 10, y - 33 + wave, x + 20, y - 26);
-    ctx.quadraticCurveTo(x + 10, y - 22 - wave, x, y - 19);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // 離場點圓環
-    ctx.strokeStyle = 'rgba(255, 210, 63, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, 7 + Math.sin(nowSec * 5) * 1.2, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(20, 40, 70, 0.85)';
-    ctx.fillStyle = '#fff6c9';
-    ctx.strokeText('離場點', x + 24, y - 24);
-    ctx.fillText('離場點', x + 24, y - 24);
-    ctx.restore();
+    for (const rw of ['09', '27'] as const) {
+      const { x, y } = HOLD_EXITS[rw].pos;
+      const mine = reserved.some((f) => f.pendingRunway === rw);
+      const labelLeft = rw === '27'; // 右端的旗子字往左寫，避免蓋到右上角雷達
+      ctx.save();
+      // 旗桿與旗面
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y + 4);
+      ctx.lineTo(x, y - 30);
+      ctx.stroke();
+      const wave = Math.sin(nowSec * 4) * 2;
+      const dir = labelLeft ? -1 : 1;
+      ctx.fillStyle = mine ? '#ffd23f' : '#ff7a59';
+      ctx.strokeStyle = '#7a3a1c';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 30);
+      ctx.quadraticCurveTo(x + dir * 10, y - 33 + wave, x + dir * 20, y - 26);
+      ctx.quadraticCurveTo(x + dir * 10, y - 22 - wave, x, y - 19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // 離場點圓環
+      ctx.strokeStyle = 'rgba(255, 210, 63, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 7 + Math.sin(nowSec * 5) * 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = labelLeft ? 'right' : 'left';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(20, 40, 70, 0.85)';
+      ctx.fillStyle = '#fff6c9';
+      const text = `${rw} 離場點`;
+      ctx.strokeText(text, x + dir * 24, y - 24);
+      ctx.fillText(text, x + dir * 24, y - 24);
+      ctx.restore();
+    }
 
     // 預約中的班機：機上顯示「RWY・倒數秒」
     for (const f of reserved) {
@@ -251,7 +257,7 @@ export class IslandCanvasRenderer {
 
   private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
     const sel = state.flights.find((f) => f.id === state.selectedFlightId);
-    if (!sel || sel.phase === 'RADAR_INBOUND' || sel.phase === 'COMPLETED') return;
+    if (!sel || sel.phase === 'COMPLETED') return;
 
     ctx.save();
     if (sel.phase === 'HOLDING') {
@@ -262,7 +268,8 @@ export class IslandCanvasRenderer {
       ctx.setLineDash([6, 6]);
       ctx.lineDashOffset = -nowSec * 20;
       ctx.beginPath();
-      ctx.moveTo(HOLD_EXIT.pos.x, HOLD_EXIT.pos.y);
+      const exitPos = HOLD_EXITS[sel.pendingRunway ?? state.wind.recommendedRunway].pos;
+      ctx.moveTo(exitPos.x, exitPos.y);
       for (const wp of preview) {
         ctx.lineTo(wp.x, wp.y);
       }
@@ -763,7 +770,8 @@ export class IslandCanvasRenderer {
     else if (f.blinkTimer < 0) expression = f.blinkTimer > -0.04 || f.blinkTimer < -0.11 ? 'half' : 'closed';
 
     const gearDown = ground || f.phase === 'FINAL' || (f.phase === 'CLIMB_OUT' && f.altitude < 0.35);
-    const speedLines = !ground && f.speedMode === 'FAST' ? 1 : f.phase === 'TAKEOFF_ROLL' || f.phase === 'LANDING_ROLL' ? 0.6 : 0;
+    // 速度線只在空中（或起飛滾行最後已離地）畫；落地後在跑道上滑行不能再有飛行中的尾跡
+    const speedLines = f.phase === 'LANDING_ROLL' ? 0 : !ground && f.speedMode === 'FAST' ? 1 : f.phase === 'TAKEOFF_ROLL' ? 0.6 : 0;
 
     return { seed, frame, bob, pitch, squashX, squashY, expression, gearDown, speedLines, engineOn };
   }

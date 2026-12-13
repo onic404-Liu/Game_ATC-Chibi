@@ -1,7 +1,7 @@
 // 新手引導：Stage 1 開局的練習回合。暫停模擬、高亮要點、一步一步由貓咪解釋。
 // 只負責「暫停／繼續」與畫面提示，不改任何模擬規則；結束（完成或略過）時重新開始本關，
 // 正式遊戲從乾淨的初始狀態開始。
-import { HOLD_EXIT } from '../game/map';
+import { HOLD_EXITS } from '../game/map';
 import { AtcSimulation } from '../game/simulation';
 import { Flight, RunwayId } from '../game/types';
 import { IslandCanvasRenderer } from '../render/canvasRenderer';
@@ -143,6 +143,7 @@ export class Tutorial {
   /** 開始（或重看）引導：重開本關並暫停在初始盤面。 */
   public start(): void {
     this.d.restartStage();
+    this.d.sim.setupPracticeScenario();
     this.chosenRunway = null;
     this.chosenGate = null;
     this.index = -1;
@@ -388,7 +389,7 @@ export class Tutorial {
       },
       {
         title: '「放行」其實是預約',
-        targets: () => [this.worldSpot(HOLD_EXIT.pos, 42), this.stripOf(ARRIVAL_ID)],
+        targets: () => [this.worldSpot(HOLD_EXITS[this.chosenRunway ?? rec()].pos, 42), this.stripOf(ARRIVAL_ID)],
         body: () =>
           `${
             this.chosenRunway === rec()

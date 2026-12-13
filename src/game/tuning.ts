@@ -7,10 +7,10 @@ export interface GameTuning {
   speedPreset3: number;
   waveTempoMult: number;
   stageDurationSec: number;
-  radarInboundSec: number;
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: number;
+  holdingSpeedPx: number;
+  inboundSpeed: number;
   sosHoldingSpeedMult: number;
   approachSpeed: number;
   climbOutSpeed: number;
@@ -107,10 +107,10 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   speedPreset3: 3.0,
   waveTempoMult: 1.0,
   stageDurationSec: 210,
-  radarInboundSec: 5.5,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingOrbitSpeed: 0.035,
+  holdingSpeedPx: 38,
+  inboundSpeed: 40,
   sosHoldingSpeedMult: 1.3,
   approachSpeed: 30,
   climbOutSpeed: 50,
@@ -247,10 +247,10 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'speedPreset3', category: 'speed', label: '倍速鈕第 3 段倍率 (原 3x)', min: 1.5, max: 6.0, step: 0.1, unit: 'x' },
   { kind: 'number', key: 'waveTempoMult', category: 'speed', label: '班機與氣象事件登場節奏', min: 0.4, max: 2.5, step: 0.05, unit: 'x' },
   { kind: 'number', key: 'stageDurationSec', category: 'speed', label: '關卡總時長', min: 60, max: 600, step: 10, unit: '秒' },
-  { kind: 'number', key: 'radarInboundSec', category: 'speed', label: '雷達進場預告秒數', min: 1.0, max: 15.0, step: 0.5, unit: '秒' },
 
   // 2. flight
-  { kind: 'number', key: 'holdingOrbitSpeed', category: 'flight', label: '空中盤旋角速度', section: '空中飛行速度', min: 0.02, max: 0.25, step: 0.004, unit: '圈/秒' },
+  { kind: 'number', key: 'holdingSpeedPx', category: 'flight', label: '空中盤旋速度', section: '空中飛行速度', min: 15, max: 120, step: 1, unit: 'px/秒' },
+  { kind: 'number', key: 'inboundSpeed', category: 'flight', label: '新班機飛入速度', min: 15, max: 120, step: 1, unit: 'px/秒' },
   { kind: 'number', key: 'sosHoldingSpeedMult', category: 'flight', label: 'SOS 已預約離場時的盤旋加速倍率（優先離場）', min: 1.0, max: 2.0, step: 0.05, unit: 'x' },
   { kind: 'number', key: 'approachSpeed', category: 'flight', label: '進場與五邊基礎航速', min: 30, max: 240, step: 5, unit: 'px/s' },
   { kind: 'number', key: 'climbOutSpeed', category: 'flight', label: '起飛爬升離場航速', min: 50, max: 320, step: 5, unit: 'px/s' },
