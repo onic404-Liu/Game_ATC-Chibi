@@ -14,9 +14,11 @@ import {
   holdExitEtaSec,
   holdingLapPerSec,
   findFreeHoldingAngle,
+  holdArcAt,
   HOLD_LAP_PX,
   passedHoldExit,
   airYieldFactor,
+  airHardBlocked,
   routeRemaining,
 } from './separation';
 import {
@@ -177,7 +179,7 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const prevH = f.heading;
   f.heading = turnToward(f.heading, Math.atan2(target.y - f.pos.y, target.x - f.pos.x), airTurnRate(v), dt);
   f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
-  advanceAlongHeading(f.pos, f.heading, v * dt);
+  stepFree(ctx, f, v, dt);
 
   if (isLast && distance(f.pos, target) <= Math.max(1.5, v * dt * 1.5)) {
     f.waypoints.shift();
@@ -199,12 +201,43 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 /** 重飛／飛入併回盤旋時的最小轉彎半徑（px）：比一般空中轉彎大，弧線才平緩。 */
 const MERGE_TURN_RADIUS = 55;
-const MERGE_CHASE_PX = 220;
+const MERGE_CHASE_PX = 110;
 
 /** 併回盤旋的位置：盤旋圈有空位就是跑道上的點，沒空位就沿外側備用航道繞。 */
+/** 併入點只在預定位置前方這一段找空位：太遠的空位在盤旋圈另一側（逆向），飛過去要掉頭穿過盤旋航道。找不到就先沿外圈繞。 */
+const MERGE_WINDOW_PX = 420;
+
+/**
+ * 我已經貼近盤旋跑道時，併入點不可在我前方：要併入前方的空位就得從前面那架旁邊穿過去（超車）。
+ * 前方的空位要等我繞外圈、從後面再接近。離盤旋跑道還遠（>110px）時不限制。
+ */
+function slotAheadOfMe(f: Flight, slot: number): boolean {
+  let best = Infinity;
+  let bestT = 0;
+  for (let i = 0; i < 120; i++) {
+    const t = i / 120;
+    const d = distance(f.pos, sampleHoldingRacetrack(t).pos);
+    if (d < best) { best = d; bestT = t; }
+  }
+  if (best > 110) return false;
+  const ahead = ((holdArcAt(slot) - holdArcAt(bestT)) % HOLD_LAP_PX + HOLD_LAP_PX) % HOLD_LAP_PX;
+  // 前方的空位不能要（要超車）；緊貼在我側邊或後面太近的空位也不能要：轉彎半徑不夠，會衝過頭穿過盤旋航道
+  return (ahead > 40 && ahead < HOLD_LAP_PX / 2) || ahead > HOLD_LAP_PX - 90;
+}
+
+/** 沿機頭前進一格；但若這一步會讓我比 AIR_HARD_SEP 更靠近別的空中班機，就原地不動（速度歸零）。 */
+function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
+  const next = { x: f.pos.x + Math.cos(f.heading) * v * dt, y: f.pos.y + Math.sin(f.heading) * v * dt };
+  if (airHardBlocked(ctx, f, next)) {
+    f.gspeed = 0;
+    return;
+  }
+  advanceAlongHeading(f.pos, f.heading, v * dt);
+}
+
 function holdMergeTarget(ctx: SimContext, f: Flight): { pos: Vec2; heading: number; onOval: boolean } {
-  const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle, f.phaseTimer > 15 ? 1 : 1.3);
-  if (slot !== null) {
+  const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle, f.phaseTimer > 15 ? 1.2 : 1.6, MERGE_WINDOW_PX + f.phaseTimer * 60);
+  if (slot !== null && !slotAheadOfMe(f, slot)) {
     f.holdingAngle = slot;
     return { ...sampleHoldingRacetrack(slot), onOval: true };
   }
@@ -229,10 +262,11 @@ function flyTowardHold(ctx: SimContext, f: Flight, env: PhaseEnv, cruise: number
   const want = Math.min(Math.max(cruise, orbitPxPerSec * 1.5), Math.max(orbitPxPerSec * 1.25, 12 + 1.2 * dist)) * airYieldFactor(ctx, f);
   const v = approachSpeed(f.gspeed ?? want, want, AIR_ACCEL, AIR_DECEL, dt);
   f.gspeed = v;
+  f.holdSec = v < 3 ? (f.holdSec ?? 0) + dt : Math.max(0, (f.holdSec ?? 0) - dt * 0.25); // 慢慢消退：剛脫困不要立刻又被擋
   const prevH = f.heading;
   f.heading = turnToward(f.heading, Math.atan2(merge.pos.y - f.pos.y, merge.pos.x - f.pos.x), Math.min(airTurnRate(v), v / MERGE_TURN_RADIUS), dt);
   f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
-  advanceAlongHeading(f.pos, f.heading, v * dt);
+  stepFree(ctx, f, v, dt);
   f.altitude = Math.min(1, f.altitude + dt * 0.7);
 
   const remain = distance(f.pos, merge.pos);
@@ -259,10 +293,11 @@ export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     const want = Math.max(ctx.tuning.goAroundSpeed, ctx.tuning.holdingSpeedPx * 1.5) * airYieldFactor(ctx, f);
     const v = approachSpeed(f.gspeed ?? want, want, AIR_ACCEL, AIR_DECEL, dt);
     f.gspeed = v;
+    f.holdSec = v < 3 ? (f.holdSec ?? 0) + dt : Math.max(0, (f.holdSec ?? 0) - dt * 0.25); // 慢慢消退：剛脫困不要立刻又被擋
     const prevH = f.heading;
     f.heading = turnToward(f.heading, Math.atan2(climb.y - f.pos.y, climb.x - f.pos.x), Math.min(airTurnRate(v), v / MERGE_TURN_RADIUS), dt);
     f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
-    advanceAlongHeading(f.pos, f.heading, v * dt);
+    stepFree(ctx, f, v, dt);
     f.altitude = Math.min(1, f.altitude + dt * 0.7);
     if (distance(f.pos, climb) <= AIR_WAYPOINT_CAPTURE) f.waypoints.shift();
     return;

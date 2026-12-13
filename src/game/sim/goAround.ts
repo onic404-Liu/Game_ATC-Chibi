@@ -1,5 +1,5 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
-import { distance, GROUND_NODES, holdTopParamAtX } from '../map';
+import { distance, GROUND_NODES, holdBottomParamAtX, holdTopParamAtX } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { pushExchange, emitSound, isCommandPending } from './radio';
@@ -98,7 +98,7 @@ function executeGoAround(ctx: SimContext, f: Flight, voluntary: boolean, reason:
   // 併入點選在機身東邊遠處，航線的仰角平緩，不會垂直往上拉。
   f.waypoints = [{ x: f.pos.x + Math.cos(f.heading) * GO_AROUND_STRAIGHT_PX, y: f.pos.y + Math.sin(f.heading) * GO_AROUND_STRAIGHT_PX }];
   f.pendingRunway = null;
-  f.holdingAngle = holdTopParamAtX(f.pos.x + (Math.cos(f.heading) > 0 ? 450 : -60));
+  f.holdingAngle = Math.cos(f.heading) > 0 ? holdTopParamAtX(f.pos.x + 40) : holdBottomParamAtX(f.pos.x - 40);
   f.phaseTimer = 0;
   f.statusText = '重飛拉起中！';
 

@@ -299,7 +299,7 @@ export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number 
 
 /** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋跑道大一圈、同向），不會停在空中。 */
 export function sampleOuterLane(t: number): { pos: Vec2; heading: number } {
-  return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y - 30, HOLD_H, HOLD_R + 38);
+  return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R + 42);
 }
 
 export function getHoldingPreviewPoints(segments = 140): Vec2[] {
