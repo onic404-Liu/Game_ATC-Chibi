@@ -2003,3 +2003,73 @@ dialog::backdrop {
 .rv-val { font-weight: 700; text-align: right; display: flex; flex-direction: column; line-height: 1.25; }
 .rv-stress { font-weight: 400; font-size: 11px; opacity: 0.75; }
 .rv-mini { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; opacity: 0.9; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 4px; }
+
+/* ===== 結算視窗橫向版面：左＝評級與摘要，右＝扣分圖表、統計、提示；整個視窗不捲動 ===== */
+#result-dialog {
+  max-width: min(960px, 96vw);
+  max-height: 96vh;
+  overflow: hidden;
+}
+#result-dialog .modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 96vh;
+  padding: 12px 22px 14px;
+}
+#result-dialog-title {
+  padding: 16px 70px;
+  margin-bottom: 8px;
+  flex: none;
+}
+.result-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 0.8fr) minmax(0, 1.6fr);
+  gap: 18px;
+  align-items: center;
+  min-height: 0;
+}
+.result-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.result-left .result-hero { flex-direction: column; margin-bottom: 4px; }
+.result-left .result-subtitle { margin-bottom: 0; }
+#result-dialog .result-stats { align-self: stretch; padding: 10px 12px; }
+#result-dialog .rv-row { margin: 5px 0; }
+#result-dialog .result-review-title { margin: 8px 0 2px; }
+#result-dialog .result-advice { margin: 4px 0 0; }
+#result-dialog .modal-actions {
+  position: static;
+  flex: none;
+  margin: 10px 0 0;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  justify-content: center;
+  gap: 12px;
+}
+/* 視窗矮（例如手機橫放）時再壓縮一點 */
+@media (max-height: 640px) {
+  #result-dialog .modal-card { padding: 8px 16px 10px; }
+  #result-dialog-title { padding: 10px 60px; font-size: 17px; }
+  .result-left .result-cat-img { width: 64px; height: 64px; }
+  .result-left .result-rank { width: 72px; height: 72px; font-size: 48px; }
+  .result-badge-img { height: 44px; }
+  .result-seal { height: 40px; }
+  .result-left .result-subtitle { font-size: 12px; }
+  #result-dialog .result-stats { font-size: 12px; padding: 6px 10px; }
+  #result-dialog .rv-row { margin: 3px 0; }
+  #result-dialog .modal-actions { margin-top: 6px; }
+}
+@media (max-height: 460px) {
+  #result-dialog-title { padding: 6px 50px; font-size: 15px; margin-bottom: 4px; }
+  .result-left .result-cat-img, .result-badge-img { display: none; }
+  #result-dialog .rv-row { margin: 2px 0; }
+  #result-dialog .result-review-title { margin: 4px 0 0; font-size: 12px; }
+  #result-dialog .rv-head { margin-bottom: 3px; }
+  #result-dialog .rv-mini { margin-top: 2px; padding-top: 3px; }
+  #result-dialog .result-advice { font-size: 11px; margin-top: 2px; }
+  #result-dialog .modal-btn { padding: 5px 14px; font-size: 13px; }
+}
