@@ -33,25 +33,47 @@ const DEADLOCK_AFTER_SEC = 4;
 /** 目標方向和機頭差超過這個角度（近乎掉頭）就先原地轉過來再走：飛機只沿機頭前進，邊走邊掉頭會畫出大弧、開出道路外。 */
 const PIVOT_ERR = 2.3;
 
-/** 退回剛經過的節點、改走另一條不經過原下一節點的路；回傳新路線，沒有可退的路就回傳 null。 */
-function retreatPath(f: Flight): string[] | null {
+interface Detour {
+  path: string[];
+  /** true＝先掉頭退回剛經過的節點；false＝還沒進入對向那一段，直接從下一個節點改走別條路。 */
+  reverse: boolean;
+}
+
+const edgeKey = (a: string, b: string): string => `${a}>${b}`;
+const edgeKeys = (a: string, b: string): Set<string> => new Set([edgeKey(a, b), edgeKey(b, a)]);
+const validPath = (alt: string[], dest: string): boolean => alt[alt.length - 1] === dest && alt.every((id, i) => i === 0 || GROUND_NODES[alt[i - 1]].neighbors.includes(id));
+
+/**
+ * 讓路改道：依序嘗試
+ *  1. 退回剛經過的節點、改走不經過原下一節點的路；
+ *  2. 退回剛經過的節點、改走不經過「這一段」的路（單線死巷如 C1↔HOLD_09，節點得從另一側的並行道 B 進入）；
+ *  3. 還在跑道上（出口、中止起飛返回）沒法掉頭：從下一個節點起繞開對向那一段，改走並行道；
+ *  4. 滑入機別無他路：退回剛經過的節點，讓對方先過去再重新進來。
+ */
+function detourFor(f: Flight): Detour | null {
   const prev = f.currentTaxiNode;
   const next = f.taxiPath[0];
   const dest = f.phase === 'TAXI_IN' ? f.assignedGate : f.taxiTargetNode;
-  if (!prev || !next || !dest || GROUND_NODES[prev]?.kind === 'runway') return null;
-  const alt = findGroundPath(prev, dest, false, new Set([next]));
-  const ok = alt[alt.length - 1] === dest && alt.every((id, i) => i === 0 || GROUND_NODES[alt[i - 1]].neighbors.includes(id));
-  if (ok) return alt;
-  // 別無他路（例如機門前的死路）：退回剛經過的節點，讓對方先過去再重新進來
-  return f.phase === 'TAXI_IN' && GROUND_NODES[prev]?.kind !== 'gate' ? [prev, ...f.taxiPath] : null;
+  if (!prev || !next || !dest) return null;
+  if (GROUND_NODES[prev]?.kind === 'runway') {
+    const after = f.taxiPath[1];
+    if (!after || next === dest) return null;
+    const alt = findGroundPath(next, dest, false, new Set(), edgeKeys(next, after));
+    return validPath(alt, dest) ? { path: alt, reverse: false } : null;
+  }
+  const viaOther = findGroundPath(prev, dest, false, new Set([next]));
+  if (validPath(viaOther, dest)) return { path: viaOther, reverse: true };
+  const viaSide = findGroundPath(prev, dest, false, new Set(), edgeKeys(prev, next));
+  if (validPath(viaSide, dest) && viaSide.length > 1) return { path: viaSide, reverse: true };
+  return f.phase === 'TAXI_IN' && GROUND_NODES[prev]?.kind !== 'gate' ? { path: [prev, ...f.taxiPath], reverse: true } : null;
 }
 
 function turnAroundForOncoming(f: Flight): void {
-  const alt = retreatPath(f);
-  if (!alt) return;
+  const d = detourFor(f);
+  if (!d) return;
   const next = f.taxiPath[0];
-  f.taxiPath = alt;
-  f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
+  f.taxiPath = d.path;
+  if (d.reverse) f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
   f.holdSec = 0;
 }
 
@@ -77,7 +99,7 @@ function waitCycle(ctx: SimContext, f: Flight): Flight[] | null {
 function resolveWaitCycle(ctx: SimContext, f: Flight): void {
   const cycle = waitCycle(ctx, f);
   if (!cycle) return;
-  const actor = cycle.sort((a, b) => (yieldsTo(a, b) ? -1 : 1)).find((m) => m.holdSec > DEADLOCK_AFTER_SEC && retreatPath(m));
+  const actor = cycle.sort((a, b) => (yieldsTo(a, b) ? -1 : 1)).find((m) => m.holdSec > DEADLOCK_AFTER_SEC && detourFor(m));
   if (actor === f) turnAroundForOncoming(f);
 }
 

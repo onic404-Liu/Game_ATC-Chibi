@@ -217,7 +217,8 @@ function edgeCost(a: string, b: string): number {
  * 沿滑行道網路的最短路徑（以滑行時間計，Dijkstra）。
  * 除非終點本身，否則不穿越跑道節點；blocked 內的節點也不經過（用來避免繞回頭路）。
  */
-export function findGroundPath(startId: string, endId: string, allowRunway = false, blocked: ReadonlySet<string> = new Set()): string[] {
+/** 可指定不能走的節點，以及不能走的「有向邊」（鍵為 `a>b`）：讓路時要繞開對方正在走的那一段，但節點本身仍可從另一側抵達。 */
+export function findGroundPath(startId: string, endId: string, allowRunway = false, blocked: ReadonlySet<string> = new Set(), blockedEdges: ReadonlySet<string> = new Set()): string[] {
   if (startId === endId) return [startId];
   const dist = new Map<string, number>([[startId, 0]]);
   const prev = new Map<string, string>();
@@ -236,7 +237,7 @@ export function findGroundPath(startId: string, endId: string, allowRunway = fal
     if (cur === endId) break;
     for (const next of GROUND_NODES[cur].neighbors) {
       const nn = GROUND_NODES[next];
-      if (!nn || blocked.has(next)) continue;
+      if (!nn || blocked.has(next) || blockedEdges.has(`${cur}>${next}`)) continue;
       if (!allowRunway && nn.kind === 'runway' && next !== endId) continue;
       const nd = best + edgeCost(cur, next);
       if (nd < (dist.get(next) ?? Infinity) - 1e-9) {

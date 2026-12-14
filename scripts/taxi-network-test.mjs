@@ -118,6 +118,7 @@ for (let seed = seedLo; seed <= seedHi; seed++) {
   const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, baseTimeScale: seed % 2 ? 2 : 1, ...extraTuning });
   const tag = `C#${seed}`;
   const stuck = new Map();
+  const idle = new Map();
   const order = new Map(); // 同一段滑行道上的前後順序
   const reached = new Set();
   const arrivalsAssigned = new Set();
@@ -199,6 +200,19 @@ for (let seed = seedLo; seed <= seedHi; seed++) {
         const [a0, a1] = sa.split('>'), [b0, b1] = sb.split('>');
         if (a0 === b1 && a1 === b0 && d < 14) fail(`${tag} t=${now.toFixed(0)} 對撞 ${a.callsign}/${b.callsign} 於 ${a0}-${a1}`);
       }
+    }
+    // 互等環與原地不動：不靠 holdSec 門檻，直接抓「圈住彼此」與「沒被標成等待卻不走」
+    for (const f of g) {
+      if (!f.isHoldingGround || f.holdSec < 10) continue;
+      let cur = f; const ring = new Set();
+      while (cur && cur.isHoldingGround && cur.holdSec >= 10 && !ring.has(cur.id)) { ring.add(cur.id); cur = s.state.flights.find((o) => o.id === cur.groundBlockerId); }
+      if (cur === f && ![...ring].some((id) => s.state.flights.find((o) => o.id === id)?.phase === 'HOLD_SHORT')) fail(`${tag} 互等環 ${[...ring].map((id) => s.state.flights.find((o) => o.id === id)?.callsign).join('↔')}（${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
+    }
+    for (const f of g) {
+      if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.length > 0 && (f.gspeed ?? 0) < 0.5 && !f.isHoldingGround) {
+        const v = (idle.get(f.id) ?? 0) + 1 / 20; idle.set(f.id, v);
+        if (v > 12) fail(`${tag} 原地不動 ${f.callsign}（${f.phase}，${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
+      } else idle.delete(f.id);
     }
     for (const f of s.state.flights) {
       if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.slice(1).some((id) => N[id]?.kind === 'runway')) fail(`${tag} ${f.callsign} 的滑行路線穿過跑道 ${f.taxiPath}`);

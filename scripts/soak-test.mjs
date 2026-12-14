@@ -40,6 +40,8 @@ const dumpGround = (s, tag) => {
   for (const g of s.state.flights.filter((x) => ['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT', 'TURNAROUND', 'READY_DEP', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(x.phase)))
     console.log(g.callsign, g.phase, 'rwy', g.assignedRunway, 'gate', g.assignedGate, 'node', g.currentTaxiNode, 'path', g.taxiPath.join(','), 'hold', g.isHoldingGround, g.holdSec.toFixed(0), 'vac', g.vacatingRunway, 'pos', Math.round(g.pos.x), Math.round(g.pos.y), 'tgt', g.taxiTargetNode);
 };
+const IDLE_SEC = Number(process.env.IDLE_SEC ?? 12);
+const CYCLE_SEC = Number(process.env.CYCLE_SEC ?? 15);
 const fail = (m) => { if (violations.length < 60 && !violations.includes(m)) violations.push(m); };
 const GATES_COLOR = { CRN: 'G1', BLU: 'G2', GRN: 'G3', RBW: 'G4' };
 const GROUND = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
@@ -99,6 +101,7 @@ for (const cfg of configs) {
   const seen = new Map();
   const phaseSince = new Map();
   const overlapSince = new Map();
+  const idleSince = new Map();
   let steps = 0;
   let maxActive = 0;
   const nonRad = 0;
@@ -137,7 +140,21 @@ for (const cfg of configs) {
         if (lim && !ovalFull && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
         if (GROUND.has(f.phase)) g.push(f);
         // 地面排隊停滯：需要玩家動作的階段由策略處理，這裡抓「沒有被前車/玩家擋住」的原地互等
-        if ((f.phase === 'TAXI_OUT' || f.phase === 'TAXI_IN') && f.holdSec > 100) { if (!violations.some((v) => v.startsWith(`${tag} ${f.callsign} 地面禮讓卡住`))) dumpGround(s, tag); fail(`${tag} ${f.callsign} 地面禮讓卡住（${f.currentTaxiNode}→${f.taxiPath[0]}，${f.phase}）`); }
+        if ((f.phase === 'TAXI_OUT' || f.phase === 'TAXI_IN') && f.holdSec > Number(process.env.HOLD_LIMIT ?? 100)) { if (!violations.some((v) => v.startsWith(`${tag} ${f.callsign} 地面禮讓卡住`))) dumpGround(s, tag); fail(`${tag} ${f.callsign} 地面禮讓卡住（${f.currentTaxiNode}→${f.taxiPath[0]}，${f.phase}）`); }
+      }
+      // 沒被標成「等前車」卻原地不動（例如原地轉向轉不完）：同樣算卡住
+      for (const f of g) {
+        if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.length > 0 && (f.gspeed ?? 0) < 0.5 && !f.isHoldingGround) {
+          const v = (idleSince.get(f.id) ?? now); idleSince.set(f.id, v);
+          if (now - v > IDLE_SEC) { if (!violations.some((x) => x.startsWith(`${tag} 原地不動`))) dumpGround(s, tag); fail(`${tag} 原地不動 ${f.callsign}（${f.phase}，${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`); }
+        } else idleSince.delete(f.id);
+      }
+      // 互等環（A 等 B、B 等 A…）：任何班機沿「被誰擋住」追一圈回到自己，且環裡每架都停住超過門檻，就是死鎖
+      for (const f of g) {
+        if (!f.isHoldingGround || f.holdSec < CYCLE_SEC) continue;
+        let cur = f; const seenIds = new Set();
+        while (cur && cur.isHoldingGround && cur.holdSec >= CYCLE_SEC && !seenIds.has(cur.id)) { seenIds.add(cur.id); cur = st.flights.find((o) => o.id === cur.groundBlockerId); }
+        if (cur === f) { if (!violations.some((v) => v.startsWith(`${tag} 互等環`))) dumpGround(s, tag); fail(`${tag} 互等環 ${[...seenIds].map((id) => st.flights.find((o) => o.id === id)?.callsign).join('↔')}（t=${now.toFixed(0)}，${f.currentTaxiNode}→${f.taxiPath[0]}）`); }
       }
       for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
         const d = Math.hypot(g[i].pos.x - g[j].pos.x, g[i].pos.y - g[j].pos.y);
