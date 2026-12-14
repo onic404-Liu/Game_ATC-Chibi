@@ -15,8 +15,7 @@ const { AtcSimulation } = await import(pathToFileURL(join(out, 'simulation.js'))
 const { STAGE_SANDBOX } = await import(pathToFileURL(join(out, 'stageSandbox.js')).href);
 
 const { DEFAULT_TUNING } = await import(pathToFileURL(join(out, 'tuning.js')).href);
-// 固定 1 倍基準速度：預設 baseTimeScale 0.35 下 20 分鐘到場班數會太少
-const sim = new AtcSimulation(STAGE_SANDBOX, {}, { ...DEFAULT_TUNING, baseTimeScale: 1 }, 7);
+const sim = new AtcSimulation(STAGE_SANDBOX, {}, { ...DEFAULT_TUNING, baseTimeScale: 1 }, 7); // 腳本固定 1 倍，不受預設倍速影響
 const seen = new Set();
 const errs = [];
 for (let t = 0; t < 20 * 60 * 20; t++) {
