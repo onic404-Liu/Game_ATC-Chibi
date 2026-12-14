@@ -95,6 +95,7 @@ const commandGrid = document.getElementById('command-grid') as HTMLDivElement;
 const flightMenu = new FlightMenu(document.getElementById('flight-menu') as HTMLElement);
 
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
+const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
@@ -325,6 +326,11 @@ const handleSpeedCycle = () => {
   sim.cycleSimSpeed();
   lastUiFingerprint = '';
 };
+btnPause.addEventListener('click', () => {
+  if (tutorial.active || titleScreen.visible) return;
+  sim.togglePause();
+  lastUiFingerprint = '';
+});
 btnSpeed.addEventListener('click', handleSpeedCycle);
 btnFast.addEventListener('click', handleSpeedCycle);
 
@@ -400,7 +406,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (e.code === 'Space' && !e.repeat && !tutorial.active && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    sim.togglePause();
+    lastUiFingerprint = '';
+  } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
     const open = tuningPanel?.toggle() ?? false;
@@ -413,6 +423,11 @@ window.addEventListener('keydown', (e) => {
       lastUiFingerprint = '';
     }
   }
+});
+
+// 空白鍵放開時瀏覽器會對聚焦中的按鈕觸發 click，會與上面的切換重複，所以擋掉
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 });
 
 function formatTime(sec: number): string {
@@ -518,6 +533,10 @@ function syncDomHud(): void {
   const speedTxt = `${Number(effSpeed.toFixed(2))}x`;
   badgeSpeed.textContent = speedTxt;
   badgeFast.textContent = speedTxt;
+  btnPause.classList.toggle('show-play', st.isPaused);
+  btnPause.classList.toggle('is-active', st.isPaused);
+  btnPause.setAttribute('aria-pressed', String(st.isPaused));
+  btnPause.title = st.isPaused ? '繼續 (空白鍵)' : '暫停 (空白鍵)';
   const isSpeedCustom = Math.abs(effSpeed - 1) > 0.01;
   btnSpeed.classList.toggle('is-active', isSpeedCustom);
   btnFast.classList.toggle('is-active', isSpeedCustom);
