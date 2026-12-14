@@ -297,6 +297,15 @@ export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number 
   return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R);
 }
 
+/**
+ * 起飛爬升離場的目標點：沿著跑道方向平飛出畫面側邊，全程在盤旋區（含外側備用航道）下方，不穿過盤旋橢圓。
+ * 09 往東：從跑道端 (698,341) 到 (1300,300)，經過盤旋區右端 x≈1052 時 y≈317，比外圈下緣 262 還低。
+ */
+export const CLIMB_OUT_TARGET: Record<RunwayId, Vec2> = {
+  '09': { x: 1300, y: 300 },
+  '27': { x: -100, y: 470 },
+};
+
 /** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋跑道大一圈、同向），不會停在空中。 */
 export function sampleOuterLane(t: number): { pos: Vec2; heading: number } {
   return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R + 42);

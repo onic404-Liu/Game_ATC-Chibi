@@ -1,5 +1,5 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
-import { buildApproachPath, buildApproachWaypoints, distance, HOLD_EXITS, RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack, sampleOuterLane } from '../map';
+import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, HOLD_EXITS, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
@@ -312,8 +312,9 @@ export function stepClimbOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   // 離地速度平順降到爬升速度；機頭朝爬升方向（原本往上飄的 22px/s 併進航向）
   const v = approachSpeed(f.gspeed ?? climbSpeed, climbSpeed, AIR_ACCEL, 70, dt);
   f.gspeed = v;
-  const runwayH = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
-  const want = Math.atan2(Math.sin(runwayH) * climbSpeed - 22, Math.cos(runwayH) * climbSpeed);
+  // 朝固定離場點飛（航線在盤旋區下方，見 CLIMB_OUT_TARGET），不再邊飛邊往上爬進盤旋區
+  const target = CLIMB_OUT_TARGET[f.assignedRunway ?? '09'];
+  const want = Math.atan2(target.y - f.pos.y, target.x - f.pos.x);
   f.heading = turnToward(f.heading, want, 1.2, dt);
   advanceAlongHeading(f.pos, f.heading, v * dt);
   f.altitude = Math.min(1.2, f.altitude + dt * 0.45);
