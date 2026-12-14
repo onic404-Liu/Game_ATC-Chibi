@@ -69,10 +69,5 @@ export function showResultDialog(dialog: HTMLDialogElement, st: GameState, stage
   `;
 
   dialog.showModal();
-  // 「再挑戰」按鈕有 autofocus，會把很長的結算視窗捲到最底，一打開就看不到標題與得分；強制回到最上面
-  dialog.scrollTop = 0;
-  requestAnimationFrame(() => {
-    dialog.scrollTop = 0;
-  });
   return pun.rank;
 }

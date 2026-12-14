@@ -43,7 +43,7 @@ export const STAGE_1: StageDef = {
   id: 1,
   title: 'Stage 1',
   blurb: '海風穩定的早晨。學會核准進場、指定機門、核准起飛這條基本流程。',
-  mechanics: ['進場與盤旋', '同色停機門', '逆風跑道'],
+  mechanics: ['進場與盤旋', '指定停機門', '逆風跑道'],
   duration: STAGE_1_DURATION,
   spawns: STAGE_1_SPAWNS,
   events: STAGE_1_EVENTS,

@@ -36,7 +36,7 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
         ? { kind: 'auto', text: `自動滑向 ${gateWithShape(f.assignedGate)}` }
         : { kind: 'you', text: '快滑到等待點了，準備指定機門' };
     case 'TAXI_WAIT':
-      return { kind: 'you', text: '等你指定機門（同色門整備減半）' };
+      return { kind: 'you', text: '等你指定機門' };
     case 'TURNAROUND':
       return { kind: 'wait', text: '地勤整備中，完成後可後推滑行' };
     case 'READY_DEP':

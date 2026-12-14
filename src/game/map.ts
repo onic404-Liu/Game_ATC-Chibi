@@ -297,6 +297,15 @@ export function sampleHoldingRacetrack(t: number): { pos: Vec2; heading: number 
   return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R);
 }
 
+/**
+ * 起飛爬升離場的目標點：沿著跑道方向平飛出畫面側邊，全程在盤旋區（含外側備用航道）下方，不穿過盤旋橢圓。
+ * 09 往東：從跑道端 (698,341) 到 (1300,300)，經過盤旋區右端 x≈1052 時 y≈317，比外圈下緣 262 還低。
+ */
+export const CLIMB_OUT_TARGET: Record<RunwayId, Vec2> = {
+  '09': { x: 1300, y: 300 },
+  '27': { x: -100, y: 470 },
+};
+
 /** 外側備用航道：重飛機在盤旋圈沒有空位時沿著它繞（比盤旋跑道大一圈、同向），不會停在空中。 */
 export function sampleOuterLane(t: number): { pos: Vec2; heading: number } {
   return stadiumSample(t, HOLD_CENTER.x, HOLD_CENTER.y, HOLD_H, HOLD_R + 42);
@@ -321,6 +330,15 @@ export function holdTopParamAtX(x: number): number {
 export function holdBottomParamAtX(x: number): number {
   const cx = Math.max(HOLD_CENTER.x - HOLD_H, Math.min(HOLD_CENTER.x + HOLD_H, x));
   return (Math.PI * HOLD_R / 2 + (HOLD_CENTER.x + HOLD_H - cx)) / HOLD_LEN;
+}
+
+/**
+ * 新班機飛入的螢幕外起點：高度與外側備用航道的直線段相同（左進＝上邊朝東、右進＝下邊朝西），
+ * 有空位就從航道端點斜切下去併入盤旋跑道；盤旋圈擠滿時就直接沿外側航道等，不用先拐彎。
+ */
+export function holdEntryStart(fromLeft: boolean): Vec2 {
+  const y = HOLD_R + 42;
+  return fromLeft ? { x: -70, y: HOLD_CENTER.y - y } : { x: 1270, y: HOLD_CENTER.y + y };
 }
 
 /**
