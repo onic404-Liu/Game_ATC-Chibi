@@ -324,6 +324,15 @@ export function holdBottomParamAtX(x: number): number {
 }
 
 /**
+ * 新班機飛入的螢幕外起點：高度與外側備用航道的直線段相同（左進＝上邊朝東、右進＝下邊朝西），
+ * 有空位就從航道端點斜切下去併入盤旋跑道；盤旋圈擠滿時就直接沿外側航道等，不用先拐彎。
+ */
+export function holdEntryStart(fromLeft: boolean): Vec2 {
+  const y = HOLD_R + 42;
+  return fromLeft ? { x: -70, y: HOLD_CENTER.y - y } : { x: 1270, y: HOLD_CENTER.y + y };
+}
+
+/**
  * 每條跑道各有一個「離場點」（旗子）：09 在下邊中央（機頭朝西，順勢往島西側繞），
  * 27 在右端點（機頭朝南，順勢往島東側繞）。進場一律從自己跑道的離場點離開盤旋，不能從別處轉出去。
  */

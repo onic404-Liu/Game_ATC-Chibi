@@ -307,7 +307,10 @@ export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   const junctions = GATE_SPUR_NODES[f.assignedGate].map((id) => GROUND_NODES[id].pos);
   const clearR = ctx.tuning.groundYieldDistPx + 24 + ctx.tuning.taxiSpeed * 1.1; // 後推要幾秒，滑入機照滑行速度走：多留一段提前量
   return ctx.state.flights.some((o) => {
-    if (o.id === f.id || (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK')) return false;
+    if (o.id === f.id) return false;
+    // 在出口連接道等指示的班機隨時會收到滑行許可衝進路口：離路口太近就先別後推
+    if (o.phase === 'TAXI_WAIT') return junctions.some((junction) => distance(o.pos, junction) < clearR);
+    if (o.phase !== 'TAXI_IN' && o.phase !== 'TAXI_OUT' && o.phase !== 'PUSHBACK') return false;
     const poly = routePoints(o);
     return junctions.some((junction) => {
       if (distance(o.pos, junction) < clearR) return true;
@@ -362,7 +365,8 @@ export function airHardBlocked(ctx: SimContext, f: Flight, next: Vec2): boolean 
     if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;
     // 進場／五邊的飛機有自己的間距規則；重飛機剛離地時跟它們貼得近是正常的，這裡只擋「進場機 vs 盤旋機」與盤旋圈上的互撞
     const onFinalLeg = (p: string): boolean => p === 'APPROACH' || p === 'FINAL';
-    if ((onFinalLeg(o.phase) && f.phase !== 'HOLDING') || (onFinalLeg(f.phase) && o.phase !== 'HOLDING')) continue;
+    const joining = (p: string): boolean => p === 'HOLDING' || p === 'RADAR_INBOUND'; // 飛入中的新班機也要讓開正在進場的班機
+    if ((onFinalLeg(o.phase) && !joining(f.phase)) || (onFinalLeg(f.phase) && !joining(o.phase))) continue;
     const dNext = Math.hypot(o.pos.x - next.x, o.pos.y - next.y);
     if (dNext >= AIR_HARD_SEP) continue;
     // 已經貼在一起的：只要這一步讓距離變大就放行，否則永遠分不開

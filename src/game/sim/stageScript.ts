@@ -1,5 +1,5 @@
 // 關卡腳本：風向轉變、雷雨雲事件與班機生成。
-import { distance, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { distance, holdEntryStart, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
 import { scaleSpawns } from '../stageTypes';
@@ -74,8 +74,10 @@ export function processStageScript(ctx: SimContext, dt: number): void {
 export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
   // 新班機從螢幕外飛進來：雷達角度偏西從左邊進、偏東從右邊進，一路飛到盤旋跑道上的空位併入
   const fromLeft = sp.radarAngle < 0.1;
-  const startPos = fromLeft ? { x: -70, y: 136 } : { x: 1270, y: 226 };
-  const mergeT = fromLeft ? holdTopParamAtX(260) : holdBottomParamAtX(820);
+  // 直接從盤旋跑道左端／右端外側併入：進入線與航道直線段同高、同向（左進＝上邊朝東、右進＝下邊朝西），
+  // 在直線段起點就切入，不會橫越盤旋區中間（離場點一帶）。
+  const startPos = holdEntryStart(fromLeft);
+  const mergeT = fromLeft ? holdTopParamAtX(-Infinity) : holdBottomParamAtX(Infinity);
   const etaSec = Math.ceil(distance(startPos, sampleHoldingRacetrack(mergeT).pos) / ctx.tuning.inboundSpeed);
   const spec = getModelLiveSpec(ctx.tuning, sp.model);
   const flight: Flight = {
