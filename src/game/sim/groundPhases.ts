@@ -1,5 +1,5 @@
 // 地面階段：著陸滾行、滑入、整備、後推、滑出、跑道頭待命、起飛滾行。
-import { distance, findGroundPath, GATE_AIRLINE, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, planGroundRoute, RUNWAY_EXIT_WAIT_NODE, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
+import { distance, findGroundPath, GATE_AIRLINE, GATE_PARK_HEADING, GATE_TO_TAXI_NODE, GROUND_NODES, islandToWorld, planGroundRoute, RUNWAY_EXIT_WAIT_NODE, RUNWAY_HEADING_09, RUNWAY_HEADING_27 } from '../map';
 import { Flight, GateId, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { pushRadio, pushExchange, emitSound, hasPendingCommand } from './radio';
@@ -11,6 +11,7 @@ import { stepGroundTaxi } from './taxi';
 import {
   ABORT_DECEL,
   ABORT_EXIT_SPEED,
+  angleDiff,
   approachSpeed,
   followCurve,
   LINEUP_AHEAD_PX,
@@ -168,10 +169,8 @@ export function stepTaxiWait(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   f.phaseTimer += dt;
-  // 機頭慢慢轉向滑行道（拖車牽引出機門時機頭朝前）
-  const gate = f.assignedGate ?? 'G1';
-  const out = GROUND_NODES[GATE_TO_TAXI_NODE[gate]].pos;
-  f.heading = turnToward(f.heading, Math.atan2(out.y - f.pos.y, out.x - f.pos.x), 1, dt);
+  // 停在機門：機頭朝向航廈（右下角）
+  f.heading = turnToward(f.heading, GATE_PARK_HEADING, 1.5, dt);
   if (f.phaseTimer >= f.phaseDuration) {
     f.phase = 'READY_DEP';
     f.isArrival = false;
@@ -198,6 +197,9 @@ export function stepReadyDeparture(ctx: SimContext, f: Flight, env: PhaseEnv): v
   }
 }
 
+/** 後推進度超過這個比例才開始把機頭轉向滑行方向。 */
+const PUSHBACK_TURN_FROM = 0.6;
+
 export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   f.phaseTimer += dt;
@@ -210,16 +212,20 @@ export function stepPushback(_ctx: SimContext, f: Flight, env: PhaseEnv): void {
     x: startPos.x + (txPos.x - startPos.x) * e,
     y: startPos.y + (txPos.y - startPos.y) * e,
   };
-  f.heading = turnToward(f.heading, Math.atan2(txPos.y - startPos.y, txPos.x - startPos.x), 1.5, dt);
+  // 拖車把飛機「倒退」推出機門：機尾朝後，前 60% 機頭一直朝向航廈不掉頭；
+  // 快推到滑行道時拖車才開始把機頭轉向滑行方向（跟推完的時間重疊，不多花時間），對準了才放手開始滑行
   f.gspeed = 0;
-  if (t >= 1) {
-    f.currentTaxiNode = GATE_TO_TAXI_NODE[gateId];
-    const targetHold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
-    f.taxiPath = findGroundPath(f.currentTaxiNode, targetHold).slice(1);
-    f.taxiTargetNode = targetHold;
-    f.phase = 'TAXI_OUT';
-    f.statusText = `自動滑行至 RWY ${f.assignedRunway}`;
-  }
+  const targetHold = f.assignedRunway === '09' ? 'HOLD_09' : 'HOLD_27';
+  const path = findGroundPath(GATE_TO_TAXI_NODE[gateId], targetHold).slice(1);
+  const nextPos = GROUND_NODES[path[0]]?.pos;
+  const want = nextPos ? Math.atan2(nextPos.y - txPos.y, nextPos.x - txPos.x) : GATE_PARK_HEADING;
+  f.heading = turnToward(f.heading, t < PUSHBACK_TURN_FROM ? GATE_PARK_HEADING : want, 1.5, dt);
+  if (t < 1 || Math.abs(angleDiff(f.heading, want)) > 0.35) return;
+  f.currentTaxiNode = GATE_TO_TAXI_NODE[gateId];
+  f.taxiPath = path;
+  f.taxiTargetNode = targetHold;
+  f.phase = 'TAXI_OUT';
+  f.statusText = `自動滑行至 RWY ${f.assignedRunway}`;
 }
 
 /** 離開跑道中心線超過這個距離就算脫離跑道。 */

@@ -93,6 +93,9 @@ export function islandToWorld(u: number, v: number): Vec2 {
   };
 }
 
+/** 停在機門的機頭朝向：面向航廈（畫面右下角），也就是島座標 v 軸方向。 */
+export const GATE_PARK_HEADING = Math.atan2(V_WORLD.y, V_WORLD.x);
+
 export const RUNWAY_HEADING_09 = Math.atan2(
   islandToWorld(0.9, 0.27).y - islandToWorld(0.1, 0.27).y,
   islandToWorld(0.9, 0.27).x - islandToWorld(0.1, 0.27).x

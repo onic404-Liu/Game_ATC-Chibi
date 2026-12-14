@@ -1,5 +1,5 @@
 // 開局狀態：機門與開場停在機門整備的班機。
-import { AIRLINES, GATE_AIRLINE, GROUND_NODES, islandToWorld } from '../map';
+import { AIRLINES, GATE_AIRLINE, GATE_PARK_HEADING, GROUND_NODES, islandToWorld } from '../map';
 import { Flight, GateId, GateState, GameState } from '../types';
 import { GameTuning } from '../tuning';
 import { nextNumId } from './ids';
@@ -62,7 +62,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     phase: 'TURNAROUND',
     isArrival: false,
     pos: { ...GROUND_NODES[gate].pos },
-    heading: -Math.PI / 2,
+    heading: GATE_PARK_HEADING,
     altitude: 0,
     bankAngle: 0,
     speedMode: 'NORMAL',
