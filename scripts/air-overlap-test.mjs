@@ -25,7 +25,11 @@ const AIR = new Set(['HOLDING', 'RADAR_INBOUND', 'GO_AROUND', 'APPROACH', 'FINAL
 const MIN_D = Number(process.env.MIN_D ?? 18);
 const realRandom = Math.random;
 const violations = [];
-const stats = { ticks: 0, minD: Infinity, worst: '' };
+const stats = { ticks: 0, minD: Infinity, worst: '', climbTicks: 0, climbMinClear: Infinity };
+// 起飛爬升離場不可穿過盤旋區：與盤旋橢圓（含外側備用航道）的距離要大於外圈半徑，再留機身一半
+const HOLD_CLEAR = Number(process.env.HOLD_CLEAR ?? 78 + 12);
+const holdDist = (p) => { const hx = Math.max(Math.abs(p.x - 540) - (470 - 36), 0); return Math.hypot(hx, p.y - 184); };
+const climbBad = new Set();
 
 for (let si = 0; si < stages.length; si++) for (const seed of (process.env.SEEDS ?? "1,2,3,4,5,6,7,8").split(",").map(Number)) {
   const rng = mulberry32(seed * 31 + si);
@@ -55,6 +59,13 @@ for (let si = 0; si < stages.length; si++) for (const seed of (process.env.SEEDS
     s.step(1 / 20);
     if (process.env.TRACE && tag===process.env.TRACE.split(':')[0]) { const [,c1,c2,t0,t1]=process.env.TRACE.split(':'); const n=s.state.elapsedTime; if(n>=+t0&&n<=+t1&&t%10===0){ const A=s.state.flights.find(f=>(f.callsign===c1||f.id===c1)),B=s.state.flights.find(f=>(f.callsign===c2||f.id===c2)); if(A&&B) console.log(n.toFixed(1),[A,B].map(f=>`${f.phase} (${f.pos.x.toFixed(0)},${f.pos.y.toFixed(0)}) v${(f.gspeed||0).toFixed(0)} h${f.heading.toFixed(2)} a${f.holdingAngle?.toFixed(3)} rail(${mapm.sampleHoldingRacetrack(f.holdingAngle).pos.x|0},${mapm.sampleHoldingRacetrack(f.holdingAngle).pos.y|0}) outer(${mapm.sampleOuterLane(f.holdingAngle).pos.x|0},${mapm.sampleOuterLane(f.holdingAngle).pos.y|0}) fac${sepm.airYieldFactor(s,f).toFixed(2)}`).join(' | '), Math.hypot(A.pos.x-B.pos.x,A.pos.y-B.pos.y).toFixed(1)); } }
     stats.ticks++;
+    for (const f of s.state.flights) {
+      if (f.phase !== 'CLIMB_OUT') continue;
+      stats.climbTicks++;
+      const c = holdDist(f.pos);
+      if (c < stats.climbMinClear) stats.climbMinClear = c;
+      if (c < HOLD_CLEAR && !climbBad.has(f.id + tag)) { climbBad.add(f.id + tag); violations.push(`${tag} t=${s.state.elapsedTime.toFixed(0)} ${f.callsign}[${f.assignedRunway}] 起飛爬升進入盤旋區 距離${c.toFixed(0)}<${HOLD_CLEAR}`); }
+    }
     const a = s.state.flights.filter((f) => AIR.has(f.phase) && f.altitude !== 0 || f.phase === 'RADAR_INBOUND' || f.phase === 'HOLDING');
     for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) {
       const d = Math.hypot(a[i].pos.x - a[j].pos.x, a[i].pos.y - a[j].pos.y);
@@ -69,6 +80,7 @@ for (let si = 0; si < stages.length; si++) for (const seed of (process.env.SEEDS
   }
 }
 Math.random = realRandom;
+if (stats.climbTicks === 0) { console.log('測試無效：沒有任何起飛爬升'); process.exit(1); }
 console.log(JSON.stringify(stats));
 if (violations.length) { console.log('違規：\n' + violations.join('\n')); process.exit(1); }
 console.log('PASS：空中無重疊');
