@@ -119,7 +119,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     );
     if (!ctx.state.triggeredEvents.taxiWaitHint && !(ctx.state.catMood === 'alert' && ctx.state.catMessageTimer > 0)) {
       ctx.state.triggeredEvents.taxiWaitHint = true;
-      setCat(ctx, 'normal', `${f.callsign} 已脫離跑道，停在滑行道等你下指令：點右側機門，或選「滑行至 Gx」。同色門整備時間減半喔！`, 6);
+      setCat(ctx, 'normal', `${f.callsign} 已脫離跑道，停在滑行道等你下指令：點右側機門，或選「滑行至 Gx」。`, 6);
     }
     return;
   }
@@ -153,7 +153,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
       addPopup(ctx, f.pos, `★同色停靠 +${matchBonus}!`, '#ffd24d');
       emitSound(ctx, 'colorMatch');
       if (ctx.state.combo >= 4) {
-        setCat(ctx, 'victory', `完美連鎖！COMBO x${ctx.state.combo} ＋ 同色門雙倍分太強啦！`, 4.5);
+        setCat(ctx, 'victory', `完美連鎖！COMBO x${ctx.state.combo} 太強啦！`, 4.5);
       }
     }
   }

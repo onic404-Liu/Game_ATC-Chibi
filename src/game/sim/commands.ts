@@ -171,7 +171,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
       {
         slot: 3,
         label: '等待推機',
-        subLabel: '推出即釋放同色機門',
+        subLabel: '推出即釋放機門',
         variant: 'disabled',
         enabled: false,
         onExecute: () => {},
@@ -258,7 +258,7 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
     {
       slot: 1,
       label: flight.assignedGate ? `目標機門 ${flight.assignedGate}` : `跑道 RWY ${flight.assignedRunway}`,
-      subLabel: flight.isColorMatched ? '★同色門雙倍分' : '標準作業',
+      subLabel: '標準作業',
       variant: 'disabled',
       enabled: false,
       onExecute: () => {},
@@ -288,21 +288,18 @@ function gateCommands(ctx: SimContext, flight: Flight): CommandAction[] {
     const isCurrent = flight.assignedGate === gid && gate.reservedBy === flight.id;
     const available = isGateAvailableFor(ctx, gid, flight.id);
     const holder = ctx.state.flights.find((o) => o.id === (gate.occupiedBy ?? gate.reservedBy));
-    const matched = GATE_AIRLINE[gid] === flight.airline;
     const subLabel = gate.closed
       ? '整修關閉'
       : isCurrent
       ? '目前目標'
       : !available
       ? `${holder?.callsign ?? '他機'} ${gate.occupiedBy ? '停靠中' : '預約中'}`
-      : matched
-      ? '★同色門（整備減半）'
       : `${AIRLINES[GATE_AIRLINE[gid]].nameZh}門`;
     return {
       slot: i as 0 | 1 | 2 | 3,
       label: `滑行至 ${gateWithShape(gid)}`,
       subLabel,
-      variant: isCurrent ? 'gold' : !available ? 'disabled' : matched ? 'green' : 'blue',
+      variant: isCurrent ? 'gold' : !available ? 'disabled' : 'blue',
       enabled: available && !isCurrent,
       previewGate: gid,
       onExecute: () => assignGate(ctx, flight.id, gid),
