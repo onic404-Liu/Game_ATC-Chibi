@@ -236,6 +236,11 @@ function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
 const OVERLAP_YIELD_PX = 22;
 
 export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number): number {
+  return groundBlockage(ctx, f, wantStep).allowed;
+}
+
+/** 地面本格最多可前進的距離，以及把距離壓得最小的那架班機（沒人擋＝null）；死鎖偵測靠「誰在等誰」。 */
+export function groundBlockage(ctx: SimContext, f: Flight, wantStep: number): { allowed: number; blocker: Flight | null } {
   // 煞車要距離：把本機目前速度的煞停距離加進間距（有減速上限的物理，不能再瞬間停住）
   const gv = f.gspeed ?? 0;
   const minGap = ctx.tuning.groundYieldDistPx + (gv * gv) / (2 * 220) + 2;
@@ -243,7 +248,8 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
   let allowed = wantStep;
   const nextId = f.taxiPath[0];
   const nn = nextId ? GROUND_NODES[nextId] : null;
-  let blockedNearby = false;
+  let blockedNearby: Flight | null = null;
+  let blocker: Flight | null = null;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || !GROUND_ACTIVE.has(o.phase)) continue;
 
@@ -264,7 +270,7 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
           const on = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
           return on !== null && distance(f.pos, o.pos) < minGap && distance(f.pos, on.pos) < distance(o.pos, on.pos);
         })();
-        if (!(mutual && f.id < o.id)) blockedNearby = true;
+        if (!(mutual && f.id < o.id)) blockedNearby = o;
       }
       continue;
     }
@@ -287,7 +293,10 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
       // 對方的下一節點還在我前方＝兩條路線在那個節點匯流（例如出口連接道匯入平行滑行道），不是真正對頭：離節點較遠的先停
       const mergeS = project(poly, nextNode!.pos).s;
       // 只有對方就在匯流節點附近才算匯流；對方已經沿我的路線迎面開來（離節點很遠）就是真正對頭，走優先權規則
-      if (mergeS > 1e-6 && distance(o.pos, nextNode!.pos) <= LANE_TOL * 2) {
+      // 但匯流之後我要走的下一節點正是對方剛離開的節點，兩機在匯流點之後走同一段路的相反方向，那還是對頭
+      const afterMerge = f.taxiPath[f.taxiPath.indexOf(o.taxiPath[0]) + 1];
+      const opposedAfterMerge = afterMerge !== undefined && afterMerge === o.currentTaxiNode;
+      if (mergeS > 1e-6 && !opposedAfterMerge && distance(o.pos, nextNode!.pos) <= LANE_TOL * 2) {
         if (mergeS <= s - mergeS + 1e-6) continue;
       } else {
         const mineInbound = f.phase === 'TAXI_IN';
@@ -296,9 +305,11 @@ export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number):
         if (!o.isHoldingGround && (mineInbound !== theirInbound ? mineInbound : f.id < o.id)) continue;
       }
     }
-    allowed = Math.min(allowed, Math.max(0, s - minGap));
+    const room = Math.max(0, s - minGap);
+    if (room < allowed) blocker = o;
+    allowed = Math.min(allowed, room);
   }
-  return blockedNearby ? 0 : allowed;
+  return blockedNearby ? { allowed: 0, blocker: blockedNearby } : { allowed, blocker };
 }
 
 /** 後推前確認滑行道淨空：機門接滑行道的路口附近沒有滑行中的飛機（含即將抵達）。 */

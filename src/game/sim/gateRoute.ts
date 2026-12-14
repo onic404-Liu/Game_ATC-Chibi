@@ -1,5 +1,5 @@
 // 班機到指定機門的滑行路線：實際執行與地圖預覽共用同一個算法。
-import { planGroundRoute, RUNWAY_EXIT_WAIT_NODE } from '../map';
+import { planGroundRoute, planRouteAhead, RUNWAY_EXIT_WAIT_NODE } from '../map';
 import { Flight, GateId } from '../types';
 import { isValidGateRoute } from './routeEdit';
 
@@ -23,7 +23,7 @@ export function gateRouteFor(f: Flight, gate: GateId, via: string[] = []): GateR
         if (mine && f.taxiPath[f.taxiPath.length - 1] === gate && isValidGateRoute(f.taxiPath, gate)) {
           return { nodes: [...f.taxiPath], fromPlane: true, prev: f.currentTaxiNode };
         }
-        return { nodes: planGroundRoute(next, gate, via), fromPlane: true, prev: f.currentTaxiNode };
+        return { nodes: planRouteAhead(next, f.currentTaxiNode, gate, via), fromPlane: true, prev: f.currentTaxiNode };
       }
       if (f.currentTaxiNode) return { nodes: planGroundRoute(f.currentTaxiNode, gate, via).slice(1), fromPlane: true, prev: f.currentTaxiNode };
       return null;

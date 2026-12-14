@@ -13,8 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = mkdtempSync(join(tmpdir(), 'taxi-net-'));
 await build({
-  entryPoints: ['simulation', 'stage1', 'tuning', 'map'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/sim/routeEdit.ts'), join(root, 'src/game/sim/gateRoute.ts')]),
-  bundle: true, format: 'esm', platform: 'node', outdir: out, outbase: join(root, 'src/game'), logLevel: 'error',
+  entryPoints: ['simulation', 'stage1', 'tuning', 'map'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/sim/routeEdit.ts'), join(root, 'src/game/sim/gateRoute.ts'), join(root, 'src/game/sim/ids.ts')]),
+  bundle: true, format: 'esm', platform: 'node', outdir: out, outbase: join(root, 'src/game'), logLevel: 'error', splitting: true,
 });
 const imp = (p) => import(pathToFileURL(join(out, p)).href);
 const sim = await imp('simulation.js');
@@ -23,6 +23,7 @@ const { DEFAULT_TUNING } = await imp('tuning.js');
 const map = await imp('map.js');
 const re = await imp('sim/routeEdit.js');
 const gr = await imp('sim/gateRoute.js');
+const ids = await imp('sim/ids.js');
 const { GROUND_NODES: N } = map;
 
 const realRandom = Math.random;
@@ -106,11 +107,15 @@ function mulberry32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79
 const GROUND = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
 const sideOf = (f) => (f.taxiPath[0] && f.currentTaxiNode ? `${f.currentTaxiNode}>${f.taxiPath[0]}` : null);
 
-for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]) {
+// 診斷用：TAXI_SEEDS=起-迄 掃更多種子；TAXI_TUNING='{"taxiSpeed":26}' 疊加調校值（預設值不變）
+const [seedLo, seedHi] = (process.env.TAXI_SEEDS ?? '51-82').split('-').map(Number);
+const extraTuning = JSON.parse(process.env.TAXI_TUNING ?? '{}');
+for (let seed = seedLo; seed <= seedHi; seed++) {
+  ids.resetNumIdsForTest();
   const rng = mulberry32(seed);
   Math.random = mulberry32(seed * 7919 + 13);
   // 關卡時間要長過整段測試（420 秒 x 倍速 2）：時間到模擬就停住，停住後的飛機會被誤判成「卡住」
-  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, baseTimeScale: seed % 2 ? 2 : 1 });
+  const s = new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, baseTimeScale: seed % 2 ? 2 : 1, ...extraTuning });
   const tag = `C#${seed}`;
   const stuck = new Map();
   const order = new Map(); // 同一段滑行道上的前後順序
@@ -167,11 +172,16 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
     }
     stats.ticks++;
     const now = s.state.elapsedTime;
+    if (process.env.TAXI_DUMP && t % 20 === 0) {
+      (globalThis.__hist ??= []).push(`t=${now.toFixed(0)} ` + s.state.flights.filter((x) => GROUND.has(x.phase)).map((o) => `${o.callsign}[${o.phase[5] ?? o.phase[0]}${o.isHoldingGround ? 'H' : ''} ${o.currentTaxiNode}>${o.taxiPath.slice(0, 3).join('>')} ${o.pos.x.toFixed(0)},${o.pos.y.toFixed(0)} v${(o.gspeed ?? 0).toFixed(0)} by=${o.groundBlockerId ?? '-'}]`).join(' | '));
+      if (globalThis.__hist.length > 14) globalThis.__hist.shift();
+    }
     const g = s.state.flights.filter((f) => GROUND.has(f.phase));
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
       const a = g[i], b = g[j];
       const d = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
       stats.minGap = Math.min(stats.minGap, d);
+      if (process.env.TAXI_DUMP && (d < 8 || (sideOf(a) && sideOf(b) && sideOf(a).split('>').reverse().join('>') === sideOf(b) && d < 14)) && !globalThis.__dumped2) { globalThis.__dumped2 = true; console.log(globalThis.__hist.join('\n')); }
       if (d < 8) fail(`${tag} t=${now.toFixed(0)} 重疊 ${a.callsign}(${a.phase},${sideOf(a)})/${b.callsign}(${b.phase},${sideOf(b)}) d=${d.toFixed(1)}`);
       // 同一段、同方向：前後順序不可對調
       const sa = sideOf(a), sb = sideOf(b);
@@ -196,6 +206,10 @@ for (const seed of [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 
         const v = (stuck.get(f.id) ?? 0) + 1 / 20;
         stuck.set(f.id, v);
         stats.maxStuck = Math.max(stats.maxStuck, v);
+        if (process.env.TAXI_DUMP && v > (f.phase === 'TAXI_OUT' ? 120 : 60) && !globalThis.__dumped) {
+          globalThis.__dumped = true;
+          for (const o of s.state.flights.filter((x) => GROUND.has(x.phase))) console.log(`${tag} t=${now.toFixed(0)} ${o.callsign} ${o.id} ${o.phase} hold=${o.isHoldingGround} at ${o.currentTaxiNode} next=${o.taxiPath.join('>')} pos=${o.pos.x.toFixed(0)},${o.pos.y.toFixed(0)} gate=${o.assignedGate} gv=${(o.gspeed??0).toFixed(1)}`);
+        }
         if (v > (f.phase === 'TAXI_OUT' ? 120 : 60)) fail(`${tag} ${f.callsign} 地面卡住超過 ${f.phase === 'TAXI_OUT' ? 120 : 60} 秒（${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
       } else stuck.delete(f.id);
     }

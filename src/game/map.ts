@@ -253,13 +253,25 @@ export function findGroundPath(startId: string, endId: string, allowRunway = fal
  * 滑行路線 = 節點 id 清單（含起點）。可指定必經節點 via（日後拖拉改路線就是改 via）：
  * 依序把「起點→via…→終點」每段最短路線接起來。
  */
-export function planGroundRoute(startId: string, endId: string, via: string[] = []): string[] {
+export function planGroundRoute(startId: string, endId: string, via: string[] = [], avoid: ReadonlySet<string> = new Set()): string[] {
   const stops = [startId, ...via, endId];
   const route: string[] = [startId];
   for (let i = 0; i + 1 < stops.length; i++) {
-    route.push(...findGroundPath(stops[i], stops[i + 1]).slice(1));
+    route.push(...findGroundPath(stops[i], stops[i + 1], false, avoid).slice(1));
   }
   return route;
+}
+
+/**
+ * 滑行中的班機從「正前往的節點」重新規劃路線：不能走回剛離開的節點（飛機不能倒退，也不能在節點上掉頭 180°，
+ * 否則新路線會先走進支線再繞回來）。避開之後到不了才退回一般最短路。
+ */
+export function planRouteAhead(next: string, prev: string | null, endId: string, via: string[] = []): string[] {
+  if (prev && prev !== next) {
+    const r = planGroundRoute(next, endId, via, new Set([prev]));
+    if (r[r.length - 1] === endId && r.every((id, i) => i === 0 || GROUND_NODES[r[i - 1]].neighbors.includes(id))) return r;
+  }
+  return planGroundRoute(next, endId, via);
 }
 
 // 盤旋跑道（賽道形：上下兩條直線＋左右半圓）橫跨島上方整片海面，順時針繞：上邊朝東、右端轉南、下邊朝西、左端轉北。

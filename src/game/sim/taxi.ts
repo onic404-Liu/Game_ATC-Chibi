@@ -8,7 +8,7 @@ import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 import { triggerGoAround } from './goAround';
-import { groundAllowedStep, headOnWinner } from './separation';
+import { groundBlockage, headOnWinner } from './separation';
 import { landingGoAroundChance, landingRollStretch } from './wind';
 import { nextRandom } from './rng';
 import {
@@ -28,18 +28,60 @@ import {
 
 /** 迎面對頭卡住這麼久，讓路的一方就掉頭退到剛經過的節點，改走另一條滑行道。 */
 const TURN_AROUND_AFTER_SEC = 2;
+/** 互等超過這麼久才算死鎖（讓正常的禮讓有時間自己解開）。 */
+const DEADLOCK_AFTER_SEC = 4;
 
-function turnAroundForOncoming(f: Flight): void {
+/** 退回剛經過的節點、改走另一條不經過原下一節點的路；回傳新路線，沒有可退的路就回傳 null。 */
+function retreatPath(f: Flight): string[] | null {
   const prev = f.currentTaxiNode;
   const next = f.taxiPath[0];
   const dest = f.phase === 'TAXI_IN' ? f.assignedGate : f.taxiTargetNode;
-  if (!prev || !next || !dest || GROUND_NODES[prev]?.kind === 'runway') return;
+  if (!prev || !next || !dest || GROUND_NODES[prev]?.kind === 'runway') return null;
   const alt = findGroundPath(prev, dest, false, new Set([next]));
   const ok = alt[alt.length - 1] === dest && alt.every((id, i) => i === 0 || GROUND_NODES[alt[i - 1]].neighbors.includes(id));
-  if (!ok) return;
+  return ok ? alt : null;
+}
+
+function turnAroundForOncoming(f: Flight): void {
+  const alt = retreatPath(f);
+  if (!alt) return;
+  const next = f.taxiPath[0];
   f.taxiPath = alt;
   f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
   f.holdSec = 0;
+}
+
+/** 讓路優先權：落地滑入優先，其餘以 id 小者優先。a 比 b 更該讓就回傳 true。 */
+function yieldsTo(a: Flight, b: Flight): boolean {
+  const aIn = a.phase === 'TAXI_IN';
+  const bIn = b.phase === 'TAXI_IN';
+  return aIn !== bIn ? !aIn : a.id > b.id;
+}
+
+/** 從 f 出發沿「被誰擋住」往下追，繞回 f 就是互等死鎖，回傳整圈的班機；不是環就回傳 null。 */
+function waitCycle(ctx: SimContext, f: Flight): Flight[] | null {
+  const chain = [f];
+  let cur = f;
+  for (let i = 0; i < 8; i++) {
+    const b = cur.groundBlockerId ? ctx.state.flights.find((o) => o.id === cur.groundBlockerId) : undefined;
+    if (!b || !b.isHoldingGround) return null;
+    if (b === f) return chain;
+    if (chain.includes(b)) return null;
+    chain.push(b);
+    cur = b;
+  }
+  return null;
+}
+
+/**
+ * 互等死鎖（A 等 B、B 等 A，或更長的圈）：不管幾何上算不算「迎面」，圈裡優先權最低、而且有路可退的那一架退回剛經過的節點改道。
+ * 其餘班機各自等自己的前車，這一架讓開後整圈就鬆開。
+ */
+function resolveWaitCycle(ctx: SimContext, f: Flight): void {
+  const cycle = waitCycle(ctx, f);
+  if (!cycle) return;
+  const actor = cycle.sort((a, b) => (yieldsTo(a, b) ? -1 : 1)).find((m) => m.holdSec > DEADLOCK_AFTER_SEC && retreatPath(m));
+  if (actor === f) turnAroundForOncoming(f);
 }
 
 export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
@@ -68,12 +110,14 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
     if (a && b) toEnd += distance(a.pos, b.pos);
   }
   want = Math.min(want, Math.max(4, Math.sqrt(2 * 0.4 * TAXI_DECEL * toEnd)));
-  const room = groundAllowedStep(ctx, f, Infinity); // 到前車間距邊界還有多遠
+  const { allowed: room, blocker } = groundBlockage(ctx, f, Infinity); // 到前車間距邊界還有多遠、是誰擋著
+  f.groundBlockerId = blocker?.id ?? null;
   const vcap = Number.isFinite(room) ? Math.sqrt(2 * TAXI_DECEL * Math.max(0, room)) : Infinity;
   const blocked = vcap < taxiSpeed * 0.2;
   f.isHoldingGround = blocked;
   f.holdSec = blocked ? f.holdSec + dt : 0;
   if (f.holdSec > TURN_AROUND_AFTER_SEC && headOnWinner(ctx, f)) turnAroundForOncoming(f);
+  else if (f.holdSec > DEADLOCK_AFTER_SEC) resolveWaitCycle(ctx, f);
 
   let v = approachSpeed(f.gspeed ?? 0, Math.min(want, vcap), TAXI_ACCEL, TAXI_DECEL, dt);
   if (v > vcap) v = vcap;
