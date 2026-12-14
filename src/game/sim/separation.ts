@@ -112,8 +112,10 @@ export function advanceHolding(ctx: SimContext, f: Flight, desiredSpeed: number,
   const nextT = holdParamAt(holdArcAt(f.holdingAngle) + vSafe * dt);
   if (airHardBlocked(ctx, f, sampleHoldingRacetrack(nextT).pos)) {
     f.gspeed = 0;
+    f.holdSec = (f.holdSec ?? 0) + dt; // 互卡計時：超過 8 秒 airHardBlocked 就放行，不會永遠互相擋住
     return f.holdingAngle;
   }
+  f.holdSec = Math.max(0, (f.holdSec ?? 0) - dt * 0.5);
   return nextT;
 }
 
