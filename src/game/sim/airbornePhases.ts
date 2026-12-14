@@ -237,7 +237,8 @@ function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
 
 function holdMergeTarget(ctx: SimContext, f: Flight): { pos: Vec2; heading: number; onOval: boolean } {
   const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle, f.phaseTimer > 15 ? 1.2 : 1.6, MERGE_WINDOW_PX + f.phaseTimer * 60);
-  if (slot !== null && !slotAheadOfMe(f, slot)) {
+  // 外側航道繞太久（>45s）還沒有「不超車」的空位：放寬到任何空位，避免永遠繞圈併不進去
+  if (slot !== null && (f.phaseTimer > 45 || !slotAheadOfMe(f, slot))) {
     f.holdingAngle = slot;
     return { ...sampleHoldingRacetrack(slot), onOval: true };
   }

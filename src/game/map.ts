@@ -310,8 +310,8 @@ export function getHoldingPreviewPoints(segments = 140): Vec2[] {
   return pts;
 }
 
-/** 盤旋跑道上「下邊中央」（朝西、09 離場點）與「右端點」（朝南、27 離場點）的參數。 */
-const HOLD_BOTTOM_MID_T = (Math.PI * HOLD_R / 2 + HOLD_H) / HOLD_LEN;
+/** 09 離場點在盤旋跑道下邊偏左（朝西）的橫座標：離島西側近，下降大弧線可以一路圓滑繞過去。 */
+const HOLD_EXIT_09_X = 200;
 /** 盤旋跑道「上邊」（朝東）在橫座標 x 處的參數；x 夾在直線段範圍內。 */
 export function holdTopParamAtX(x: number): number {
   const cx = Math.max(HOLD_CENTER.x - HOLD_H, Math.min(HOLD_CENTER.x + HOLD_H, x));
@@ -324,10 +324,10 @@ export function holdBottomParamAtX(x: number): number {
 }
 
 /**
- * 每條跑道各有一個「離場點」（旗子）：09 在下邊中央（機頭朝西，順勢往島西側繞），
+ * 每條跑道各有一個「離場點」（旗子）：09 在下邊偏左（機頭朝西，順勢往島西側繞），
  * 27 在右端點（機頭朝南，順勢往島東側繞）。進場一律從自己跑道的離場點離開盤旋，不能從別處轉出去。
  */
-export const HOLD_EXIT_T: Record<RunwayId, number> = { '09': HOLD_BOTTOM_MID_T, '27': 0 };
+export const HOLD_EXIT_T: Record<RunwayId, number> = { '09': holdBottomParamAtX(HOLD_EXIT_09_X), '27': 0 };
 export const HOLD_EXITS: Record<RunwayId, { pos: Vec2; heading: number }> = {
   '09': sampleHoldingRacetrack(HOLD_EXIT_T['09']),
   '27': sampleHoldingRacetrack(HOLD_EXIT_T['27']),
@@ -346,24 +346,31 @@ export function buildApproachWaypoints(runway: RunwayId): {
   exitNode: string;
 } {
   if (runway === '09') {
-    const entry = islandToWorld(-0.2, 0.27);
     const finalStart = islandToWorld(-0.02, 0.27);
     const touchdown = islandToWorld(0.165, 0.27);
     const rolloutEnd = islandToWorld(0.611, 0.27); // exits cleanly at C3
+    // 離場點朝西直線飛出，在島西側外海以大半圓繞一圈（約 U 型），再從西邊對正跑道；
+    // 兩個直角轉角交給大半徑倒圓角（APPROACH_ARC_RADIUS），軌跡是一整條平滑大弧
+    const westX = 60;
+    const slope = (touchdown.y - finalStart.y) / (touchdown.x - finalStart.x);
+    const back = { x: westX, y: finalStart.y + slope * (westX - finalStart.x) }; // 對正線往西延伸到 westX
     return {
-      approach: [{ x: 400, y: 300 }, { x: 240, y: 350 }, entry, finalStart],
+      approach: [{ x: westX, y: HOLD_EXITS['09'].pos.y }, back],
       finalStart,
       touchdown,
       rolloutEnd,
       exitNode: 'C3',
     };
   } else {
-    const entry = islandToWorld(1.2, 0.27);
     const finalStart = islandToWorld(1.02, 0.27);
     const touchdown = islandToWorld(0.833, 0.27);
+    // 離場點朝南直線飛出，正下方碰到對正線延長線處用大半徑圓弧右轉對正（轉彎點離離場點越遠弧越大）
+    const exitX = HOLD_EXITS['27'].pos.x;
+    const slope = (touchdown.y - finalStart.y) / (touchdown.x - finalStart.x);
+    const corner = { x: exitX, y: finalStart.y + slope * (exitX - finalStart.x) };
     const rolloutEnd = islandToWorld(0.389, 0.27); // exits cleanly at C2
     return {
-      approach: [entry, finalStart],
+      approach: [corner],
       finalStart,
       touchdown,
       rolloutEnd,
@@ -374,6 +381,8 @@ export function buildApproachWaypoints(runway: RunwayId): {
 
 /** 進場航線圓弧半徑（px）：大於空中最小轉彎半徑，飛機照限轉彎率飛得過。 */
 export const APPROACH_TURN_RADIUS = 34;
+/** 離場後下降進場用的大圓弧半徑（px）；filletPath 放不下時會自動縮小，所以只是上限。 */
+export const APPROACH_ARC_RADIUS = 110;
 const PATH_STEP = 6;
 
 /**
@@ -441,7 +450,7 @@ export function buildApproachPath(runway: RunwayId): Vec2[] {
   // 在離場點前方補一個沿盤旋切線的點，路徑一開始的方向就和飛機離開盤旋時的航向一致
   const exit = HOLD_EXITS[runway];
   const lead = { x: exit.pos.x + Math.cos(exit.heading) * 40, y: exit.pos.y + Math.sin(exit.heading) * 40 };
-  return filletPath([exit.pos, lead, ...plan.approach, plan.touchdown], APPROACH_TURN_RADIUS);
+  return filletPath([exit.pos, lead, ...plan.approach, plan.touchdown], APPROACH_ARC_RADIUS);
 }
 
 export function distance(a: Vec2, b: Vec2): number {
