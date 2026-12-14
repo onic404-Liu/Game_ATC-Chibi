@@ -250,6 +250,7 @@ function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
   const next = { x: f.pos.x + Math.cos(f.heading) * v * dt, y: f.pos.y + Math.sin(f.heading) * v * dt };
   if (airHardBlocked(ctx, f, next)) {
     f.gspeed = 0;
+    f.holdSec = (f.holdSec ?? 0) + dt; // 互卡計時（呼叫端用「步進前的速度」算 holdSec，被硬性擋住那一格不會累計），超過 8 秒就放行
     return;
   }
   advanceAlongHeading(f.pos, f.heading, v * dt);
