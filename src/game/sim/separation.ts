@@ -453,7 +453,10 @@ export const AIR_HARD_SEP = 20;
 
 /** 這架飛機移到 next 之後，會不會比 AIR_HARD_SEP 更靠近別的空中班機（而且是在靠近中）。 */
 export function airHardBlocked(ctx: SimContext, f: Flight, next: Vec2): boolean {
-  if ((f.holdSec ?? 0) > 8) return false; // 互卡超過 8 秒：寧可慢慢錯開也不要永遠停在空中
+  // 互卡超過 8 秒：寧可慢慢錯開也不要永遠停在空中。先放寬 1.5px（以 18.5px 擦過去），40 秒還擠不開才完全放行
+  const stalled = f.holdSec ?? 0;
+  if (stalled > 40) return false;
+  const hardSep = stalled > 8 ? AIR_HARD_SEP - 1.5 : AIR_HARD_SEP;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;
     // 進場／五邊的飛機有自己的間距規則；重飛機剛離地時跟它們貼得近是正常的，這裡只擋「進場機 vs 盤旋機」與盤旋圈上的互撞
@@ -461,7 +464,7 @@ export function airHardBlocked(ctx: SimContext, f: Flight, next: Vec2): boolean 
     const joining = (p: string): boolean => p === 'HOLDING' || p === 'RADAR_INBOUND'; // 飛入中的新班機也要讓開正在進場的班機
     if ((onFinalLeg(o.phase) && !joining(f.phase)) || (onFinalLeg(f.phase) && !joining(o.phase))) continue;
     const dNext = Math.hypot(o.pos.x - next.x, o.pos.y - next.y);
-    if (dNext >= AIR_HARD_SEP) continue;
+    if (dNext >= hardSep) continue;
     // 已經貼在一起的：只要這一步讓距離變大就放行，否則永遠分不開
     if (dNext < Math.hypot(o.pos.x - f.pos.x, o.pos.y - f.pos.y) - 1e-6) return true;
   }
