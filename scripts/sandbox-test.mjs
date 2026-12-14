@@ -8,13 +8,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = mkdtempSync(join(tmpdir(), 'sandbox-'));
 await build({
-  entryPoints: [join(root, 'src/game/simulation.ts'), join(root, 'src/game/stageSandbox.ts')],
+  entryPoints: [join(root, 'src/game/simulation.ts'), join(root, 'src/game/stageSandbox.ts'), join(root, 'src/game/tuning.ts')],
   bundle: true, format: 'esm', platform: 'node', outdir: out, logLevel: 'error',
 });
 const { AtcSimulation } = await import(pathToFileURL(join(out, 'simulation.js')).href);
 const { STAGE_SANDBOX } = await import(pathToFileURL(join(out, 'stageSandbox.js')).href);
 
-const sim = new AtcSimulation(STAGE_SANDBOX, {}, undefined, 7);
+const { DEFAULT_TUNING } = await import(pathToFileURL(join(out, 'tuning.js')).href);
+// 固定 1 倍基準速度：預設 baseTimeScale 0.35 下 20 分鐘到場班數會太少
+const sim = new AtcSimulation(STAGE_SANDBOX, {}, { ...DEFAULT_TUNING, baseTimeScale: 1 }, 7);
 const seen = new Set();
 const errs = [];
 for (let t = 0; t < 20 * 60 * 20; t++) {
