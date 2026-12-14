@@ -2,6 +2,9 @@
 import { distance, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
+import { SANDBOX_ARRIVAL_INTERVAL_SEC } from '../stageSandbox';
+import { nextRandom } from './rng';
+import { AirlineCode, AircraftModel } from '../types';
 import { scaleSpawns } from '../stageTypes';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -62,6 +65,7 @@ export function processStageScript(ctx: SimContext, dt: number): void {
     }
   }
 
+  if (ctx.stage.endless) processEndlessSpawns(ctx);
   for (const sp of scaleSpawns(ctx.stage.spawns, ctx.tuning.arrivalCountMult)) {
     if (ctx.state.triggeredEvents[sp.id]) continue;
     if (ctx.state.elapsedTime >= sp.atElapsedSec / tempo) {
@@ -69,6 +73,32 @@ export function processStageScript(ctx: SimContext, dt: number): void {
       spawnArrival(ctx, sp);
     }
   }
+}
+
+const SANDBOX_AIRLINES: AirlineCode[] = ['CRN', 'BLU', 'GRN', 'RBW'];
+const SANDBOX_MODELS: AircraftModel[] = ['DH8B', 'B737', 'B737', 'B777'];
+
+/** 無限時關卡：每隔固定間隔隨機生成一班到場班機（用可重現的種子亂數）。 */
+function processEndlessSpawns(ctx: SimContext): void {
+  const interval = SANDBOX_ARRIVAL_INTERVAL_SEC / Math.max(0.1, ctx.tuning.arrivalCountMult);
+  const k = Math.floor(ctx.state.elapsedTime / interval);
+  const key = `endless_${k}`;
+  if (ctx.state.triggeredEvents[key]) return;
+  ctx.state.triggeredEvents[key] = true;
+  const airline = SANDBOX_AIRLINES[Math.floor(nextRandom(ctx) * SANDBOX_AIRLINES.length)];
+  const model = SANDBOX_MODELS[Math.floor(nextRandom(ctx) * SANDBOX_MODELS.length)];
+  const num = 100 + Math.floor(nextRandom(ctx) * 900);
+  const callsign = `${airline}${num}`;
+  if (ctx.state.flights.some((f) => f.callsign === callsign)) return;
+  spawnArrival(ctx, {
+    id: `${key}_${callsign}`,
+    atElapsedSec: ctx.state.elapsedTime,
+    callsign,
+    airline,
+    model,
+    special: 'NONE',
+    radarAngle: nextRandom(ctx) < 0.5 ? -1.5 : 0.4,
+  });
 }
 
 export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
