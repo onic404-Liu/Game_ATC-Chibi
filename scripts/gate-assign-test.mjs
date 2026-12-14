@@ -35,7 +35,7 @@ const violations = [];
 const fail = (m) => violations.length < 100 && !violations.includes(m) && violations.push(m);
 const newSim = (seed, extra = {}) => {
   Math.random = mulberry32(seed * 7919 + 13);
-  return new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, ...extra });
+  return new sim.AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 900, baseTimeScale: 1, ...extra });
 };
 const cmd = (s, f, prefix) => { s.selectFlight(f.id); return s.getContextCommands(f).find((c) => c.label.startsWith(prefix)); };
 const clearLand = (s, f) => { const c = cmd(s, f, '進場'); if (c?.enabled) { c.onExecute(); return true; } return false; };

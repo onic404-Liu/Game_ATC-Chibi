@@ -25,7 +25,7 @@ const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
 const DT = 1 / 20;
 
 function mk(over = {}) {
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 9999, ...over });
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, stageDurationSec: 9999, baseTimeScale: 1, ...over });
   s.state.flights = s.state.flights.filter((f) => false); // 清空初始班機
   return s;
 }
