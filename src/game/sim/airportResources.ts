@@ -62,7 +62,7 @@ export function assignGate(ctx: SimContext, flightId: string, gateId: GateId): v
         text: `[${f.callsign}] 復誦：${after}${viaZh}滑行至 ${gateId}。`,
         spoken: `${after ? 'After landing, ' : ''}taxi to gate ${gateNo}${viaEn}, ${cs}.`,
       },
-      tone: colorMatched ? 'success' : 'info',
+      tone: 'info',
     },
     {
       flightId: f.id,
@@ -87,7 +87,7 @@ export function assignGate(ctx: SimContext, flightId: string, gateId: GateId): v
           f.waitTimer = 0;
           f.statusText = `滑行前往 ${gateId}`;
         }
-        return `${f.callsign} ${f.phase === 'TAXI_IN' || f.phase === 'LANDING_ROLL' ? '' : '落地後'}滑往 ${gateId}${colorMatched ? '（同色門）' : ''}`;
+        return `${f.callsign} ${f.phase === 'TAXI_IN' || f.phase === 'LANDING_ROLL' ? '' : '落地後'}滑往 ${gateId}`;
       },
     }
   );

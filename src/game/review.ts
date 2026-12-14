@@ -56,7 +56,7 @@ export function buildReview(state: GameState): Review {
     ? STRESS_INFO[worstSource].advice
     : state.report.tailwindOps > 0
     ? '看風向牌，選逆風跑道起降可多拿加分並累積連段；順風起飛還可能中止、降落可能被迫重飛。'
-    : '全部準點！試著用逆風跑道與同色門配對，把連段與附加分拚高。';
+    : '全部準點！試著用逆風跑道起降，把連段與附加分拚高。';
 
   return {
     total: pun.total,

@@ -91,7 +91,6 @@ export class Tutorial {
   private lastBody = '';
   private lastHint = '';
   private chosenRunway: RunwayId | null = null;
-  private chosenGate: string | null = null;
 
   constructor(private readonly d: TutorialDeps) {
     this.steps = this.buildSteps();
@@ -145,7 +144,6 @@ export class Tutorial {
     this.d.restartStage();
     this.d.sim.setupPracticeScenario();
     this.chosenRunway = null;
-    this.chosenGate = null;
     this.index = -1;
     this.d.shell.classList.add('tutorial-on');
     this.overlay.hidden = false;
@@ -411,13 +409,12 @@ export class Tutorial {
         title: '指定停機門',
         targets: () => [document.getElementById('flight-menu'), document.getElementById('gates-row')],
         body: () =>
-          'BLU205 已經脫離跑道，停在滑行道等你指示——資料條寫著「等你指定機門」。\n四個機門有顏色也有形狀（G1●金、G2▲藍、G3■綠、G4◆紅）。選跟自己航空公司同色的門：整備時間減半、分數雙倍。BLU 是藍色，G2▲ 就是它的同色門。\n把滑鼠停在選項上，地圖會預覽滑行路線。\n路線也能自己改：地圖上路線的分岔處有小圓點，點一下就換走另一條滑行道（走機坪 B 道比較慢、但可以避開 A 道的排隊）。',
-        hint: () => (this.selectedIs(ARRIVAL_ID) ? '👉 按「滑行至 G2▲」（或任選一個門）' : '👉 先選取 BLU205'),
+          'BLU205 已經脫離跑道，停在滑行道等你指示——資料條寫著「等你指定機門」。\n四個機門有顏色也有形狀（G1●金、G2▲藍、G3■綠、G4◆紅）。選哪個門有什麼差別？自己試試看、留意整備時間與得分的變化。\n把滑鼠停在選項上，地圖會預覽滑行路線。\n路線也能自己改：地圖上路線的分岔處有小圓點，點一下就換走另一條滑行道（走機坪 B 道比較慢、但可以避開 A 道的排隊）。',
+        hint: () => (this.selectedIs(ARRIVAL_ID) ? '👉 任選一個「滑行至 Gx」' : '👉 先選取 BLU205'),
         done: () => {
           const f = arrival();
           if (!f) return true;
           if (f.assignedGate) {
-            this.chosenGate = f.assignedGate;
             return true;
           }
           return false;
@@ -427,9 +424,7 @@ export class Tutorial {
         title: '換起飛：選 RBW301',
         targets: () => [this.stripOf(DEPARTURE_ID), this.planeSpot(DEPARTURE_ID)],
         body: () =>
-          `${
-            this.chosenGate === 'G2' ? '同色門，拿到雙倍分！' : '已排定機門。'
-          }它會自己沿滑行道過去，整備完成後會變成「待推」，等你許可後推出發。\n現在看 RBW301：它早就在 RWY 09 的等待線排隊。資料條寫「跑道淨空，等你核准起飛」就代表可以放行；如果寫「等跑道淨空」，表示有飛機在跑道上，要等。`,
+          `已排定機門。它會自己沿滑行道過去，整備完成後會變成「待推」，等你許可後推出發。\n現在看 RBW301：它早就在 RWY 09 的等待線排隊。資料條寫「跑道淨空，等你核准起飛」就代表可以放行；如果寫「等跑道淨空」，表示有飛機在跑道上，要等。`,
         hint: () => '👉 請選取 RBW301',
         done: () => this.selectedIs(DEPARTURE_ID) || !departure(),
       },
@@ -453,7 +448,7 @@ export class Tutorial {
       {
         title: '練習完成！',
         body: () =>
-          '今天學會的流程：\n① 看風向牌，選逆風跑道\n② 選飛機 → 核准進場（是預約，繞到旗子才離場）\n③ 落地後指定機門（同色門最划算）\n④ 整備完成後後推 → 到等待線 → 核准起飛\n不知道該做什麼時，看資料條的「下一步」，綠色的「👉 輪到你」就是要你動手。\n要正式開始了，加油！',
+          '今天學會的流程：\n① 看風向牌，選逆風跑道\n② 選飛機 → 核准進場（是預約，繞到旗子才離場）\n③ 落地後指定機門（哪個門比較好，自己去發現）\n④ 整備完成後後推 → 到等待線 → 核准起飛\n不知道該做什麼時，看資料條的「下一步」，綠色的「👉 輪到你」就是要你動手。\n要正式開始了，加油！',
         nextLabel: '開始正式管制',
       },
     ];

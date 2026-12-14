@@ -52,7 +52,7 @@ const EVENTS: StageScriptEvent[] = [
     atElapsedSec: 141,
     kind: 'WAVE_BANNER',
     catMood: 'happy',
-    catMessage: '最終尖峰！金色「CRN888 VIP 專機」登場，停進金色 G1 停機坪可拿超狂雙倍分數！',
+    catMessage: '最終尖峰！金色「CRN888 VIP 專機」登場，小心安排它的降落與機門！',
     radioText: '[APP] CRN888 VIP 專機進入區域雷達，請求優先進場！',
     spokenText: 'Crown 888 VIP inbound, requesting approach.',
   },
