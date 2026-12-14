@@ -13,7 +13,7 @@ import { gateRouteFor, GateRoute } from '../game/sim/gateRoute';
 import { ForkPoint, forkPoints, rerouteAtFork, routeLanes, routeSeconds, trafficOnRoute } from '../game/sim/routeEdit';
 import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
 import { assets, AssetKey } from './assets';
-import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
+import { drawAirfield, drawBackdrop, drawIsland, drawLandClouds, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
 import { BODY_FRAMES, Expression, PlaneSpriteAtlas } from './planeSprites';
 
 const HOLDING_PREVIEW = getHoldingPreviewPoints(52);
@@ -143,6 +143,7 @@ export class IslandCanvasRenderer {
     drawAirfield(ctx, state, nowSec);
     drawTerminal(ctx, state, nowSec);
     drawTowersAndFlora(ctx, nowSec);
+    drawLandClouds(ctx);
 
     // 3. Holding Racetrack & Selected Flight Preview Path
     this.drawHoldingPattern(ctx, nowSec);

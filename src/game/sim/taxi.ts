@@ -30,6 +30,8 @@ import {
 const TURN_AROUND_AFTER_SEC = 2;
 /** 互等超過這麼久才算死鎖（讓正常的禮讓有時間自己解開）。 */
 const DEADLOCK_AFTER_SEC = 4;
+/** 目標方向和機頭差超過這個角度（近乎掉頭）就先原地轉過來再走：飛機只沿機頭前進，邊走邊掉頭會畫出大弧、開出道路外。 */
+const PIVOT_ERR = 2.3;
 
 /** 退回剛經過的節點、改走另一條不經過原下一節點的路；回傳新路線，沒有可退的路就回傳 null。 */
 function retreatPath(f: Flight): string[] | null {
@@ -105,6 +107,7 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
     if (a && b) toEnd += distance(a.pos, b.pos);
   }
   want = Math.min(want, Math.max(4, Math.sqrt(2 * 0.4 * TAXI_DECEL * toEnd)));
+  if (err > PIVOT_ERR) want = 0;
   const { allowed: room, blocker } = groundBlockage(ctx, f, Infinity); // 到前車間距邊界還有多遠、是誰擋著
   f.groundBlockerId = blocker?.id ?? null;
   const vcap = Number.isFinite(room) ? Math.sqrt(2 * TAXI_DECEL * Math.max(0, room)) : Infinity;
