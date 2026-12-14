@@ -112,6 +112,8 @@ export interface Flight {
   turnaroundTotal: number;
   isColorMatched: boolean;
   isHoldingGround: boolean;
+  /** 這一格把地面前進距離壓得最小的班機 id（死鎖偵測用；沒人擋＝未設或 null）。 */
+  groundBlockerId?: string | null;
   statusText: string;
   hasRequestedAlert: boolean;
   /** 順風起飛：滾行進度（0~1）到這裡就中止起飛；沒有值＝這次起飛正常。 */
