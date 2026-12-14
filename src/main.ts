@@ -9,6 +9,7 @@ import { DEV_MODE, stageFromUrl } from './devMode';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES } from './game/stages';
+import { STAGE_SANDBOX } from './game/stageSandbox';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
 import { showResultDialog } from './ui/resultDialog';
@@ -495,7 +496,7 @@ function syncDomHud(): void {
   const st = sim.state;
 
   // Always update crisp clock / score / stress numbers
-  hudTimer.textContent = formatTime(st.stageTimeRemaining);
+  hudTimer.textContent = sim.stage.endless ? `∞ ${formatTime(st.elapsedTime)}` : formatTime(st.stageTimeRemaining);
   const pun = computePunctuality(st);
   hudScore.textContent = `${pun.onTime} / ${pun.total}`;
   hudCombo.textContent = `連段 x${st.combo} · ${st.score.toLocaleString()}分`;
@@ -758,6 +759,9 @@ function frame(now: number): void {
 // 標題畫面／選關：選了關才開始計時。網址 ?stage=N 直接開始該關（測試、分享連結用）。
 const hudStageLabel = document.getElementById('hud-stage-label') as HTMLElement;
 
+const btnExitSandbox = document.getElementById('btn-exit-sandbox') as HTMLButtonElement;
+btnExitSandbox.addEventListener('click', () => goToStageSelect());
+
 function startStage(stage: StageDef): void {
   sim.setStage(stage);
   stressFeedback.clear();
@@ -765,6 +769,7 @@ function startStage(stage: StageDef): void {
   resultShown = false;
   lastUiFingerprint = '';
   hudStageLabel.textContent = stage.title.toUpperCase();
+  btnExitSandbox.hidden = !stage.endless;
   titleScreen.hide();
   syncDomHud();
   if (stage.id === STAGES[0].id && shouldAutoStartTutorial()) tutorial.start();
@@ -791,7 +796,7 @@ const titleScreen = new TitleScreen({
 });
 
 const urlStage = stageFromUrl();
-const urlStageDef = urlStage !== null ? STAGES.find((x) => x.id === urlStage) : undefined;
+const urlStageDef = urlStage !== null ? [...STAGES, STAGE_SANDBOX].find((x) => x.id === urlStage) : undefined;
 syncDomHud();
 if (urlStageDef) startStage(urlStageDef);
 else titleScreen.showHome();

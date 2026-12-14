@@ -1,5 +1,6 @@
 // 標題畫面與選關畫面。只負責畫面與按鈕，進入關卡由 main.ts 決定怎麼做。
 import { isStageUnlocked, loadProgress, STAGES } from '../game/stages';
+import { STAGE_SANDBOX } from '../game/stageSandbox';
 import type { StageDef } from '../game/stage1';
 
 export interface TitleScreenDeps {
@@ -48,8 +49,8 @@ export class TitleScreen {
   private renderCards(): void {
     const progress = loadProgress();
     this.cards.textContent = '';
-    for (const stage of STAGES) {
-      const unlocked = isStageUnlocked(stage, progress, this.d.unlockAll);
+    for (const stage of [...STAGES, STAGE_SANDBOX]) {
+      const unlocked = stage.endless || isStageUnlocked(stage, progress, this.d.unlockAll);
       const rec = progress[stage.id];
       const card = document.createElement('button');
       card.type = 'button';
@@ -58,7 +59,7 @@ export class TitleScreen {
 
       const num = document.createElement('span');
       num.className = 'stage-card-num';
-      num.textContent = unlocked ? String(stage.id) : '🔒';
+      num.textContent = stage.endless ? '∞' : unlocked ? String(stage.id) : '🔒';
       const title = document.createElement('strong');
       title.className = 'stage-card-title';
       title.textContent = stage.title;
@@ -74,7 +75,7 @@ export class TitleScreen {
       }
       const best = document.createElement('div');
       best.className = 'stage-card-best';
-      best.textContent = rec ? `最佳準點評等 ${rec.rank}` : unlocked ? '尚未通關' : '';
+      best.textContent = stage.endless ? '不計成績' : rec ? `最佳準點評等 ${rec.rank}` : unlocked ? '尚未通關' : '';
 
       card.append(num, title, blurb, tags, best);
       card.addEventListener('click', () => this.d.onStartStage(stage));

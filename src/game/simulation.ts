@@ -44,7 +44,8 @@ export class AtcSimulation implements SimContext {
   private freshState(): GameState {
     const state = createFreshState(this.tuning, this.nextSeed());
     // 調校面板沒動過時間長度，就用關卡自己的長度
-    if (this.tuning.stageDurationSec === DEFAULT_TUNING.stageDurationSec) state.stageTimeRemaining = this.stage.duration;
+    if (this.stage.endless) state.stageTimeRemaining = Infinity;
+    else if (this.tuning.stageDurationSec === DEFAULT_TUNING.stageDurationSec) state.stageTimeRemaining = this.stage.duration;
     for (const g of this.stage.closedGates ?? []) state.gates[g].closed = true;
     return state;
   }
@@ -137,7 +138,7 @@ export class AtcSimulation implements SimContext {
 
     // 6. 時間到就結算。壓力只是畫面提示，滿了也不會失敗；成績看準點率（見 punctuality.ts）
     for (const f of this.state.flights) this.state.report.seenFlights[f.id] = true;
-    if (this.state.stageTimeRemaining <= 0) {
+    if (!this.stage.endless && this.state.stageTimeRemaining <= 0) {
       this.state.isVictory = true;
       setCat(this, 'victory', '太棒了！你成功守護了海島機場的每一趟航程！', 999);
       emitSound(this, 'victory');
