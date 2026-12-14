@@ -9,6 +9,7 @@ import { DEV_MODE, stageFromUrl } from './devMode';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES } from './game/stages';
+import { STAGE_SANDBOX } from './game/stageSandbox';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
 import { showResultDialog } from './ui/resultDialog';
@@ -95,6 +96,7 @@ const commandGrid = document.getElementById('command-grid') as HTMLDivElement;
 const flightMenu = new FlightMenu(document.getElementById('flight-menu') as HTMLElement);
 
 const btnRestart = document.getElementById('btn-restart') as HTMLButtonElement;
+const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
@@ -325,6 +327,11 @@ const handleSpeedCycle = () => {
   sim.cycleSimSpeed();
   lastUiFingerprint = '';
 };
+btnPause.addEventListener('click', () => {
+  if (tutorial.active || titleScreen.visible) return;
+  sim.togglePause();
+  lastUiFingerprint = '';
+});
 btnSpeed.addEventListener('click', handleSpeedCycle);
 btnFast.addEventListener('click', handleSpeedCycle);
 
@@ -400,7 +407,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (e.code === 'Space' && !e.repeat && !tutorial.active && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    sim.togglePause();
+    lastUiFingerprint = '';
+  } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     sound.play('click');
     const open = tuningPanel?.toggle() ?? false;
@@ -413,6 +424,11 @@ window.addEventListener('keydown', (e) => {
       lastUiFingerprint = '';
     }
   }
+});
+
+// 空白鍵放開時瀏覽器會對聚焦中的按鈕觸發 click，會與上面的切換重複，所以擋掉
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 });
 
 function formatTime(sec: number): string {
@@ -495,7 +511,7 @@ function syncDomHud(): void {
   const st = sim.state;
 
   // Always update crisp clock / score / stress numbers
-  hudTimer.textContent = formatTime(st.stageTimeRemaining);
+  hudTimer.textContent = sim.stage.endless ? `∞ ${formatTime(st.elapsedTime)}` : formatTime(st.stageTimeRemaining);
   const pun = computePunctuality(st);
   hudScore.textContent = `${pun.onTime} / ${pun.total}`;
   hudCombo.textContent = `連段 x${st.combo} · ${st.score.toLocaleString()}分`;
@@ -518,6 +534,10 @@ function syncDomHud(): void {
   const speedTxt = `${Number(effSpeed.toFixed(2))}x`;
   badgeSpeed.textContent = speedTxt;
   badgeFast.textContent = speedTxt;
+  btnPause.classList.toggle('show-play', st.isPaused);
+  btnPause.classList.toggle('is-active', st.isPaused);
+  btnPause.setAttribute('aria-pressed', String(st.isPaused));
+  btnPause.title = st.isPaused ? '繼續 (空白鍵)' : '暫停 (空白鍵)';
   const isSpeedCustom = Math.abs(effSpeed - 1) > 0.01;
   btnSpeed.classList.toggle('is-active', isSpeedCustom);
   btnFast.classList.toggle('is-active', isSpeedCustom);
@@ -758,6 +778,9 @@ function frame(now: number): void {
 // 標題畫面／選關：選了關才開始計時。網址 ?stage=N 直接開始該關（測試、分享連結用）。
 const hudStageLabel = document.getElementById('hud-stage-label') as HTMLElement;
 
+const btnExitSandbox = document.getElementById('btn-exit-sandbox') as HTMLButtonElement;
+btnExitSandbox.addEventListener('click', () => goToStageSelect());
+
 function startStage(stage: StageDef): void {
   sim.setStage(stage);
   stressFeedback.clear();
@@ -765,6 +788,7 @@ function startStage(stage: StageDef): void {
   resultShown = false;
   lastUiFingerprint = '';
   hudStageLabel.textContent = stage.title.toUpperCase();
+  btnExitSandbox.hidden = !stage.endless;
   titleScreen.hide();
   syncDomHud();
   if (stage.id === STAGES[0].id && shouldAutoStartTutorial()) tutorial.start();
@@ -791,7 +815,7 @@ const titleScreen = new TitleScreen({
 });
 
 const urlStage = stageFromUrl();
-const urlStageDef = urlStage !== null ? STAGES.find((x) => x.id === urlStage) : undefined;
+const urlStageDef = urlStage !== null ? [...STAGES, STAGE_SANDBOX].find((x) => x.id === urlStage) : undefined;
 syncDomHud();
 if (urlStageDef) startStage(urlStageDef);
 else titleScreen.showHome();

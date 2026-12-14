@@ -1,7 +1,10 @@
 // 關卡腳本：風向轉變、雷雨雲事件與班機生成。
-import { distance, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
+import { distance, holdEntryStart, holdBottomParamAtX, holdTopParamAtX, islandToWorld, sampleHoldingRacetrack } from '../map';
 import { Flight } from '../types';
 import { SpawnSpec } from '../stage1';
+import { SANDBOX_ARRIVAL_INTERVAL_SEC } from '../stageSandbox';
+import { nextRandom } from './rng';
+import { AirlineCode, AircraftModel } from '../types';
 import { scaleSpawns } from '../stageTypes';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
@@ -62,6 +65,7 @@ export function processStageScript(ctx: SimContext, dt: number): void {
     }
   }
 
+  if (ctx.stage.endless) processEndlessSpawns(ctx);
   for (const sp of scaleSpawns(ctx.stage.spawns, ctx.tuning.arrivalCountMult)) {
     if (ctx.state.triggeredEvents[sp.id]) continue;
     if (ctx.state.elapsedTime >= sp.atElapsedSec / tempo) {
@@ -71,11 +75,39 @@ export function processStageScript(ctx: SimContext, dt: number): void {
   }
 }
 
+const SANDBOX_AIRLINES: AirlineCode[] = ['CRN', 'BLU', 'GRN', 'RBW'];
+const SANDBOX_MODELS: AircraftModel[] = ['DH8B', 'B737', 'B737', 'B777'];
+
+/** 無限時關卡：每隔固定間隔隨機生成一班到場班機（用可重現的種子亂數）。 */
+function processEndlessSpawns(ctx: SimContext): void {
+  const interval = SANDBOX_ARRIVAL_INTERVAL_SEC / Math.max(0.1, ctx.tuning.arrivalCountMult);
+  const k = Math.floor(ctx.state.elapsedTime / interval);
+  const key = `endless_${k}`;
+  if (ctx.state.triggeredEvents[key]) return;
+  ctx.state.triggeredEvents[key] = true;
+  const airline = SANDBOX_AIRLINES[Math.floor(nextRandom(ctx) * SANDBOX_AIRLINES.length)];
+  const model = SANDBOX_MODELS[Math.floor(nextRandom(ctx) * SANDBOX_MODELS.length)];
+  const num = 100 + Math.floor(nextRandom(ctx) * 900);
+  const callsign = `${airline}${num}`;
+  if (ctx.state.flights.some((f) => f.callsign === callsign)) return;
+  spawnArrival(ctx, {
+    id: `${key}_${callsign}`,
+    atElapsedSec: ctx.state.elapsedTime,
+    callsign,
+    airline,
+    model,
+    special: 'NONE',
+    radarAngle: nextRandom(ctx) < 0.5 ? -1.5 : 0.4,
+  });
+}
+
 export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
   // 新班機從螢幕外飛進來：雷達角度偏西從左邊進、偏東從右邊進，一路飛到盤旋跑道上的空位併入
   const fromLeft = sp.radarAngle < 0.1;
-  const startPos = fromLeft ? { x: -70, y: 136 } : { x: 1270, y: 226 };
-  const mergeT = fromLeft ? holdTopParamAtX(260) : holdBottomParamAtX(820);
+  // 直接從盤旋跑道左端／右端外側併入：進入線與航道直線段同高、同向（左進＝上邊朝東、右進＝下邊朝西），
+  // 在直線段起點就切入，不會橫越盤旋區中間（離場點一帶）。
+  const startPos = holdEntryStart(fromLeft);
+  const mergeT = fromLeft ? holdTopParamAtX(-Infinity) : holdBottomParamAtX(Infinity);
   const etaSec = Math.ceil(distance(startPos, sampleHoldingRacetrack(mergeT).pos) / ctx.tuning.inboundSpeed);
   const spec = getModelLiveSpec(ctx.tuning, sp.model);
   const flight: Flight = {

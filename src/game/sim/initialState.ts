@@ -142,7 +142,7 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     pendingCommands: [],
     radioAge: 0,
     catMood: 'normal',
-    catMessage: '海風穩定 090°！空域淨空，機門有飛機在整備。班機從螢幕外飛進來時，優先讓同色客機停進對應機門拿雙倍分！',
+    catMessage: '海風穩定 090°！空域淨空，機門有飛機在整備。班機從螢幕外飛進來時，注意風向，把班機一架一架安全帶進來！',
     catMessageTimer: 8 * tuning.catMessageDurationMult,
     stats: {
       landings: 0,

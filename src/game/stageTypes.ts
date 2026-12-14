@@ -32,6 +32,8 @@ export interface StageDef {
   mechanics: string[];
   /** 本關關閉（維修中）的機門。 */
   closedGates?: GateId[];
+  /** 無限時練習關：沒有時間限制、不結算，班機持續到場（間隔受「到場班機數量倍率」調整）。 */
+  endless?: boolean;
   duration: number;
   spawns: SpawnSpec[];
   events: StageScriptEvent[];

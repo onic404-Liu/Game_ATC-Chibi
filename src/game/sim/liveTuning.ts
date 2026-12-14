@@ -8,7 +8,7 @@ export function applyTuningChange(ctx: SimContext, next: GameTuning): void {
   const prev = ctx.tuning;
   ctx.tuning = { ...next };
 
-  if (next.stageDurationSec !== prev.stageDurationSec) {
+  if (!ctx.stage.endless && next.stageDurationSec !== prev.stageDurationSec) {
     ctx.state.stageTimeRemaining = Math.max(
       0,
       Math.min(next.stageDurationSec, ctx.state.stageTimeRemaining + (next.stageDurationSec - prev.stageDurationSec))

@@ -1,5 +1,5 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
-import { buildApproachPath, buildApproachWaypoints, distance, HOLD_EXITS, RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack, sampleOuterLane } from '../map';
+import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, HOLD_EXITS, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
@@ -202,6 +202,8 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 /** 重飛／飛入併回盤旋時的最小轉彎半徑（px）：比一般空中轉彎大，弧線才平緩。 */
 const MERGE_TURN_RADIUS = 55;
 const MERGE_CHASE_PX = 110;
+/** 新班機從螢幕外飛入時，併入點在航道起點等著，貼近到這個距離才跟著盤旋前進，這樣在航道端點就併入，不會一路追到盤旋區中段。 */
+const ENTRY_CHASE_PX = 35;
 
 /** 併回盤旋的位置：盤旋圈有空位就是跑道上的點，沒空位就沿外側備用航道繞。 */
 /** 併入點只在預定位置前方這一段找空位：太遠的空位在盤旋圈另一側（逆向），飛過去要掉頭穿過盤旋航道。找不到就先沿外圈繞。 */
@@ -237,7 +239,7 @@ function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
 
 function holdMergeTarget(ctx: SimContext, f: Flight): { pos: Vec2; heading: number; onOval: boolean } {
   const slot = findFreeHoldingAngle(ctx, f, f.holdingAngle, f.phaseTimer > 15 ? 1.2 : 1.6, MERGE_WINDOW_PX + f.phaseTimer * 60);
-  if (slot !== null && !slotAheadOfMe(f, slot)) {
+  if (slot !== null && (!slotAheadOfMe(f, slot))) {
     f.holdingAngle = slot;
     return { ...sampleHoldingRacetrack(slot), onOval: true };
   }
@@ -253,7 +255,7 @@ function flyTowardHold(ctx: SimContext, f: Flight, env: PhaseEnv, cruise: number
   const { dt } = env;
   f.phaseTimer += dt;
   // 併入點先停在盤旋跑道上等著，飛機接近（約 MERGE_CHASE_PX）後才跟著盤旋的班機一起前進，從後方平順追上
-  if (distance(f.pos, sampleHoldingRacetrack(f.holdingAngle).pos) < MERGE_CHASE_PX) {
+  if (distance(f.pos, sampleHoldingRacetrack(f.holdingAngle).pos) < (f.phase === 'RADAR_INBOUND' ? ENTRY_CHASE_PX : MERGE_CHASE_PX)) {
     f.holdingAngle = (f.holdingAngle + (dt * ctx.tuning.holdingSpeedPx) / HOLD_LAP_PX) % 1;
   }
   const merge = holdMergeTarget(ctx, f);
@@ -312,8 +314,9 @@ export function stepClimbOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   // 離地速度平順降到爬升速度；機頭朝爬升方向（原本往上飄的 22px/s 併進航向）
   const v = approachSpeed(f.gspeed ?? climbSpeed, climbSpeed, AIR_ACCEL, 70, dt);
   f.gspeed = v;
-  const runwayH = f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27;
-  const want = Math.atan2(Math.sin(runwayH) * climbSpeed - 22, Math.cos(runwayH) * climbSpeed);
+  // 朝固定離場點飛（航線在盤旋區下方，見 CLIMB_OUT_TARGET），不再邊飛邊往上爬進盤旋區
+  const target = CLIMB_OUT_TARGET[f.assignedRunway ?? '09'];
+  const want = Math.atan2(target.y - f.pos.y, target.x - f.pos.x);
   f.heading = turnToward(f.heading, want, 1.2, dt);
   advanceAlongHeading(f.pos, f.heading, v * dt);
   f.altitude = Math.min(1.2, f.altitude + dt * 0.45);
