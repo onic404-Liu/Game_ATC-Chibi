@@ -61,7 +61,7 @@ const realRandom = Math.random;
 
 function makeSim(seed, windDeg, windKt, tuning = {}) {
   Math.random = mulberry32(seed * 31 + 7); // 只影響煙霧、眨眼等外觀，不影響機率判定
-  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, ...tuning }, seed);
+  const s = new AtcSimulation(STAGE_1, {}, { ...DEFAULT_TUNING, baseTimeScale: 1, ...tuning }, seed);
   s.setupPracticeScenario(); // 正式開局沒有盤旋班機與跑道頭待命機，測試用練習盤面補上
   setWind(s, windDeg, windKt);
   return s;
@@ -103,7 +103,7 @@ function runUntil(s, pred, maxSec = 120, dt = 0.05) {
 
   // 整關跑一次（不下任何指令）：推薦跑道每一格都必須跟著實際風向走，並記錄轉風時間線
   Math.random = mulberry32(5);
-  const s = new AtcSimulation(STAGE_3, {}, { ...DEFAULT_TUNING }, 1);
+  const s = new AtcSimulation(STAGE_3, {}, { ...DEFAULT_TUNING, baseTimeScale: 1 }, 1);
   let prevRec = s.state.wind.recommendedRunway;
   const timeline = [];
   let badTick = 0;
@@ -287,7 +287,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   s.selectFlight(h.id);
   s.getContextCommands(h)[0].onExecute(); // 預約 RWY 09（順風 12 節，尚未封鎖）
   ok(h.pendingRunway === '09', '應已預約 RWY 09');
-  s.state.wind.targetKt = 20;
+  setWind(s, 270, 20); // 立刻變強：避免機師剛好已到離場點先放行的時序競賽
   runUntil(s, () => h.pendingRunway === null || h.phase !== 'HOLDING', 90);
   ok(h.phase === 'HOLDING' && h.pendingRunway === null, `預約的跑道被鎖後應取消預約並繼續盤旋（phase=${h.phase}）`);
   ok(s.state.radioLog.some((m) => m.text.includes('取消進場許可')), '應通報取消進場許可');

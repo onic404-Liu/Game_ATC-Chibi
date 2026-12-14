@@ -103,7 +103,7 @@ export interface GameTuning {
 
 export const DEFAULT_TUNING: Readonly<GameTuning> = {
   // 1. Speed & Tempo
-  baseTimeScale: 1.0,
+  baseTimeScale: 0.35,
   speedPreset2: 2.0,
   speedPreset3: 3.0,
   waveTempoMult: 1.0,
@@ -111,20 +111,20 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   stageDurationSec: 210,
 
   // 2. Airborne Flight & Takeoff/Landing Acceleration
-  holdingSpeedPx: 34,
-  inboundSpeed: 36,
+  holdingSpeedPx: 38,
+  inboundSpeed: 82,
   sosHoldingSpeedMult: 1.3,
-  approachSpeed: 26,
+  approachSpeed: 30,
   climbOutSpeed: 50,
-  goAroundSpeed: 36,
-  speedCmdFastMult: 1.08,
-  speedCmdSlowMult: 0.45,
-  airTurnRate: 1.5,
-  takeoffRollSpeedMult: 0.35,
-  takeoffAccelPower: 3.6,
-  takeoffLiftoffAt: 0.88,
+  goAroundSpeed: 40,
+  speedCmdFastMult: 1.5,
+  speedCmdSlowMult: 0.54,
+  airTurnRate: 3.9,
+  takeoffRollSpeedMult: 0.65,
+  takeoffAccelPower: 2.7,
+  takeoffLiftoffAt: 0.4,
   landingRollSpeedMult: 0.55,
-  landingDecelPower: 1.4,
+  landingDecelPower: 2.4,
 
   // 3. Aircraft Models (Small / Medium / Large)
   dh8bAirSpeedMult: 0.78,
@@ -146,11 +146,11 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   b777VisualScale: 1.18,
 
   // 4. Ground Taxi & Operations
-  taxiSpeed: 85,
-  groundTurnRate: 10,
-  pushbackSec: 1.4,
+  taxiSpeed: 26,
+  groundTurnRate: 6,
+  pushbackSec: 3,
   groundYieldDistPx: 48,
-  colorMatchTurnaroundMult: 0.5,
+  colorMatchTurnaroundMult: 0.85,
 
   // 5. Messages & Prompts Persistence
   catMessageDurationMult: 1.0,
@@ -158,7 +158,7 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   popupRiseSpeed: 26,
   radioHoldSec: 8.0,
   planeMoodSec: 3.5,
-  radioSpeechRate: 1.0,
+  radioSpeechRate: 1.12,
   radioCooldownSec: 2.4,
   messagesUseRealTime: false,
 
