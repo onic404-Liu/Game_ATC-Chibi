@@ -172,9 +172,10 @@ for (let seed = seedLo; seed <= seedHi; seed++) {
     }
     stats.ticks++;
     const now = s.state.elapsedTime;
-    if (process.env.TAXI_DUMP && t % 20 === 0) {
+    if (process.env.TAXI_DUMP && (t % 20 === 0 || (process.env.TAXI_FINE && now >= +process.env.TAXI_FINE.split('-')[0] && now <= +process.env.TAXI_FINE.split('-')[1] && t % 4 === 0))) {
       (globalThis.__hist ??= []).push(`t=${now.toFixed(0)} ` + s.state.flights.filter((x) => GROUND.has(x.phase)).map((o) => `${o.callsign}[${o.phase[5] ?? o.phase[0]}${o.isHoldingGround ? 'H' : ''} ${o.currentTaxiNode}>${o.taxiPath.slice(0, 3).join('>')} ${o.pos.x.toFixed(0)},${o.pos.y.toFixed(0)} v${(o.gspeed ?? 0).toFixed(0)} by=${o.groundBlockerId ?? '-'}]`).join(' | '));
       if (globalThis.__hist.length > 14) globalThis.__hist.shift();
+      if (globalThis.__dumped2 && (globalThis.__after = (globalThis.__after ?? 0) + 1) < 25) console.log(globalThis.__hist.at(-1));
     }
     const g = s.state.flights.filter((f) => GROUND.has(f.phase));
     for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
@@ -208,7 +209,7 @@ for (let seed = seedLo; seed <= seedHi; seed++) {
         stats.maxStuck = Math.max(stats.maxStuck, v);
         if (process.env.TAXI_DUMP && v > (f.phase === 'TAXI_OUT' ? 120 : 60) && !globalThis.__dumped) {
           globalThis.__dumped = true;
-          for (const o of s.state.flights.filter((x) => GROUND.has(x.phase))) console.log(`${tag} t=${now.toFixed(0)} ${o.callsign} ${o.id} ${o.phase} hold=${o.isHoldingGround} at ${o.currentTaxiNode} next=${o.taxiPath.join('>')} pos=${o.pos.x.toFixed(0)},${o.pos.y.toFixed(0)} gate=${o.assignedGate} gv=${(o.gspeed??0).toFixed(1)}`);
+          for (const o of s.state.flights.filter((x) => GROUND.has(x.phase))) console.log(`${tag} t=${now.toFixed(0)} ${o.callsign} ${o.id} ${o.phase} hold=${o.isHoldingGround} at ${o.currentTaxiNode} next=${o.taxiPath.join('>')} pos=${o.pos.x.toFixed(0)},${o.pos.y.toFixed(0)} gate=${o.assignedGate} gv=${(o.gspeed??0).toFixed(1)} by=${o.groundBlockerId}`);
         }
         if (v > (f.phase === 'TAXI_OUT' ? 120 : 60)) fail(`${tag} ${f.callsign} 地面卡住超過 ${f.phase === 'TAXI_OUT' ? 120 : 60} 秒（${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`);
       } else stuck.delete(f.id);

@@ -219,6 +219,17 @@ function project(poly: Vec2[], q: Vec2): { s: number; d: number } {
   return best;
 }
 
+/** 對方的行進方向和我的路線在 s 處同向。 */
+function sameDirection(poly: Vec2[], s: number, o: Flight): boolean {
+  const mv = segmentDirAt(poly, s);
+  const next = o.taxiPath[0] ? GROUND_NODES[o.taxiPath[0]] : null;
+  if (!mv || !next) return false;
+  const vx = next.pos.x - o.pos.x;
+  const vy = next.pos.y - o.pos.y;
+  const vl = Math.hypot(vx, vy);
+  return vl > 1e-6 && (mv.x * vx + mv.y * vy) / vl > 0.3;
+}
+
 /** 折線上沿線距離 s 處的行進方向（單位向量）。 */
 function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
   let acc = 0;
@@ -234,6 +245,55 @@ function segmentDirAt(poly: Vec2[], s: number): Vec2 | null {
 /** 地面班機本格最多可前進的距離（px）：前車在自己路線上時，保持 groundYieldDistPx 的間距。 */
 /** 滑入機通常不為離場機讓路，但兩機貼到這個距離以內就一定要停，否則會疊在一起。 */
 const OVERLAP_YIELD_PX = 22;
+
+// ───────── 地面：緊密路口群（C2/TX_G2/WAIT_C2 這類節點間距比機身還小的路口） ─────────
+/** 節點間距在這個距離內的非跑道節點視為同一個路口群。 */
+const JUNCTION_LINK_PX = 32;
+/** 班機離路口群任一節點這麼近就算已經在路口裡。 */
+const JUNCTION_INSIDE_PX = 16;
+/** 讓路的班機要停在離自己下一節點這麼遠的地方（路口群外，留半個機身）。 */
+const JUNCTION_STOP_PX = 34;
+
+const JUNCTION_OF: Record<string, string[]> = (() => {
+  const ids = Object.keys(GROUND_NODES).filter((id) => GROUND_NODES[id].kind !== 'runway' && GROUND_NODES[id].kind !== 'gate');
+  const group = new Map<string, string[]>();
+  for (const id of ids) group.set(id, [id]);
+  for (const a of ids) for (const b of ids) {
+    if (a >= b || distance(GROUND_NODES[a].pos, GROUND_NODES[b].pos) > JUNCTION_LINK_PX) continue;
+    const merged = [...new Set([...group.get(a)!, ...group.get(b)!])];
+    for (const m of merged) group.set(m, merged);
+  }
+  const out: Record<string, string[]> = {};
+  for (const [id, g] of group) if (g.length > 1) out[id] = g;
+  return out;
+})();
+
+function nearestJunctionDist(pos: Vec2, nodes: string[]): number {
+  return Math.min(...nodes.map((id) => distance(pos, GROUND_NODES[id].pos)));
+}
+
+/**
+ * 緊密路口群的先來後到：兩架班機要進同一個路口群時，已經在裡面的先走；都還在外面就比誰離自己的下一節點近，一樣近比讓路優先權。
+ * 幾何式的「誰比較靠近節點」在節點只差幾 px 時會來回翻轉，兩架一起衝進去疊在一起；這裡的先後次序一旦決定就不會翻（後到者停在群外，先到者離開前不動）。
+ * 回傳我必須讓對方時可以前進的距離；不用讓就回傳 null。
+ */
+function junctionRoom(f: Flight, o: Flight): number | null {
+  const next = f.taxiPath[0];
+  const group = next ? JUNCTION_OF[next] : undefined;
+  if (!group) return null;
+  // 剛脫離跑道的班機不能停在跑道上等（跑道被佔著，起飛的班機就出不去，整個滑行道會互相等成死結）
+  if (f.currentTaxiNode && GROUND_NODES[f.currentTaxiNode]?.kind === 'runway') return null;
+  if (nearestJunctionDist(f.pos, group) <= JUNCTION_INSIDE_PX) return null;
+  const onext = o.taxiPath[0];
+  const oInside = nearestJunctionDist(o.pos, group) <= JUNCTION_INSIDE_PX;
+  if (!oInside && !(onext && JUNCTION_OF[onext] === group)) return null;
+  const df = distance(f.pos, GROUND_NODES[next].pos);
+  if (!oInside) {
+    const od = distance(o.pos, GROUND_NODES[onext].pos);
+    if (od > df + 2 || (Math.abs(od - df) <= 2 && !yieldsTo(f, o))) return null;
+  }
+  return Math.max(0, df - JUNCTION_STOP_PX);
+}
 
 export function groundAllowedStep(ctx: SimContext, f: Flight, wantStep: number): number {
   return groundBlockage(ctx, f, wantStep).allowed;
@@ -254,12 +314,30 @@ export function groundBlockage(ctx: SimContext, f: Flight, wantStep: number): { 
     if (o.id === f.id || !GROUND_ACTIVE.has(o.phase)) continue;
 
     const { s, d } = project(poly, o.pos);
+    // 路口群的先後：停在群外等先到的班機（同向的前車由下面的跟車規則管，不用在群外停下來等它清空）
+    const jr = junctionRoom(f, o);
+    if (jr !== null && !(d <= LANE_TOL && s > 1e-6 && sameDirection(poly, s, o))) {
+      if (jr < allowed) blocker = o;
+      allowed = Math.min(allowed, jr);
+    }
     if (d > LANE_TOL || s <= 1e-6) {
       // 停在出口連接道等指示的班機只擋自己路線上的後車，不擋平行滑行道上路過的飛機
       if (o.phase === 'TAXI_WAIT') continue;
       // 我已經在對方的路線前方（對方是跟在我後面的後車，例如從連接道匯入我後面）：不用禮讓，該停的是對方
-      const me = project(routePoints(o), f.pos);
-      if (me.d <= LANE_TOL && me.s > 1e-6) continue;
+      const theirPoly = routePoints(o);
+      const me = project(theirPoly, f.pos);
+      if (me.d <= LANE_TOL && me.s > 1e-6) {
+        // 我在對方路線的前方：多半是對方跟在我後面（同向，該停的是對方）；但如果我的下一節點是對方剛離開的節點，
+        // 或對方經過我的下一節點後要走到我剛離開的節點，就是迎面而來。兩邊都以為該停的是對方就會對撞，讓路優先權低的那一方要在間距外停下
+        const mineNext = f.taxiPath[0];
+        const after = mineNext ? o.taxiPath[o.taxiPath.indexOf(mineNext) + 1] : undefined;
+        const opposed = mineNext !== undefined && (mineNext === o.currentTaxiNode || (o.taxiPath.includes(mineNext) && after !== undefined && after === f.currentTaxiNode));
+        if (!opposed || !yieldsTo(f, o)) continue;
+        const room = Math.max(0, distance(f.pos, o.pos) - minGap);
+        if (room < allowed) blocker = o;
+        allowed = Math.min(allowed, room);
+        continue;
+      }
       // 兩條路線之後完全不會交會（平行滑行道上並行）：互不相干，不用禮讓
       if (!routesMeet(f, o)) continue;
       // 不在我的路線上（岔路口、後推匯入）：就近禮讓——對方在 groundYieldDistPx 內且比我更靠近我的下一節點
@@ -331,12 +409,14 @@ export function pushbackBlocked(ctx: SimContext, f: Flight): boolean {
   });
 }
 
-/** 迎面對頭時誰讓路：滑入機優先；同類以 id 小者優先。 */
-function losesHeadOn(f: Flight, o: Flight): boolean {
-  const mineInbound = f.phase === 'TAXI_IN';
-  const theirInbound = o.phase === 'TAXI_IN';
-  return mineInbound !== theirInbound ? !mineInbound : f.id > o.id;
+/** 讓路優先權：落地滑入優先，其餘以 id 小者優先。a 比 b 更該讓就回傳 true。 */
+export function yieldsTo(a: Flight, b: Flight): boolean {
+  const aIn = a.phase === 'TAXI_IN';
+  const bIn = b.phase === 'TAXI_IN';
+  return aIn !== bIn ? !aIn : a.id > b.id;
 }
+
+const losesHeadOn = yieldsTo;
 
 /** 我前方有沒有班機正沿同一條滑行道迎面開來、且我是該讓路的一方。 */
 export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {

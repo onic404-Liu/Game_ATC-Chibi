@@ -8,7 +8,7 @@ import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
 import { triggerGoAround } from './goAround';
-import { groundBlockage, headOnWinner } from './separation';
+import { groundBlockage, headOnWinner, yieldsTo } from './separation';
 import { landingGoAroundChance, landingRollStretch } from './wind';
 import { nextRandom } from './rng';
 import {
@@ -39,7 +39,9 @@ function retreatPath(f: Flight): string[] | null {
   if (!prev || !next || !dest || GROUND_NODES[prev]?.kind === 'runway') return null;
   const alt = findGroundPath(prev, dest, false, new Set([next]));
   const ok = alt[alt.length - 1] === dest && alt.every((id, i) => i === 0 || GROUND_NODES[alt[i - 1]].neighbors.includes(id));
-  return ok ? alt : null;
+  if (ok) return alt;
+  // 別無他路（例如機門前的死路）：退回剛經過的節點，讓對方先過去再重新進來
+  return f.phase === 'TAXI_IN' && GROUND_NODES[prev]?.kind !== 'gate' ? [prev, ...f.taxiPath] : null;
 }
 
 function turnAroundForOncoming(f: Flight): void {
@@ -49,13 +51,6 @@ function turnAroundForOncoming(f: Flight): void {
   f.taxiPath = alt;
   f.currentTaxiNode = next; // 現在走的是 next→prev 這一段（反方向）
   f.holdSec = 0;
-}
-
-/** 讓路優先權：落地滑入優先，其餘以 id 小者優先。a 比 b 更該讓就回傳 true。 */
-function yieldsTo(a: Flight, b: Flight): boolean {
-  const aIn = a.phase === 'TAXI_IN';
-  const bIn = b.phase === 'TAXI_IN';
-  return aIn !== bIn ? !aIn : a.id > b.id;
 }
 
 /** 從 f 出發沿「被誰擋住」往下追，繞回 f 就是互等死鎖，回傳整圈的班機；不是環就回傳 null。 */
