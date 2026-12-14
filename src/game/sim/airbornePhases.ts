@@ -228,18 +228,19 @@ function slotAheadOfMe(f: Flight, slot: number): boolean {
 }
 
 /**
- * 迎面互飛（兩架機頭幾乎相反）：只靠減速會雙雙停在 20px 外、等互卡計時到了再慢慢穿過彼此（最近只剩 6px）。
- * id 較大的一架提早向右偏一個角度，兩架錯開側向距離再通過；id 較小的照原航向飛。
+ * 重飛機迎面互飛（兩架機頭幾乎相反）：只靠減速會雙雙停在 20px 外、等互卡計時到了再貼著穿過彼此。
+ * id 較大的一架提早向右偏一個角度，錯開側向距離再通過。
  */
 function headOnAvoidBias(ctx: SimContext, f: Flight): number {
+  if (f.phase !== 'GO_AROUND') return 0;
   for (const o of ctx.state.flights) {
-    if (o.id === f.id || (o.phase !== 'GO_AROUND' && o.phase !== 'RADAR_INBOUND' && o.phase !== 'HOLDING')) continue;
+    if (o.id === f.id || o.phase !== 'GO_AROUND' || f.id < o.id) continue;
     const dx = o.pos.x - f.pos.x;
     const dy = o.pos.y - f.pos.y;
     const d = Math.hypot(dx, dy);
-    if (d > 90 || d < 1e-6 || f.id < o.id) continue;
-    if (Math.abs(angleDiff(f.heading, o.heading)) < 2.4) continue; // 只管幾乎迎面的
-    if (Math.abs(angleDiff(f.heading, Math.atan2(dy, dx))) > 0.6) continue; // 對方要在我正前方
+    if (d > 90 || d < 1e-6) continue;
+    if (Math.abs(angleDiff(f.heading, o.heading)) < 2.4) continue;
+    if (Math.abs(angleDiff(f.heading, Math.atan2(dy, dx))) > 0.6) continue;
     return 0.9;
   }
   return 0;
@@ -250,7 +251,7 @@ function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
   const next = { x: f.pos.x + Math.cos(f.heading) * v * dt, y: f.pos.y + Math.sin(f.heading) * v * dt };
   if (airHardBlocked(ctx, f, next)) {
     f.gspeed = 0;
-    f.holdSec = (f.holdSec ?? 0) + dt; // 互卡計時（呼叫端用「步進前的速度」算 holdSec，被硬性擋住那一格不會累計），超過 8 秒就放行
+    if (f.phase === 'GO_AROUND') f.holdSec = (f.holdSec ?? 0) + dt; // 重飛機被硬性間距擋住那一格也要計時（呼叫端用步進前速度算，這格不會累計），否則停在盤旋航道旁永遠等不到放行
     return;
   }
   advanceAlongHeading(f.pos, f.heading, v * dt);
@@ -285,7 +286,7 @@ function flyTowardHold(ctx: SimContext, f: Flight, env: PhaseEnv, cruise: number
   f.gspeed = v;
   f.holdSec = v < 3 ? (f.holdSec ?? 0) + dt : Math.max(0, (f.holdSec ?? 0) - dt * 0.25); // 慢慢消退：剛脫困不要立刻又被擋
   const prevH = f.heading;
-  f.heading = turnToward(f.heading, Math.atan2(merge.pos.y - f.pos.y, merge.pos.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), Math.max(v, 12) / MERGE_TURN_RADIUS), dt);
+  f.heading = turnToward(f.heading, Math.atan2(merge.pos.y - f.pos.y, merge.pos.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), (f.phase === 'GO_AROUND' ? Math.max(v, 12) : v) / MERGE_TURN_RADIUS), dt);
   f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
   stepFree(ctx, f, v, dt);
   f.altitude = Math.min(1, f.altitude + dt * 0.7);
@@ -316,7 +317,7 @@ export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.gspeed = v;
     f.holdSec = v < 3 ? (f.holdSec ?? 0) + dt : Math.max(0, (f.holdSec ?? 0) - dt * 0.25); // 慢慢消退：剛脫困不要立刻又被擋
     const prevH = f.heading;
-    f.heading = turnToward(f.heading, Math.atan2(climb.y - f.pos.y, climb.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), Math.max(v, 12) / MERGE_TURN_RADIUS), dt);
+    f.heading = turnToward(f.heading, Math.atan2(climb.y - f.pos.y, climb.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), (f.phase === 'GO_AROUND' ? Math.max(v, 12) : v) / MERGE_TURN_RADIUS), dt);
     f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
     stepFree(ctx, f, v, dt);
     f.altitude = Math.min(1, f.altitude + dt * 0.7);
