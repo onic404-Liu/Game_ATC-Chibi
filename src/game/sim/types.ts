@@ -20,6 +20,7 @@ export interface SimCallbacks {
   onSound?: (cue: SoundCue) => void;
   /** 壓力增加時觸發（每次事件一次），供 HUD 做畫面回饋。 */
   onStress?: (e: StressEvent) => void;
+  onRelief?: (amount: number) => void;
   onRadioSpeak?: (text: string, role: RadioRole) => void;
 }
 

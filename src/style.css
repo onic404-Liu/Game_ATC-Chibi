@@ -2073,3 +2073,43 @@ dialog::backdrop {
   #result-dialog .result-advice { font-size: 11px; margin-top: 2px; }
   #result-dialog .modal-btn { padding: 5px 14px; font-size: 13px; }
 }
+
+/* ===== 三級通知配色：藍＝通知、橘＝注意、紅＝警告（HUD 提示條、資料條時限共用） ===== */
+:root {
+  --notice-info-bg: rgba(28, 92, 168, 0.94);
+  --notice-info-border: #8cc8ff;
+  --notice-caution-bg: rgba(176, 98, 14, 0.94);
+  --notice-caution-border: #ffd27a;
+  --notice-warning-bg: rgba(160, 24, 24, 0.94);
+  --notice-warning-border: #ff8a7a;
+}
+.stress-toast { background: var(--notice-warning-bg); border-color: var(--notice-warning-border); }
+.stress-toast:not(.is-major) { background: var(--notice-caution-bg); border-color: var(--notice-caution-border); }
+.stress-toast.is-info { background: var(--notice-info-bg); border-color: var(--notice-info-border); }
+
+/* 資料條：左側色條＝進場橘／離場綠；機門>跑道與時限是固定欄位 */
+.flight-strip.is-arrival { --strip-dir: #f08a24; }
+.flight-strip.is-departure { --strip-dir: #2fb35f; }
+.flight-strip { border-left: 7px solid var(--strip-dir, #241b16); }
+.flight-strip.is-selected { border-left-color: var(--strip-dir, #ffe866); }
+.strip-bottom { gap: 6px; }
+.strip-status { flex: 1 1 auto; min-width: 0; }
+.strip-timer {
+  flex: 0 0 66px;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.strip-timer.is-none { visibility: hidden; }
+.strip-timer.is-info { background: var(--notice-info-bg); }
+.strip-timer.is-caution { background: var(--notice-caution-bg); }
+.strip-timer.is-warning { background: var(--notice-warning-bg); animation: strip-late-blink 1s ease-in-out infinite; }
+.strip-timer.is-paused { opacity: 0.6; animation: none; }
+.strip-meta { flex: 0 0 74px; text-align: right; }
+@keyframes strip-late-blink { 50% { filter: brightness(1.35); } }
+@media (prefers-reduced-motion: reduce) { .strip-timer.is-warning { animation: none; } }
