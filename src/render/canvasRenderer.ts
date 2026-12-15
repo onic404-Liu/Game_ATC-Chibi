@@ -38,6 +38,9 @@ export class IslandCanvasRenderer {
     return this.zoomMode;
   }
 
+  /** 系統自動處理的班機（不是玩家負責的席位）：畫成半透明，點不到。 */
+  public isAuto: ((f: Flight) => boolean) | null = null;
+
   public hitTestFlight(canvas: HTMLCanvasElement, clientX: number, clientY: number, state: GameState): Flight | null {
     const rect = canvas.getBoundingClientRect();
     const sx = ((clientX - rect.left) / rect.width) * WORLD_WIDTH;
@@ -47,7 +50,7 @@ export class IslandCanvasRenderer {
     let best: Flight | null = null;
     let bestDist = this.tuning.clickHitRadiusPx;
     for (const f of state.flights) {
-      if (f.phase === 'COMPLETED') continue;
+      if (f.phase === 'COMPLETED' || this.isAuto?.(f)) continue;
       const hitPos = { x: f.pos.x, y: f.pos.y - f.altitude * 16 };
       const d = distance(worldPt, hitPos);
       if (d < bestDist) {
@@ -161,7 +164,13 @@ export class IslandCanvasRenderer {
       .sort((a, b) => a.altitude - b.altitude || a.pos.y - b.pos.y);
 
     for (const f of visibleFlights) {
+      const dim = this.isAuto?.(f) ?? false;
+      if (dim) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+      }
       this.drawFlight(ctx, f, f.id === state.selectedFlightId, nowSec);
+      if (dim) ctx.restore();
     }
 
     // 6. Wave 3 Thundercloud (if active)

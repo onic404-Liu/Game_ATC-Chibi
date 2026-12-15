@@ -1,3 +1,4 @@
+import { runAutoApproach } from './sim/seats';
 import { StageDef } from './stage1';
 import { DEFAULT_TUNING, GameTuning } from './tuning';
 import { AircraftModel, CommandAction, Flight, GateId, GameState, SpecialTag } from './types';
@@ -120,6 +121,9 @@ export class AtcSimulation implements SimContext {
 
     // 1. Trigger scripted Stage 1 events & spawns
     processStageScript(this, dt);
+
+    // 1b. 玩家不負責進場席位的關卡：系統自動放行進場
+    runAutoApproach(this);
 
     // 2. Rotate wind toward target; recommended runway follows the actual wind angle
     updateWind(this, dt);

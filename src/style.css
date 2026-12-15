@@ -2162,3 +2162,9 @@ dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .status-dot.is-talking { animation: none; }
 }
+
+/* 入門關：系統自動處理的班機（進場席位）資料條半透明，點了沒有反應 */
+.flight-strip.is-auto {
+  opacity: 0.45;
+  cursor: default;
+}

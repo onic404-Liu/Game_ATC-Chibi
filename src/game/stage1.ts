@@ -1,6 +1,6 @@
 import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 
-export type { SpawnSpec, StageDef, StageScriptEvent } from './stageTypes';
+export type { SpawnSpec, StageDef, StageScriptEvent, Seat } from './stageTypes';
 
 const STAGE_1_DURATION = 240; // 4:00：最後一班 162 秒到場，要留夠時間盤旋、進場、停機
 

@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "build:standalone": "tsc && vite build --mode standalone && node scripts/build-standalone.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/soak-test.mjs && node scripts/no-overtake-test.mjs && node scripts/air-overlap-test.mjs && node scripts/hold-exit-test.mjs && node scripts/gate-assign-test.mjs && node scripts/wind-test.mjs && node scripts/forecast-test.mjs && node scripts/approach-arc-test.mjs && node scripts/radar-entry-test.mjs && node scripts/taxi-network-test.mjs && node scripts/ground-headon-test.mjs && node scripts/sandbox-test.mjs && node scripts/ground-heading-test.mjs && node scripts/radio-lock-test.mjs && node scripts/standby-test.mjs && node scripts/line-up-test.mjs",
+    "test": "node scripts/soak-test.mjs && node scripts/no-overtake-test.mjs && node scripts/air-overlap-test.mjs && node scripts/hold-exit-test.mjs && node scripts/gate-assign-test.mjs && node scripts/wind-test.mjs && node scripts/forecast-test.mjs && node scripts/approach-arc-test.mjs && node scripts/radar-entry-test.mjs && node scripts/taxi-network-test.mjs && node scripts/ground-headon-test.mjs && node scripts/sandbox-test.mjs && node scripts/ground-heading-test.mjs && node scripts/radio-lock-test.mjs && node scripts/standby-test.mjs && node scripts/line-up-test.mjs && node scripts/intro-stage-test.mjs",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "cf:dev": "npm run build && wrangler dev"

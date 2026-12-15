@@ -1,4 +1,5 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
+import { isAutoFlight } from './seats';
 import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, HOLD_EXITS, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
@@ -44,7 +45,7 @@ export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): voi
   f.statusText = '空中盤旋 請求進場';
   f.hasRequestedAlert = true;
   f.waitTimer = 0;
-  if (!ctx.state.selectedFlightId) {
+  if (!ctx.state.selectedFlightId && !isAutoFlight(ctx, f)) {
     ctx.state.selectedFlightId = f.id;
   }
   void dt;
