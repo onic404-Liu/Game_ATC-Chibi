@@ -455,7 +455,8 @@ export const AIR_HARD_SEP = 20;
 export function airHardBlocked(ctx: SimContext, f: Flight, next: Vec2): boolean {
   // 互卡超過 8 秒：寧可慢慢錯開也不要永遠停在空中。先放寬 1.5px（以 18.5px 擦過去），40 秒還擠不開才完全放行
   const stalled = f.holdSec ?? 0;
-  if (stalled > 40) return false;
+  // 例外：飛入中的新班機不放行——前面等跑道的進場機不會因為它而更慢，等到對方走開即可（不會形成互等）
+  if (stalled > 40 && f.phase !== 'RADAR_INBOUND') return false;
   const hardSep = stalled > 8 ? AIR_HARD_SEP - 1.5 : AIR_HARD_SEP;
   for (const o of ctx.state.flights) {
     if (o.id === f.id || !AIR_YIELD_PHASES.has(o.phase)) continue;

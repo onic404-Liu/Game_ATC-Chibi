@@ -567,7 +567,7 @@ function syncDomHud(): void {
     st.wind.recommendedRunway,
     st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
-    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}:${stripTimerKey(f)}`).join('|'),
+    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}:${stripTimerKey(f)}:${isTalking(f) ? 'T' : ''}`).join('|'),
     GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}:${st.gates[g].closed ? 'x' : ''}`).join('|'),
   ].join('#');
 
@@ -583,6 +583,10 @@ function syncDomHud(): void {
     const rank = showResultDialog(resultDialog, sim.state, sim.stage, (r) => catImgs[r === 'C' ? 'alert' : 'victory'].src);
     recordResult(sim.stage.id, rank);
   }
+}
+
+function isTalking(f: Flight): boolean {
+  return sim.state.pendingCommands.some((c) => c.flightId === f.id);
 }
 
 function stripTimerKey(f: Flight): string {
@@ -691,6 +695,18 @@ function renderGatesAndStrips(): void {
     dot.className = 'status-dot';
     const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT';
     dot.style.background = f.special === 'SOS' ? '#ff4444' : needsAction ? '#3de07a' : '#ffd24d';
+    // 通話中＝藍色閃爍；輪到玩家下令＝亮紅（原作 Strip 圖示規則）
+    const talking = isTalking(f);
+    const step = nextStepFor(sim, f);
+    if (talking) {
+      dot.className = 'status-dot is-talking';
+      dot.style.background = '';
+      dot.title = '通話中：機師復誦後才能下令';
+    } else if (step.kind === 'you') {
+      dot.className = 'status-dot is-awaiting';
+      dot.style.background = '';
+      dot.title = '輪到你下令';
+    }
 
     const stTxt = document.createElement('span');
     if (f.phase === 'TURNAROUND') {
@@ -719,10 +735,9 @@ function renderGatesAndStrips(): void {
 
     bottom.append(status, timerEl, meta);
 
-    const step = nextStepFor(sim, f);
     const next = document.createElement('div');
-    next.className = `strip-next is-${step.kind}`;
-    next.textContent = `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+    next.className = `strip-next is-${talking ? 'wait' : step.kind}`;
+    next.textContent = talking ? '📻 通話中，復誦後才能下令' : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
 
     btn.append(top, bottom, next);
 

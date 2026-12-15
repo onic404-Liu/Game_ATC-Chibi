@@ -3,7 +3,7 @@ import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES, gateWithSha
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
 import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
-import { isTakeoffClearancePending } from './radio';
+import { hasPendingCommand, isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
@@ -38,7 +38,20 @@ function runwayNote(ctx: SimContext, runway: RunwayId, op: RunwayOp): { sub: str
   return { sub, variant: 'red', locked: false, tailwind: true };
 }
 
+/** 通話中（指令還在復誦）整排按鈕與快捷鍵都鎖住，復誦說完才解鎖。 */
 export function getContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
+  const cmds = buildContextCommands(ctx, flight);
+  if (!flight || !hasPendingCommand(ctx, flight.id)) return cmds;
+  return cmds.map((c) => ({
+    ...c,
+    enabled: false,
+    radioLocked: true,
+    subLabel: '📻 通話中…',
+    onExecute: () => {},
+  }));
+}
+
+function buildContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
   if (!flight) {
     return [
       { slot: 0, label: '請選擇班機', subLabel: '點擊飛機或右側資料條', variant: 'disabled', enabled: false, onExecute: () => {} },

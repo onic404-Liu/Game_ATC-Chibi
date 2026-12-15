@@ -294,6 +294,8 @@ export interface CommandAction {
   variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';
   enabled: boolean;
   badge?: string;
+  /** 因通話中（復誦未完）而鎖住。 */
+  radioLocked?: boolean;
   /** 滑鼠停在這個指令上時，在地圖預覽滑行到該機門的路線。 */
   previewGate?: GateId;
   onExecute: () => void;

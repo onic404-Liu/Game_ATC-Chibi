@@ -2144,3 +2144,21 @@ dialog::backdrop {
 .strip-meta { flex: 0 0 74px; text-align: right; }
 @keyframes strip-late-blink { 50% { filter: brightness(1.35); } }
 @media (prefers-reduced-motion: reduce) { .strip-timer.is-warning { animation: none; } }
+
+/* 通話中鎖指令：Strip 圖示藍色閃爍＝通話中，亮紅＝等你下令 */
+.status-dot.is-talking {
+  background: #5ab0ff;
+  animation: dot-talk 0.7s ease-in-out infinite;
+}
+.status-dot.is-awaiting {
+  background: #ff2a2a;
+  box-shadow: 0 0 6px 2px rgba(255, 42, 42, 0.8);
+}
+@keyframes dot-talk {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+.cmd-btn.is-radio-locked .cmd-sub { color: #9fd0ff; }
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.is-talking { animation: none; }
+}
