@@ -2074,6 +2074,37 @@ dialog::backdrop {
   #result-dialog .modal-btn { padding: 5px 14px; font-size: 13px; }
 }
 
+/* 風向與跑道預報視窗 */
+.forecast-panel {
+  width: 236px;
+  box-sizing: border-box;
+  background: rgba(15, 31, 61, 0.86);
+  border: 2px solid #5987c7;
+  border-radius: 12px;
+  padding: 6px 10px 7px;
+  color: #cfe1ff;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+.fc-title { font-size: 11px; font-weight: 900; color: #ffffff; margin-bottom: 4px; }
+.fc-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.fc-name { width: 18px; font-weight: 900; color: #e8edf7; }
+.fc-bar { position: relative; flex: 1; height: 10px; display: flex; border-radius: 5px; overflow: hidden; background: #2a3550; }
+.fc-seg { display: block; height: 100%; }
+.fc-rec { background: #4fd68a; }
+.fc-ok { background: #7fa9de; }
+.fc-tail { background: #ffb347; }
+.fc-locked { background: #ff6b6b; }
+.fc-storm { position: absolute; top: 0; height: 100%; background: repeating-linear-gradient(135deg, rgba(40, 20, 80, 0.75) 0 3px, rgba(255, 235, 120, 0.8) 3px 6px); }
+.fc-now { width: 58px; text-align: right; font-size: 10px; white-space: nowrap; }
+.fc-list { list-style: none; margin: 5px 0 0; padding: 0; }
+.fc-list li { line-height: 1.35; white-space: nowrap; }
+.fc-t { display: inline-block; min-width: 38px; color: #ffe875; font-variant-numeric: tabular-nums; }
+.fc-list .fc-warning { color: #ff9d8f; }
+.fc-list .fc-caution { color: #ffd98a; }
+.fc-list .fc-quiet { color: #8aa3c9; }
+
 /* ===== 三級通知配色：藍＝通知、橘＝注意、紅＝警告（HUD 提示條、資料條時限共用） ===== */
 :root {
   --notice-info-bg: rgba(28, 92, 168, 0.94);
