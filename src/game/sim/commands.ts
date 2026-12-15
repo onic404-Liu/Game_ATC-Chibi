@@ -5,8 +5,9 @@ import { SimContext } from './types';
 import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
 import { hasPendingCommand, isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
-import { clearToApproach, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
+import { clearToApproach, toggleStandby, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
 import { triggerGoAround } from './goAround';
+import { STANDBY_MAX_SEC } from './taxi';
 import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
 
 type RunwayOp = 'approach' | 'push' | 'takeoff';
@@ -51,7 +52,23 @@ export function getContextCommands(ctx: SimContext, flight: Flight | null): Comm
   }));
 }
 
+/** 地面滑行中的班機多一個「待機」按鈕（快捷鍵 5）：叫停讓行，再按一次繼續。 */
 function buildContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
+  const cmds = buildBaseCommands(ctx, flight);
+  if (flight && (flight.phase === 'TAXI_IN' || flight.phase === 'TAXI_OUT')) {
+    cmds.push({
+      slot: 4,
+      label: flight.standby ? '繼續滑行' : '待機（原地停住）',
+      subLabel: flight.standby ? '解除待機，繼續前往目的地' : `讓其他班機先過；最多 ${STANDBY_MAX_SEC} 秒自動繼續`,
+      variant: flight.standby ? 'green' : 'slate',
+      enabled: true,
+      onExecute: () => toggleStandby(ctx, flight.id),
+    });
+  }
+  return cmds;
+}
+
+function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
   if (!flight) {
     return [
       { slot: 0, label: '請選擇班機', subLabel: '點擊飛機或右側資料條', variant: 'disabled', enabled: false, onExecute: () => {} },

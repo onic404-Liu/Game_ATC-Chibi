@@ -396,7 +396,7 @@ resultDialog.addEventListener('close', () => {
   } else if (val === 'menu') goToStageSelect();
 });
 
-// Keyboard shortcuts: 1-4 execute context command; T toggles the tuning panel (dev only)
+// Keyboard shortcuts: 1-5 execute context command; T toggles the tuning panel (dev only)
 window.addEventListener('keydown', (e) => {
   if (helpDialog.open || resultDialog.open || titleScreen.visible) return;
   const target = e.target as HTMLElement | null;
@@ -419,7 +419,7 @@ window.addEventListener('keydown', (e) => {
     sound.play('click');
     const open = tuningPanel?.toggle() ?? false;
     btnTuning.classList.toggle('is-open', open);
-  } else if (e.key >= '1' && e.key <= '4') {
+  } else if (e.key >= '1' && e.key <= '5') {
     const idx = parseInt(e.key, 10) - 1;
     const cmds = sim.getContextCommands(sim.getSelectedFlight());
     if (cmds[idx] && cmds[idx].enabled) {

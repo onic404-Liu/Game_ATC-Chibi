@@ -3,7 +3,8 @@ import { distance, edgeSpeedMult, findGroundPath, GROUND_NODES } from '../map';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
-import { emitSound } from './radio';
+import { emitSound, pushRadio } from './radio';
+import { spokenCallsign } from './phraseology';
 import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
 import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
@@ -25,6 +26,9 @@ import {
   TOUCHDOWN_SPEED,
   turnToward,
 } from './kinematics';
+
+/** 玩家叫停的班機最多待機這麼久（模擬秒），時間到自動繼續滑行，免得忘了解除而堵住滑行道。 */
+export const STANDBY_MAX_SEC = 25;
 
 /** 迎面對頭卡住這麼久，讓路的一方就掉頭退到剛經過的節點，改走另一條滑行道。 */
 const TURN_AROUND_AFTER_SEC = 2;
@@ -103,6 +107,22 @@ function resolveWaitCycle(ctx: SimContext, f: Flight): void {
   if (actor === f) turnAroundForOncoming(f);
 }
 
+/** 結束待機。auto＝時間到自動繼續（有無線電通報）。 */
+export function endStandby(ctx: SimContext, f: Flight, auto: boolean): void {
+  f.standby = false;
+  f.standbySec = 0;
+  f.statusText = f.phase === 'TAXI_OUT' ? `滑向 RWY ${f.assignedRunway} 等待線` : f.assignedGate ? `滑行前往 ${f.assignedGate}` : '繼續滑行';
+  if (auto) {
+    pushRadio(
+      ctx,
+      'GND',
+      `[GND] ${f.callsign} 待機時間到，自動繼續滑行。`,
+      `${spokenCallsign(f.callsign)}, continue taxi.`,
+      'info'
+    );
+  }
+}
+
 export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   const nextNodeId = f.taxiPath[0];
   if (!nextNodeId) return;
@@ -130,13 +150,25 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   }
   want = Math.min(want, Math.max(4, Math.sqrt(2 * 0.4 * TAXI_DECEL * toEnd)));
   if (err > PIVOT_ERR) want = 0;
+  if (f.standby) {
+    f.standbySec = (f.standbySec ?? 0) + dt;
+    if (f.standbySec > STANDBY_MAX_SEC) {
+      endStandby(ctx, f, true);
+    } else {
+      want = 0;
+      f.statusText = `原地待機（${Math.max(0, Math.ceil(STANDBY_MAX_SEC - f.standbySec))} 秒後自動繼續）`;
+    }
+  }
   const { allowed: room, blocker } = groundBlockage(ctx, f, Infinity); // 到前車間距邊界還有多遠、是誰擋著
   f.groundBlockerId = blocker?.id ?? null;
   const vcap = Number.isFinite(room) ? Math.sqrt(2 * TAXI_DECEL * Math.max(0, room)) : Infinity;
   const blocked = vcap < taxiSpeed * 0.2;
-  f.isHoldingGround = blocked;
-  f.holdSec = blocked ? f.holdSec + dt : 0;
-  if (f.holdSec > TURN_AROUND_AFTER_SEC && headOnWinner(ctx, f)) turnAroundForOncoming(f);
+  // 待機中的班機是玩家刻意停的：不算被擋住，不掉頭、不參與死鎖處理（後面的班機照常禮讓它）
+  f.isHoldingGround = blocked && !f.standby;
+  f.holdSec = f.isHoldingGround ? f.holdSec + dt : 0;
+  if (f.standby) {
+    // 不處理迎面與互等
+  } else if (f.holdSec > TURN_AROUND_AFTER_SEC && headOnWinner(ctx, f)) turnAroundForOncoming(f);
   else if (f.holdSec > DEADLOCK_AFTER_SEC) resolveWaitCycle(ctx, f);
 
   let v = approachSpeed(f.gspeed ?? 0, Math.min(want, vcap), TAXI_ACCEL, TAXI_DECEL, dt);

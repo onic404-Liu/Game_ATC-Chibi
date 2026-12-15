@@ -99,6 +99,8 @@ for (const cfg of configs) {
   const pick = mkStrategy(strat, rng, delay);
   const s = new AtcSimulation(STAGE, {}, { ...DEFAULT_TUNING, baseTimeScale: scale, ...JSON.parse(process.env.TUNE ?? '{}') }, seed);
   const seen = new Map();
+  const rngStandby = mulberry32(seed * 31 + 7);
+  let standbyUses = 0;
   const phaseSince = new Map();
   const overlapSince = new Map();
   const idleSince = new Map();
@@ -112,6 +114,12 @@ for (const cfg of configs) {
         // 隨機注入：SOS／VIP 班機、強風
         if (!process.env.NOINJECT && rng() < 0.006 && s.state.flights.filter((x) => x.phase === 'HOLDING').length < 6) s.debugSpawnHolding('B737', rng() < 0.5 ? 'SOS' : 'VIP');
         if (!process.env.NOINJECT && rng() < 0.01) { const w = s.state.wind; w.targetDeg = Math.floor(rng() * 360); w.targetKt = 6 + Math.floor(rng() * 16); }
+        // 玩家亂按「待機／繼續滑行」：停下來的班機會堵住後面的班機，但不能造成永久死鎖（25 秒自動繼續）
+        if (!process.env.NOSTANDBY) for (const f of s.state.flights) {
+          if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && rngStandby() < 0.01) {
+            if (!s.state.pendingCommands.some((c) => c.flightId === f.id)) { standbyUses++; s.getContextCommands(f).find((c) => c.slot === 4)?.onExecute(); }
+          }
+        }
         for (const f of s.state.flights) {
           const key = f.id + f.phase;
           if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'TAXI_WAIT'].includes(f.phase)) continue;
@@ -147,7 +155,7 @@ for (const cfg of configs) {
       }
       // 沒被標成「等前車」卻原地不動（例如原地轉向轉不完）：同樣算卡住
       for (const f of g) {
-        if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.length > 0 && (f.gspeed ?? 0) < 0.5 && !f.isHoldingGround) {
+        if ((f.phase === 'TAXI_IN' || f.phase === 'TAXI_OUT') && f.taxiPath.length > 0 && (f.gspeed ?? 0) < 0.5 && !f.isHoldingGround && !f.standby) {
           const v = (idleSince.get(f.id) ?? now); idleSince.set(f.id, v);
           if (now - v > IDLE_SEC) { if (!violations.some((x) => x.startsWith(`${tag} 原地不動`))) dumpGround(s, tag); fail(`${tag} 原地不動 ${f.callsign}（${f.phase}，${f.currentTaxiNode}→${f.taxiPath[0]}，t=${now.toFixed(0)}）`); }
         } else idleSince.delete(f.id);

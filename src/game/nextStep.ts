@@ -33,6 +33,7 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
     case 'LANDING_ROLL':
       return { kind: 'wait', text: f.assignedGate ? `落地滾行，之後滑向 ${gateWithShape(f.assignedGate)}` : '落地滾行，脫離跑道後要指定機門' };
     case 'TAXI_IN':
+      if (f.standby) return { kind: 'you', text: '待機中：按 5 解除，繼續滑行' };
       return f.assignedGate
         ? { kind: 'auto', text: `自動滑向 ${gateWithShape(f.assignedGate)}` }
         : { kind: 'you', text: '快滑到等待點了，準備指定機門' };
@@ -45,6 +46,7 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
     case 'PUSHBACK':
       return { kind: 'auto', text: '後推中，接著自動滑向跑道頭' };
     case 'TAXI_OUT':
+      if (f.standby) return { kind: 'you', text: '待機中：按 5 解除，繼續滑行' };
       return { kind: 'auto', text: `自動滑向 RWY ${f.assignedRunway} 等待線` };
     case 'HOLD_SHORT': {
       if (isRunwayLocked(ctx, f.assignedRunway)) {

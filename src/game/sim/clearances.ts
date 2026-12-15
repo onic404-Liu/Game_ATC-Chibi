@@ -12,6 +12,7 @@ import { triggerGoAround } from './goAround';
 import { announcedWindDeg, fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
 import { takeoffRollGeometry } from './groundPhases';
+import { endStandby } from './taxi';
 import { filletCorner, RUNWAY_CORNER_PX } from './kinematics';
 
 /**
@@ -285,4 +286,45 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
     }
   );
   adviseRunwayChoice(ctx, f.callsign, runway, isHeadwind, 'takeoff');
+}
+
+/**
+ * 待機：地面滑行中的班機原地停住（hold position），再下一次指令就繼續滑行。
+ * 要等機師復誦完才停（和其他指令一樣）；超過 STANDBY_MAX_SEC 自動繼續。
+ */
+export function toggleStandby(ctx: SimContext, flightId: string): void {
+  const f = ctx.state.flights.find((x) => x.id === flightId);
+  if (!f || (f.phase !== 'TAXI_IN' && f.phase !== 'TAXI_OUT')) return;
+  const on = !f.standby;
+  if (isCommandPending(ctx, f.id, 'standby')) return;
+  const cs = spokenCallsign(f.callsign);
+  emitSound(ctx, 'click');
+  pushExchange(
+    ctx,
+    {
+      sender: 'GND',
+      callsign: f.callsign,
+      tower: on
+        ? { text: `[GND] ${f.callsign}，原地待機，等我通知。`, spoken: `${cs}, hold position.` }
+        : { text: `[GND] ${f.callsign}，繼續滑行。`, spoken: `${cs}, continue taxi.` },
+      pilot: on
+        ? { text: `[${f.callsign}] 復誦：原地待機。`, spoken: `Holding position, ${cs}.` }
+        : { text: `[${f.callsign}] 復誦：繼續滑行。`, spoken: `Continuing taxi, ${cs}.` },
+      tone: 'info',
+    },
+    {
+      flightId: f.id,
+      key: 'standby',
+      apply: () => {
+        if (f.phase !== 'TAXI_IN' && f.phase !== 'TAXI_OUT') return null;
+        if (on) {
+          f.standby = true;
+          f.standbySec = 0;
+          return `${f.callsign} 原地待機，讓其他班機先過`;
+        }
+        endStandby(ctx, f, false);
+        return `${f.callsign} 繼續滑行`;
+      },
+    }
+  );
 }
