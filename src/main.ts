@@ -477,6 +477,7 @@ function getPhaseAbbr(f: Flight): string {
     case 'READY_DEP':
       return 'DEL';
     case 'HOLD_SHORT':
+    case 'LINE_UP':
     case 'TAKEOFF_ROLL':
     case 'CLIMB_OUT':
       return 'TWR';
@@ -643,7 +644,7 @@ function renderGatesAndStrips(): void {
     .filter((f) => f.phase !== 'COMPLETED')
     .sort((a, b) => {
       const priority = (f: Flight) =>
-        f.special === 'SOS' ? 0 : f.phase === 'HOLD_SHORT' || f.phase === 'HOLDING' || f.phase === 'READY_DEP' ? 1 : 2;
+        f.special === 'SOS' ? 0 : f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP' || f.phase === 'HOLDING' || f.phase === 'READY_DEP' ? 1 : 2;
       return priority(a) - priority(b);
     });
 
@@ -693,7 +694,7 @@ function renderGatesAndStrips(): void {
 
     const dot = document.createElement('span');
     dot.className = 'status-dot';
-    const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT';
+    const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP';
     dot.style.background = f.special === 'SOS' ? '#ff4444' : needsAction ? '#3de07a' : '#ffd24d';
     // 通話中＝藍色閃爍；輪到玩家下令＝亮紅（原作 Strip 圖示規則）
     const talking = isTalking(f);

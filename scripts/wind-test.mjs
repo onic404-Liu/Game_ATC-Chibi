@@ -26,6 +26,8 @@ const { STAGE_3 } = await load('stage3'); // 轉風、雷雨、強陣風的腳�
 const { DEFAULT_TUNING } = await load('tuning');
 const W = await load('wind');
 const { GROUND_NODES } = await load('map');
+// 等待線／跑道上待命班機的「核准起飛」按鈕（HOLD_SHORT 時是第 3 個，LINE_UP 時是第 1 個）
+const tk = (s, f) => s.getContextCommands(f).find((c) => c.label.startsWith('核准起飛'));
 
 // 指令要等機師復誦完才生效：每個按鈕執行完就推進到復誦結束，讓後續斷言看到指令的效果
 {
@@ -131,7 +133,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   const s = makeSim(seed, windDeg, windKt);
   const f = flight(s, 'init_rbw301'); // 跑道頭 RWY 09 待命
   s.selectFlight(f.id);
-  const takeoffBtn = s.getContextCommands(f)[0];
+  const takeoffBtn = tk(s, f);
   if (!takeoffBtn.enabled) return { error: 'button disabled' };
   takeoffBtn.onExecute();
   const aborted = f.takeoffAbortAt !== undefined;
@@ -172,7 +174,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   const s = makeSim(seed, 270, 12);
   const f = flight(s, 'init_rbw301');
   s.selectFlight(f.id);
-  s.getContextCommands(f)[0].onExecute();
+  tk(s, f).onExecute();
   ok(f.takeoffAbortAt !== undefined, '種子應觸發中止');
   const startX = f.pos.x;
   const phases = [];
@@ -216,7 +218,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   ok(done, '改道後不應卡死');
   if (false) console.log('DEBUG', f.phase, f.assignedRunway, f.taxiPath, f.currentTaxiNode, f.pos, s.state.flights.map(x=>x.id+':'+x.phase+':'+x.pos.x.toFixed(0)+','+x.pos.y.toFixed(0)));
   if (f.phase === 'HOLD_SHORT') {
-    s.getContextCommands(f)[0].onExecute();
+    tk(s, f).onExecute();
     ok(runUntil(s, () => f.phase === 'CLIMB_OUT' || f.phase === 'COMPLETED', 60), 'RWY 27 逆風起飛應順利完成');
   }
   ok(s.state.stats.takeoffs >= 1, '逆風跑道起飛應計分');
@@ -229,7 +231,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   const s = makeSim(seed, 270, 12);
   const a = flight(s, 'init_rbw301');
   s.selectFlight(a.id);
-  s.getContextCommands(a)[0].onExecute();
+  tk(s, a).onExecute();
   // 再放一架在同一等待線（模擬排在後面的班機）
   s.state.flights.push({ ...a, id: 'second', callsign: 'BLU999', phase: 'HOLD_SHORT', pos: { ...GROUND_NODES.HOLD_09.pos }, takeoffAbortAt: undefined, abortRoll: undefined, vacatingRunway: undefined, taxiPath: [], waitTimer: 0 });
   const b = flight(s, 'second');
@@ -238,7 +240,7 @@ function takeoffTrial(seed, windDeg = 270, windKt = 12) {
   for (let i = 0; i < 20 * 60; i++) {
     s.step(0.05);
     s.selectFlight(b.id);
-    const btn = s.getContextCommands(b)[0];
+    const btn = tk(s, b);
     if ((a.abortRoll || a.vacatingRunway) && btn.enabled) blockedWhileAborting = false;
     if (b.phase === 'TAKEOFF_ROLL' && (a.abortRoll || a.vacatingRunway)) tookOffEarly = true;
     if (a.phase === 'HOLD_SHORT' && !a.takeoffAbortAt) break;
@@ -348,7 +350,7 @@ function landingTrial(seed, windDeg, windKt, runway) {
     if (rwy === '09') B = flight(s, 'init_rbw301');
     else { s.debugSpawnTakeoffReady('B737'); B = s.state.flights.find((f) => f.id.startsWith('dbg_to_')); }
     s.selectFlight(B.id);
-    s.getContextCommands(B)[0].onExecute();
+    tk(s, B).onExecute();
     B.takeoffAbortAt = abortAt;
     runUntil(s, () => !!B.abortRoll, 60);
     ok(!!B.abortRoll, `${tag}：應開始中止`);
@@ -369,7 +371,7 @@ function landingTrial(seed, windDeg, windKt, runway) {
           checkedQueue = true;
           ok(!s.getContextCommands(A)[1].enabled, `${tag}：後面有班機排隊時，等待線班機不可改道（會迎面卡死）`);
         }
-        const c = s.getContextCommands(A)[0];
+        const c = tk(s, A);
         if (c.enabled) { c.onExecute(); A.takeoffAbortAt = undefined; }
       }
       if (A.phase === 'CLIMB_OUT' || A.phase === 'COMPLETED') aTook = true;

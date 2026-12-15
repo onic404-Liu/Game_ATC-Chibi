@@ -2,7 +2,7 @@
 import { gateWithShape } from './map';
 import { Flight } from './types';
 import { SimContext } from './sim/types';
-import { isRunwayOccupied } from './sim/airportResources';
+import { describeOccupancy, landingConflictSoon, runwayOccupancy } from './sim/airportResources';
 import { isRunwayLocked, tailwindKt } from './sim/wind';
 import { hasPendingCommand } from './sim/radio';
 
@@ -52,9 +52,19 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
       if (isRunwayLocked(ctx, f.assignedRunway)) {
         return { kind: 'you', text: `RWY ${f.assignedRunway} 強風順風封鎖，請改道` };
       }
-      if (isRunwayOccupied(ctx, f.id)) return { kind: 'wait', text: '等跑道淨空' };
+      const busy = runwayOccupancy(ctx, f.id);
+      if (busy) return { kind: 'wait', text: `等跑道淨空（${describeOccupancy(busy)}）` };
+      const arriving = landingConflictSoon(ctx, f.id);
+      if (arriving) return { kind: 'wait', text: `${arriving.callsign} 快到跑頭，等它落地再進跑道` };
       const tw = Math.round(tailwindKt(ctx.state.wind, f.assignedRunway));
-      return { kind: 'you', text: tw >= 1 && rec !== f.assignedRunway ? `等你核准起飛（順風 ${tw} 節有中止風險）` : '跑道淨空，等你核准起飛' };
+      return { kind: 'you', text: tw >= 1 && rec !== f.assignedRunway ? `跑道淨空：叫它進跑道待命（順風 ${tw} 節有中止風險）` : '跑道淨空：叫它進跑道待命，或直接核准起飛' };
+    }
+    case 'LINE_UP': {
+      const busy = runwayOccupancy(ctx, f.id);
+      if (busy) return { kind: 'wait', text: `等跑道淨空（${describeOccupancy(busy)}）` };
+      const arriving = landingConflictSoon(ctx, f.id);
+      if (arriving) return { kind: 'you', text: `${arriving.callsign} 快到了！趕快核准起飛，否則它要重飛` };
+      return { kind: 'you', text: '已在跑道上待命，等你核准起飛' };
     }
     case 'TAKEOFF_ROLL':
       return { kind: 'auto', text: '起飛滾行中' };
@@ -115,6 +125,7 @@ export function stripTimer(ctx: SimContext, f: Flight): StripTimer | null {
       break;
     case 'READY_DEP':
     case 'HOLD_SHORT':
+    case 'LINE_UP':
       patience = t.groundPatienceSec;
       break;
     default:

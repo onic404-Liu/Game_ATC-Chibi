@@ -6,7 +6,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushExchange, pushRadio, emitSound, isCommandPending, isTakeoffClearancePending } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
-import { hasQueueBehind, isRunwayOccupied } from './airportResources';
+import { describeOccupancy, hasQueueBehind, isRunwayOccupied, landingConflictSoon, runwayOccupancy } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
 import { announcedWindDeg, fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
@@ -231,11 +231,73 @@ export function rerouteHoldShort(ctx: SimContext, flightId: string, runway: Runw
   );
 }
 
+/**
+ * 進跑道待命（Line up and wait）：從等待線滑上跑道、對正方向後停住，等塔台再下起飛許可。
+ * 前提：跑道沒人占用、沒有進場機快到跑頭。上了跑道之後跑道就算被占用，進場機會被迫重飛。
+ * 回傳 false＝不接受（並用貓咪提示說明原因）。
+ */
+export function lineUpAndWait(ctx: SimContext, flightId: string): boolean {
+  const f = ctx.state.flights.find((x) => x.id === flightId);
+  if (!f || f.phase !== 'HOLD_SHORT') return false;
+  if (isRunwayLocked(ctx, f.assignedRunway)) return false;
+  if (isCommandPending(ctx, f.id, 'lineup') || isTakeoffClearancePending(ctx, f.id)) return false;
+  const busy = runwayOccupancy(ctx, f.id);
+  if (busy) {
+    setCat(ctx, 'alert', `跑道還有人：${describeOccupancy(busy)}。等它離開再叫 ${f.callsign} 進跑道。`, 5);
+    return false;
+  }
+  const arriving = landingConflictSoon(ctx, f.id);
+  if (arriving) {
+    setCat(ctx, 'alert', `${arriving.callsign} 快到跑頭了，現在進跑道會害它重飛。先讓它落地，再叫 ${f.callsign} 進跑道。`, 6);
+    return false;
+  }
+
+  const runway = f.assignedRunway;
+  const cs = spokenCallsign(f.callsign);
+  const rw = spokenRunway(runway);
+  emitSound(ctx, 'click');
+  pushExchange(
+    ctx,
+    {
+      sender: 'TWR',
+      callsign: f.callsign,
+      tower: {
+        text: `[TWR] ${f.callsign}，跑道 ${runway}，進跑道待命。`,
+        spoken: `${cs}, runway ${rw}, line up and wait.`,
+      },
+      pilot: {
+        text: `[${f.callsign}] 復誦：跑道 ${runway} 進跑道待命。`,
+        spoken: `Line up and wait runway ${rw}, ${cs}.`,
+      },
+      tone: 'info',
+    },
+    {
+      flightId: f.id,
+      key: 'lineup',
+      apply: () => {
+        // 復誦期間跑道被占或進場機逼近：不進跑道，機師繼續在等待線外等
+        if (f.phase !== 'HOLD_SHORT' || isRunwayOccupied(ctx, f.id) || isRunwayLocked(ctx, f.assignedRunway) || landingConflictSoon(ctx, f.id)) return null;
+        f.phase = 'LINE_UP';
+        f.phaseTimer = 0;
+        f.waitTimer = 0;
+        f.visualMood = 'normal';
+        f.statusText = `RWY ${f.assignedRunway} 進跑道待命`;
+        const geo = takeoffRollGeometry(f.assignedRunway);
+        f.waypoints = [...filletCorner({ ...f.pos }, geo.cross, geo.lineUp, RUNWAY_CORNER_PX, 8), { ...geo.lineUp }];
+        f.gspeed = 0;
+        return `${f.callsign} 進入跑道 ${f.assignedRunway} 對正待命`;
+      },
+    }
+  );
+  return true;
+}
+
 export function clearTakeoff(ctx: SimContext, flightId: string): void {
   const f = ctx.state.flights.find((x) => x.id === flightId);
-  if (!f || f.phase !== 'HOLD_SHORT') return;
+  if (!f || (f.phase !== 'HOLD_SHORT' && f.phase !== 'LINE_UP')) return;
   if (isRunwayOccupied(ctx, f.id)) return;
-  if (isRunwayLocked(ctx, f.assignedRunway)) return;
+  // 已經在跑道上待命的班機不能再叫它退出：即使風轉成強順風，也只能放它走（順風中止風險照舊計算）
+  if (f.phase === 'HOLD_SHORT' && isRunwayLocked(ctx, f.assignedRunway)) return;
   if (isCommandPending(ctx, f.id, 'takeoff') || isTakeoffClearancePending(ctx, f.id)) return;
 
   const runway = f.assignedRunway;
@@ -263,17 +325,21 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
       key: 'takeoff',
       apply: () => {
         // 復誦期間跑道被別架占住或封鎖：不能起飛，機師繼續等待
-        if (f.phase !== 'HOLD_SHORT' || isRunwayOccupied(ctx, f.id) || isRunwayLocked(ctx, f.assignedRunway)) return null;
+        if ((f.phase !== 'HOLD_SHORT' && f.phase !== 'LINE_UP') || isRunwayOccupied(ctx, f.id)) return null;
+        if (f.phase === 'HOLD_SHORT' && isRunwayLocked(ctx, f.assignedRunway)) return null;
         const spec = getModelLiveSpec(ctx.tuning, f.model);
+        const wasLinedUp = f.phase === 'LINE_UP';
         f.phase = 'TAKEOFF_ROLL';
         f.phaseTimer = 0;
         f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);
         f.waitTimer = 0;
         f.statusText = `RWY ${f.assignedRunway} 滾行起飛中！`;
-        // 先對正跑道（滑上跑道並轉向），再開始加速滾行
-        const geo = takeoffRollGeometry(f.assignedRunway);
-        f.waypoints = [...filletCorner({ ...f.pos }, geo.cross, geo.lineUp, RUNWAY_CORNER_PX, 8), { ...geo.lineUp }];
-        f.gspeed = 0;
+        // 從等待線直接起飛：先對正跑道（滑上跑道並轉向）再加速；已經待命的班機本來就在線上，直接加速
+        if (!wasLinedUp) {
+          const geo = takeoffRollGeometry(f.assignedRunway);
+          f.waypoints = [...filletCorner({ ...f.pos }, geo.cross, geo.lineUp, RUNWAY_CORNER_PX, 8), { ...geo.lineUp }];
+          f.gspeed = 0;
+        }
         f.rollFrom = undefined;
         f.rollS = undefined;
 
@@ -281,7 +347,7 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
         const abortChance = takeoffAbortChance(ctx, f.assignedRunway);
         f.takeoffAbortAt = abortChance > 0 && nextRandom(ctx) < abortChance ? 0.5 + 0.2 * nextRandom(ctx) : undefined;
         emitSound(ctx, 'takeoff');
-        return `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`;
+        return wasLinedUp ? `${f.callsign} 開始滾行起飛` : `${f.callsign} 進入跑道 ${f.assignedRunway} 開始滾行起飛`;
       },
     }
   );

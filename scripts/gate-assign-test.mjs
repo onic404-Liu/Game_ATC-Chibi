@@ -118,7 +118,7 @@ for (const seed of [41, 42, 43, 44, 45, 46]) {
       for (const f of s.state.flights) {
         if (f.phase === 'HOLDING' && rng() < 0.4) clearLand(s, f);
         if (f.phase === 'READY_DEP' && rng() < 0.5) { const c = s.getContextCommands(f).find((e) => e.enabled && e.label.startsWith('後推')); if (c) { s.selectFlight(f.id); c.onExecute(); } }
-        if (f.phase === 'HOLD_SHORT' && rng() < 0.5) { const c = s.getContextCommands(f).find((e) => e.enabled && e.label.startsWith('核准起飛')); if (c) { s.selectFlight(f.id); c.onExecute(); } }
+        if ((f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP') && rng() < 0.5) { const cs = s.getContextCommands(f); const c = (f.phase === 'HOLD_SHORT' && rng() < 0.6 ? cs.find((e) => e.enabled && e.label.startsWith('進跑道待命')) : null) ?? cs.find((e) => e.enabled && e.label.startsWith('核准起飛')); if (c) { s.selectFlight(f.id); c.onExecute(); } }
         if (f.isArrival && (f.phase === 'TAXI_WAIT' || f.phase === 'TAXI_IN') && f.assignedGate === null) {
           if (!assignAt.has(f.id)) { assignAt.set(f.id, now + rng() * 25); stats.waitSeen++; }
           if (now >= assignAt.get(f.id)) { const c = gateCmds(s, f).filter((g) => g.enabled); if (c.length) { c[Math.floor(rng() * c.length)].onExecute(); stats.assigned++; } }

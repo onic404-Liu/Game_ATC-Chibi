@@ -28,6 +28,7 @@ export type FlightPhase =
   | 'PUSHBACK'
   | 'TAXI_OUT'
   | 'HOLD_SHORT'
+  | 'LINE_UP'
   | 'TAKEOFF_ROLL'
   | 'CLIMB_OUT'
   | 'COMPLETED';

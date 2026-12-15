@@ -6,7 +6,7 @@ import { pushExchange, emitSound, isCommandPending } from './radio';
 import { spokenCallsign } from './phraseology';
 import { addPopup, setCat } from './effects';
 import { raiseStress } from './scoring';
-import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
+import { hasGateOrOpening, runwayOccupancy } from './airportResources';
 
 /** 貓咪解說：為什麼要重飛、下次怎麼避免（無線電只記發生了什麼）。 */
 const GO_AROUND_WHY: Record<string, string> = {
@@ -21,6 +21,7 @@ const GO_AROUND_WHY: Record<string, string> = {
 const REASON_SPOKEN: Record<string, string> = {
   '遇雷雨雲遮蔽': 'weather ahead',
   '跑道佔用中': 'runway occupied',
+  '跑道上有班機待命': 'aircraft on the runway',
   '停機坪無空位': 'no gate available',
   '順風過大，落地距離不足': 'tailwind too strong',
   '空中安全間距不足': 'traffic separation',
@@ -136,8 +137,9 @@ export function checkAirborneSafety(ctx: SimContext): void {
     const threshold = GROUND_NODES[f.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
     const distTh = distance(f.pos, threshold);
     if (distTh < ctx.tuning.finalCheckDistPx) {
-      if (isRunwayOccupied(ctx, f.id)) {
-        triggerGoAround(ctx, f.id, false, '跑道佔用中');
+      const busy = runwayOccupancy(ctx, f.id);
+      if (busy) {
+        triggerGoAround(ctx, f.id, false, busy.use === 'lineup' ? '跑道上有班機待命' : '跑道佔用中');
         return;
       }
       if (!hasGateOrOpening(ctx, f.id)) {

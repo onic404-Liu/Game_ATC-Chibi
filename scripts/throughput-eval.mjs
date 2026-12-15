@@ -33,7 +33,7 @@ const tuning = { ...DEFAULT_TUNING, arrivalCountMult: mult };
 /** 稱職玩家：每架飛機等 delay 秒後才處理；盤旋機放行逆風跑道（忙就換邊），落地機派同色門，出發機立刻後推、放行。 */
 function act(s, seen, delay) {
   for (const f of s.state.flights) {
-    if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'TAXI_WAIT', 'LANDING_ROLL'].includes(f.phase)) continue;
+    if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'LINE_UP', 'TAXI_WAIT', 'LANDING_ROLL'].includes(f.phase)) continue;
     if (f.phase === 'HOLDING' && f.pendingRunway) continue;
     const key = f.id + f.phase;
     if (!seen.has(key)) seen.set(key, s.state.elapsedTime);
@@ -43,7 +43,7 @@ function act(s, seen, delay) {
     let pick;
     if (f.phase === 'HOLDING') {
       // 09 與 27 是同一條跑道面：只要有人在五邊、落地或起飛滾行，另一個方向也不能放；前一架還在盤旋離場點附近繞時可以先預約下一架
-      const busy = () => s.state.flights.some((o) => o.id !== f.id && (['FINAL', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(o.phase) || (o.phase === 'APPROACH' && o.waypoints.length < 40)));
+      const busy = () => s.state.flights.some((o) => o.id !== f.id && (['FINAL', 'LANDING_ROLL', 'LINE_UP', 'TAKEOFF_ROLL'].includes(o.phase) || (o.phase === 'APPROACH' && o.waypoints.length < 40)));
       const rec = s.state.wind.recommendedRunway;
       // 稱職玩家會先看有沒有空機門：已經放行、還沒拿到門的班機也要算進去
       const free = Object.values(s.state.gates).filter((g) => !g.closed && g.occupiedBy === null && g.reservedBy === null).length;
@@ -86,6 +86,7 @@ function act(s, seen, delay) {
     if (f.phase === 'READY_DEP') note('整備完成');
     if (f.phase === 'PUSHBACK') note('後推');
     if (f.phase === 'HOLD_SHORT') note('到等待線');
+    if (f.phase === 'LINE_UP') note('進跑道待命');
     if (f.phase === 'TAKEOFF_ROLL') note('開始起飛滾行');
     if (f.phase === 'CLIMB_OUT') note('離地');
     if (f.phase === 'COMPLETED') { note('離場完成'); break; }
@@ -96,7 +97,7 @@ function act(s, seen, delay) {
   console.log(`A. 單機週期（秒，玩家反應延遲 ${process.env.DELAY ?? 0}s，含無線電復誦時間）：${JSON.stringify(m)}`);
   const rwArr = d('離開盤旋進場', '脫離跑道');
   const rwFinal = d('觸地', '脫離跑道');
-  const rwDep = d('開始起飛滾行', '離地');
+  const rwDep = d(m['進跑道待命'] !== undefined ? '進跑道待命' : '開始起飛滾行', '離地'); // 跑道從上線待命起就被占住
   const gateCycle = d('停妥機門', '後推');
   const gateTaxiIn = d('脫離跑道', '停妥機門');
   console.log(`   進場飛行 ${d('離開盤旋進場', '觸地')}s｜落地滾行到脫離跑道 ${rwFinal}s｜滑行進機門 ${gateTaxiIn}s｜機門占用（停妥→後推） ${gateCycle}s｜滑到等待線 ${d('後推', '到等待線')}s｜起飛滾行 ${rwDep}s`);

@@ -1,19 +1,16 @@
 // 右下角指令面板：依班機階段列出可用指令。
-import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES, gateWithShape } from '../map';
+import { AIRLINES, GATE_AIRLINE, GATE_ORDER, gateWithShape } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
-import { assignGate, isGateAvailableFor, hasQueueBehind, isRunwayOccupied } from './airportResources';
+import { assignGate, describeOccupancy, isGateAvailableFor, hasQueueBehind, landingConflictSoon, runwayOccupancy } from './airportResources';
 import { hasPendingCommand, isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
-import { clearToApproach, toggleStandby, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff } from './clearances';
+import { clearToApproach, toggleStandby, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff, lineUpAndWait } from './clearances';
 import { triggerGoAround } from './goAround';
 import { STANDBY_MAX_SEC } from './taxi';
 import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
 
 type RunwayOp = 'approach' | 'push' | 'takeoff';
-
-/** 從核准起飛到離地約占用跑道這麼久（秒）：復誦等待＋對正＋滾行。進場機在這段時間內會抵達跑頭，就會被迫重飛。 */
-const TAKEOFF_CONFLICT_SEC = 16;
 
 /** 離場排隊上限：滑行道只有一條，排太多會堵住落地班機脫離跑道（跑道被占用、起飛放行不了，互相卡死）。 */
 const DEPARTURE_QUEUE_MAX = 3;
@@ -172,7 +169,7 @@ function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandActio
 
   // Departures ready at gate
   if (flight.phase === 'READY_DEP') {
-    const queueFull = ctx.state.flights.filter((o) => o.phase === 'PUSHBACK' || o.phase === 'TAXI_OUT' || o.phase === 'HOLD_SHORT').length >= DEPARTURE_QUEUE_MAX;
+    const queueFull = ctx.state.flights.filter((o) => o.phase === 'PUSHBACK' || o.phase === 'TAXI_OUT' || o.phase === 'HOLD_SHORT' || o.phase === 'LINE_UP').length >= DEPARTURE_QUEUE_MAX;
     const pbBlocked = queueFull || pushbackBlocked(ctx, flight);
     const pushBtn = (slot: 0 | 1, runway: RunwayId): CommandAction => {
       const note = runwayNote(ctx, runway, 'push');
@@ -212,36 +209,31 @@ function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandActio
   // Departures holding short at runway threshold
   if (flight.phase === 'HOLD_SHORT') {
     const otherRwy: RunwayId = flight.assignedRunway === '09' ? '27' : '09';
-    const rwyBusy = isRunwayOccupied(ctx, flight.id) || isTakeoffClearancePending(ctx, flight.id);
+    const busy = runwayOccupancy(ctx, flight.id);
+    const rwyBusy = busy !== null || isTakeoffClearancePending(ctx, flight.id);
     const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
     const otherNote = runwayNote(ctx, otherRwy, 'push');
     const queued = hasQueueBehind(ctx, flight);
-    // 進場機已接近跑頭：仍可放行，但會讓它被迫重飛，先提醒玩家。
-    // 兩個方向的跑道是同一條跑道面，所以不分 09／27：任何一架快到跑頭的進場機都算。
-    const arrivalNear = ctx.state.flights.some((o) => {
-      if (o.id === flight.id || (o.phase !== 'FINAL' && o.phase !== 'APPROACH')) return false;
-      const th = GROUND_NODES[o.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
-      return distance(o.pos, th) < ctx.tuning.finalCheckDistPx + ctx.tuning.approachSpeed * TAKEOFF_CONFLICT_SEC;
-    });
+    // 進場機已接近跑頭：進跑道待命會被拒絕；直接放行起飛雖可行，但會讓它被迫重飛。
+    const arriving = landingConflictSoon(ctx, flight.id);
+    const busyText = busy ? `⚠ ${describeOccupancy(busy)}` : '⚠ 另一架正在獲准進跑道';
+    const lineUpOff = myNote.locked || rwyBusy || arriving !== null;
     return [
       {
         slot: 0,
-        label: `核准起飛 RWY ${flight.assignedRunway}`,
+        label: `進跑道待命 RWY ${flight.assignedRunway}`,
         subLabel: myNote.locked
           ? myNote.sub
           : rwyBusy
-          ? '⚠ 跑道佔用中！稍候放行'
-          : myNote.tailwind
-          ? myNote.sub
-          : arrivalNear
-          ? '⚠ 進場機接近，放行會使其重飛'
-          : rec === flight.assignedRunway
-          ? '★逆風起飛加分！'
-          : '跑道淨空 可放行',
-        variant: myNote.locked ? 'disabled' : rwyBusy ? 'red' : myNote.tailwind || arrivalNear ? 'red' : 'green',
-        enabled: !rwyBusy && !myNote.locked,
-        badge: rec === flight.assignedRunway ? '★逆風' : undefined,
-        onExecute: () => clearTakeoff(ctx, flight.id),
+          ? busyText
+          : arriving
+          ? `⚠ ${arriving.callsign} 快到跑頭，先讓它落地`
+          : 'Line up and wait：上跑道對正，再等放行',
+        variant: lineUpOff ? 'disabled' : 'green',
+        enabled: !lineUpOff,
+        onExecute: () => {
+          lineUpAndWait(ctx, flight.id);
+        },
       },
       {
         slot: 1,
@@ -253,16 +245,82 @@ function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandActio
       },
       {
         slot: 2,
-        label: '跑道頭待命',
-        subLabel: '等待塔台放行',
+        label: `核准起飛 RWY ${flight.assignedRunway}`,
+        subLabel: myNote.locked
+          ? myNote.sub
+          : rwyBusy
+          ? busyText
+          : myNote.tailwind
+          ? myNote.sub
+          : arriving
+          ? '⚠ 進場機接近，放行會使其重飛'
+          : rec === flight.assignedRunway
+          ? '★逆風起飛加分！（不待命直接滾行）'
+          : '直接放行，不先進跑道待命',
+        variant: myNote.locked || rwyBusy ? 'disabled' : myNote.tailwind || arriving ? 'red' : 'green',
+        enabled: !rwyBusy && !myNote.locked,
+        badge: rec === flight.assignedRunway ? '★逆風' : undefined,
+        onExecute: () => clearTakeoff(ctx, flight.id),
+      },
+      {
+        slot: 3,
+        label: '地面自動禮讓',
+        subLabel: '無對撞卡死風險',
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+    ];
+  }
+
+  // 已在跑道上待命：等塔台核准起飛。跑道此刻是它的，進場機逼近會被迫重飛，所以別讓它久等。
+  if (flight.phase === 'LINE_UP') {
+    const myNote = runwayNote(ctx, flight.assignedRunway, 'takeoff');
+    const busy = runwayOccupancy(ctx, flight.id);
+    const arriving = landingConflictSoon(ctx, flight.id);
+    const aligning = flight.waypoints.length > 0;
+    const pending = isTakeoffClearancePending(ctx, flight.id);
+    const off = busy !== null || pending;
+    return [
+      {
+        slot: 0,
+        label: `核准起飛 RWY ${flight.assignedRunway}`,
+        subLabel: busy
+          ? `⚠ ${describeOccupancy(busy)}`
+          : aligning
+          ? '對正跑道中，可直接放行'
+          : arriving
+          ? `⚠ ${arriving.callsign} 逼近跑頭，趕快放行`
+          : myNote.tailwind
+          ? myNote.sub
+          : rec === flight.assignedRunway
+          ? '★逆風起飛加分！'
+          : '跑道淨空 可放行',
+        variant: off ? 'disabled' : myNote.tailwind || arriving ? 'red' : 'green',
+        enabled: !off,
+        badge: rec === flight.assignedRunway ? '★逆風' : undefined,
+        onExecute: () => clearTakeoff(ctx, flight.id),
+      },
+      {
+        slot: 1,
+        label: '跑道上待命',
+        subLabel: '它占著跑道，進場機會被迫重飛',
+        variant: 'disabled',
+        enabled: false,
+        onExecute: () => {},
+      },
+      {
+        slot: 2,
+        label: '速度狀態',
+        subLabel: '待命中',
         variant: 'disabled',
         enabled: false,
         onExecute: () => {},
       },
       {
         slot: 3,
-        label: '地面自動禮讓',
-        subLabel: '無對撞卡死風險',
+        label: '點擊別架班機',
+        subLabel: '切換下達下一道指令',
         variant: 'disabled',
         enabled: false,
         onExecute: () => {},

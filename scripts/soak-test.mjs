@@ -37,7 +37,7 @@ const violations = [];
 const dumpGround = (s, tag) => {
   if (!process.env.DUMP) return;
   console.log(`--- DUMP ${tag} t=${s.state.elapsedTime.toFixed(1)}`);
-  for (const g of s.state.flights.filter((x) => ['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT', 'TURNAROUND', 'READY_DEP', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(x.phase)))
+  for (const g of s.state.flights.filter((x) => ['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT', 'LINE_UP', 'TURNAROUND', 'READY_DEP', 'LANDING_ROLL', 'TAKEOFF_ROLL'].includes(x.phase)))
     console.log(g.callsign, g.phase, 'rwy', g.assignedRunway, 'gate', g.assignedGate, 'node', g.currentTaxiNode, 'path', g.taxiPath.join(','), 'hold', g.isHoldingGround, g.holdSec.toFixed(0), 'vac', g.vacatingRunway, 'pos', Math.round(g.pos.x), Math.round(g.pos.y), 'tgt', g.taxiTargetNode);
 };
 const IDLE_SEC = Number(process.env.IDLE_SEC ?? 12);
@@ -71,10 +71,13 @@ function mkStrategy(kind, rng, delay) {
     }
     if (f.phase === 'HOLD_SHORT') {
       const go = en.find((c) => c.label.startsWith('核准起飛'));
+      // 先進跑道待命再放行（不能進時就等；ignorant 與 NOLINEUP 直接放行）
+      if (!process.env.NOLINEUP && kind !== 'ignorant') { const lu = en.find((c) => c.label.startsWith('進跑道待命')); if (lu) return lu; }
       // 逆風策略：這端是順風（或被鎖）就改道另一端
       if (kind !== 'ignorant' && f.assignedRunway !== rec) { const sw = en.find((c) => c.label.startsWith('改道')); if (sw && s.state.wind.lockedRunway === f.assignedRunway) return sw; }
       return go ?? en.find((c) => c.label.startsWith('改道') && s.state.wind.lockedRunway === f.assignedRunway);
     }
+    if (f.phase === 'LINE_UP') return en.find((c) => c.label.startsWith('核准起飛'));
     if (f.phase === 'READY_DEP') return en.find((c) => /後推/.test(c.label)) ?? en[0];
     return undefined;
   };
@@ -122,7 +125,7 @@ for (const cfg of configs) {
         }
         for (const f of s.state.flights) {
           const key = f.id + f.phase;
-          if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'TAXI_WAIT'].includes(f.phase)) continue;
+          if (!['HOLDING', 'READY_DEP', 'HOLD_SHORT', 'LINE_UP', 'TAXI_WAIT'].includes(f.phase)) continue;
           if (f.phase === 'HOLDING' && f.pendingRunway) continue;
           if (!seen.has(key)) seen.set(key, now);
           if (now - seen.get(key) < delay) continue;
