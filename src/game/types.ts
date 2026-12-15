@@ -99,6 +99,10 @@ export interface Flight {
   gateRoute: string[] | null;
   /** 地面連續被擋住不動的秒數（迎面對頭卡住時用來讓路機掉頭）。 */
   holdSec: number;
+  /** 玩家下了「待機」：地面滑行班機原地停住（不算互等，不參與死鎖處理），直到解除或超時自動解除。 */
+  standby?: boolean;
+  /** 已待機的秒數（超過上限自動解除，避免玩家忘記而堵住滑行道）。 */
+  standbySec?: number;
   taxiTargetNode: string | null;
   currentTaxiNode: string | null;
   holdingAngle: number; // parameter along holding racetrack [0..1]
@@ -288,7 +292,7 @@ export interface GameState {
 }
 
 export interface CommandAction {
-  slot: 0 | 1 | 2 | 3;
+  slot: 0 | 1 | 2 | 3 | 4;
   label: string;
   subLabel: string;
   variant: 'green' | 'red' | 'blue' | 'slate' | 'gold' | 'disabled';

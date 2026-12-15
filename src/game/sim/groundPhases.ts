@@ -108,6 +108,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.phase = 'TAXI_WAIT';
     f.waitTimer = 0;
     f.isHoldingGround = false;
+    f.standby = false;
     f.statusText = '等待滑行指示：請指定停機門';
     emitSound(ctx, 'newFlight');
     pushRadio(
@@ -140,6 +141,7 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.phaseDuration = f.turnaroundTotal;
     f.gspeed = 0;
     f.isHoldingGround = false;
+    f.standby = false;
     f.statusText = f.isColorMatched ? `★同色快速整備 (${f.turnaroundTotal}s)` : `地勤整備中 (${f.turnaroundTotal}s)`;
 
     if (f.isColorMatched) {
@@ -286,6 +288,7 @@ export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   if (f.taxiPath.length === 0) {
     f.phase = 'HOLD_SHORT';
     f.isHoldingGround = false;
+    f.standby = false;
     f.gspeed = 0;
     f.waitTimer = 0;
     f.statusText = `RWY ${f.assignedRunway} 跑道頭待命`;
