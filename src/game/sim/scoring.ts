@@ -116,6 +116,7 @@ export function relieveStress(ctx: SimContext, amount: number): void {
   if (amount <= 0) return;
   ctx.state.report.stressRelieved += amount;
   ctx.state.stress = Math.max(0, ctx.state.stress - amount);
+  ctx.callbacks.onRelief?.(amount);
 }
 
 /** 等待壓力的脈衝間隔（秒）：超過耐心值後，每隔這麼久加一次壓力，而不是每幀連續累加。 */
