@@ -114,6 +114,7 @@ export interface Flight {
   phaseTimer: number;
   phaseDuration: number;
   waitTimer: number;
+  reactionPaid?: { land?: boolean; takeoff?: boolean }; // 每種關鍵指令只算一次反應加成
   turnaroundTotal: number;
   isColorMatched: boolean;
   isHoldingGround: boolean;
@@ -229,6 +230,8 @@ export interface GameStats {
   colorMatches: number;
   headwindOps: number;
   maxCombo: number;
+  quickClearances: number; // 拿到反應加成的次數（只加分，不影響準點評等）
+  reactionPts: number;
 }
 
 /** 一次壓力增加事件：HUD 依此做畫面回饋，結算回顧依此列出時間線。 */
