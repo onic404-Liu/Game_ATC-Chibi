@@ -82,6 +82,8 @@ export interface GameTuning {
   headwindLandingBonusPts: number;
   headwindTakeoffBonusPts: number;
   comboStepBonus: number;
+  reactionBonusMaxPts: number;
+  reactionWindowFrac: number;
   maxCombo: number;
   vipScoreMult: number;
   clickHitRadiusPx: number;
@@ -183,6 +185,8 @@ export const DEFAULT_TUNING: Readonly<GameTuning> = {
   headwindLandingBonusPts: 50,
   headwindTakeoffBonusPts: 60,
   comboStepBonus: 0.15,
+  reactionBonusMaxPts: 40,
+  reactionWindowFrac: 0.4,
   maxCombo: 8,
   vipScoreMult: 2.0,
   clickHitRadiusPx: 42,
@@ -338,6 +342,8 @@ export const TUNING_FIELDS: ReadonlyArray<TuningFieldMeta> = [
   { kind: 'number', key: 'colorMatchBonusPts', category: 'balance', label: '同色機門獎勵分數', section: '計分倍率與操控鏡頭', min: 0, max: 500, step: 10, unit: '分' },
   { kind: 'number', key: 'headwindLandingBonusPts', category: 'balance', label: '逆風降落額外加分', min: 0, max: 300, step: 10, unit: '分' },
   { kind: 'number', key: 'headwindTakeoffBonusPts', category: 'balance', label: '逆風起飛額外加分', min: 0, max: 300, step: 10, unit: '分' },
+  { kind: 'number', key: 'reactionBonusMaxPts', category: 'balance', label: '關鍵指令反應加成（最高分）', min: 0, max: 200, step: 5, unit: '分' },
+  { kind: 'number', key: 'reactionWindowFrac', category: 'balance', label: '反應加成時限（占耐心秒數比例）', min: 0.1, max: 1, step: 0.05, unit: '倍' },
   { kind: 'number', key: 'comboStepBonus', category: 'balance', label: '每層 Combo 分數加成', min: 0.0, max: 0.5, step: 0.01, unit: '倍率' },
   { kind: 'number', key: 'maxCombo', category: 'balance', label: 'Combo 倍率上限', min: 1, max: 20, step: 1, unit: 'x' },
   { kind: 'number', key: 'vipScoreMult', category: 'balance', label: 'VIP 專機得分倍率', min: 1.0, max: 5.0, step: 0.5, unit: 'x' },

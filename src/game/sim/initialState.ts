@@ -151,6 +151,8 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
       colorMatches: 0,
       headwindOps: 0,
       maxCombo: 1,
+      quickClearances: 0,
+      reactionPts: 0,
     },
     triggeredEvents: {},
     report: {

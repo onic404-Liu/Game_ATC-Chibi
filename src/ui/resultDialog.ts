@@ -62,6 +62,7 @@ export function showResultDialog(dialog: HTMLDialogElement, st: GameState, stage
       <span>起飛 <strong>${st.stats.takeoffs}</strong></span>
       <span>★同色門 <strong>${st.stats.colorMatches}</strong></span>
       <span>★逆風 <strong>${st.stats.headwindOps}</strong></span>
+      <span>⚡反應加成 <strong>${st.stats.quickClearances} 次 +${st.stats.reactionPts}</strong></span>
       <span>最高連段 <strong>x${st.stats.maxCombo}</strong></span>
       <span>壓力最高 <strong>${review.peakStress}%</strong></span>
     </div>
