@@ -5,6 +5,7 @@ import { SimContext } from './types';
 import { stepApproach, stepClimbOut, stepGoAround, stepHolding, stepRadarInbound } from './airbornePhases';
 import {
   stepHoldShort,
+  stepLineUp,
   stepLandingRoll,
   stepPushback,
   stepReadyDeparture,
@@ -59,6 +60,8 @@ export function updateFlight(ctx: SimContext, f: Flight, dt: number, msgDt: numb
       return stepTaxiOut(ctx, f, env);
     case 'HOLD_SHORT':
       return stepHoldShort(ctx, f, env);
+    case 'LINE_UP':
+      return stepLineUp(ctx, f, env);
     case 'TAKEOFF_ROLL':
       return stepTakeoffRoll(ctx, f, env);
     case 'CLIMB_OUT':

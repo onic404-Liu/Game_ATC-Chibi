@@ -101,7 +101,7 @@ export function isCommandPending(ctx: SimContext, flightId: string, key: string)
 
 /** 別架班機是否已獲准起飛、正在復誦（起飛許可一次只放一架，避免兩架同時進跑道）。 */
 export function isTakeoffClearancePending(ctx: SimContext, exceptFlightId: string): boolean {
-  return ctx.state.pendingCommands.some((c) => c.key === 'takeoff' && c.flightId !== exceptFlightId);
+  return ctx.state.pendingCommands.some((c) => (c.key === 'takeoff' || c.key === 'lineup') && c.flightId !== exceptFlightId);
 }
 
 /** 這班機是否有任何指令還在復誦中（等待計時此時暫停：玩家已經回應了）。 */

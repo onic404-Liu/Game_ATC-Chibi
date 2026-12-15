@@ -7,7 +7,7 @@ import { emitSound, pushRadio } from './radio';
 import { spokenCallsign } from './phraseology';
 import { addSmoke } from './effects';
 import { awardLandingScore } from './scoring';
-import { hasGateOrOpening, isRunwayOccupied } from './airportResources';
+import { hasGateOrOpening, runwayOccupancy } from './airportResources';
 import { triggerGoAround } from './goAround';
 import { groundBlockage, headOnWinner, yieldsTo } from './separation';
 import { landingGoAroundChance, landingRollStretch } from './wind';
@@ -188,8 +188,9 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
 
 export function beginLandingRoll(ctx: SimContext, f: Flight): void {
   // Final conflict checks at touchdown!
-  if (isRunwayOccupied(ctx, f.id)) {
-    triggerGoAround(ctx, f.id, false, '跑道尚未淨空');
+  const busy = runwayOccupancy(ctx, f.id);
+  if (busy) {
+    triggerGoAround(ctx, f.id, false, busy.use === 'lineup' ? '跑道上有班機待命' : '跑道尚未淨空');
     return;
   }
   if (!hasGateOrOpening(ctx, f.id)) {

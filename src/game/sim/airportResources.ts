@@ -1,5 +1,5 @@
 // 機門與跑道資源：機門指派、機門點選改派、跑道占用判斷。
-import { AIRLINES, GATE_AIRLINE, GATE_ORDER, GROUND_NODES } from '../map';
+import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES } from '../map';
 import { gateRouteFor } from './gateRoute';
 import { Flight, GateId } from '../types';
 import { SimContext } from './types';
@@ -115,16 +115,64 @@ export function hasGateOrOpening(ctx: SimContext, excludeFlightId: string): bool
 }
 
 export function isRunwayOccupied(ctx: SimContext, excludeFlightId: string): boolean {
-  return ctx.state.flights.some(
-    (f) =>
-      f.id !== excludeFlightId &&
-      (f.phase === 'LANDING_ROLL' ||
-        f.phase === 'TAKEOFF_ROLL' ||
-        // 剛脫離跑道、卡在出口排隊還沒離開跑道節點的班機
-        (f.phase === 'TAXI_IN' && f.isHoldingGround && f.currentTaxiNode !== null && GROUND_NODES[f.currentTaxiNode]?.kind === 'runway') ||
-        // 中止起飛後正在脫離跑道
-        f.vacatingRunway === true)
-  );
+  return runwayOccupancy(ctx, excludeFlightId) !== null;
+}
+
+export type RunwayUse = 'landing' | 'lineup' | 'takeoff' | 'vacating';
+
+export interface RunwayOccupancy {
+  flight: Flight;
+  use: RunwayUse;
+  /** 預估還要幾秒淨空；進跑道待命的班機要等玩家放行，沒有估計值。 */
+  etaSec: number | null;
+}
+
+const USE_ZH: Record<RunwayUse, string> = { landing: '落地滾行', lineup: '進跑道待命', takeoff: '起飛滾行', vacating: '脫離跑道' };
+
+/** 跑道此刻被誰占著（跑道只有一條，09／27 是同一個跑道面）。沒人占用回傳 null。 */
+export function runwayOccupancy(ctx: { state: { flights: Flight[] } }, excludeFlightId: string): RunwayOccupancy | null {
+  for (const f of ctx.state.flights) {
+    if (f.id === excludeFlightId) continue;
+    const left = Math.max(0, f.phaseDuration - f.phaseTimer);
+    if (f.phase === 'LANDING_ROLL') return { flight: f, use: 'landing', etaSec: left };
+    if (f.phase === 'LINE_UP') return { flight: f, use: 'lineup', etaSec: null };
+    if (f.phase === 'TAKEOFF_ROLL') return { flight: f, use: f.abortRoll || f.vacatingRunway ? 'vacating' : 'takeoff', etaSec: f.abortRoll || f.vacatingRunway ? 4 : left };
+    // 剛脫離跑道、卡在出口排隊還沒離開跑道節點的班機
+    if (f.phase === 'TAXI_IN' && f.isHoldingGround && f.currentTaxiNode !== null && GROUND_NODES[f.currentTaxiNode]?.kind === 'runway') {
+      return { flight: f, use: 'vacating', etaSec: 4 };
+    }
+    // 中止起飛後正在脫離跑道
+    if (f.vacatingRunway === true) return { flight: f, use: 'vacating', etaSec: 4 };
+  }
+  return null;
+}
+
+/** 一句話說明誰占著跑道、還要多久（玩家看得到拒絕的原因）。 */
+export function describeOccupancy(o: RunwayOccupancy): string {
+  const eta = o.etaSec === null ? '等放行' : `約 ${Math.max(1, Math.ceil(o.etaSec))} 秒淨空`;
+  return `${o.flight.callsign} ${USE_ZH[o.use]}，${eta}`;
+}
+
+/** 從核准起飛到離地約占用跑道這麼久（秒）：復誦等待＋對正＋滾行。 */
+export const RUNWAY_CONFLICT_SEC = 16;
+
+/**
+ * 有沒有進場機快到跑頭（來不及讓出跑道就會害它重飛）。
+ * 09／27 是同一個跑道面，所以不分方向：任何一架快到跑頭的進場機都算。回傳最近的那一架。
+ */
+export function landingConflictSoon(ctx: SimContext, excludeFlightId: string): Flight | null {
+  let best: Flight | null = null;
+  let bestD = Infinity;
+  for (const o of ctx.state.flights) {
+    if (o.id === excludeFlightId || (o.phase !== 'FINAL' && o.phase !== 'APPROACH')) continue;
+    const th = GROUND_NODES[o.assignedRunway === '09' ? 'RWY_09_TH' : 'RWY_27_TH'].pos;
+    const d = distance(o.pos, th);
+    if (d < ctx.tuning.finalCheckDistPx + ctx.tuning.approachSpeed * RUNWAY_CONFLICT_SEC && d < bestD) {
+      best = o;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /**

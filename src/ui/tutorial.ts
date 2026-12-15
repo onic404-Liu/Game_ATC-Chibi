@@ -341,8 +341,9 @@ export class Tutorial {
     const takeoffEnabled = (): boolean => {
       const f = departure();
       if (!f) return true;
-      return sim.getContextCommands(f)[0]?.enabled ?? false;
+      return sim.getContextCommands(f).find((c) => /^(進跑道待命|核准起飛)/.test(c.label))?.enabled ?? false;
     };
+    const lineUpActive = (): boolean => departure()?.phase === 'LINE_UP';
 
     return [
       {
@@ -425,9 +426,26 @@ export class Tutorial {
         title: '換起飛：選 RBW301',
         targets: () => [this.stripOf(DEPARTURE_ID), this.planeSpot(DEPARTURE_ID)],
         body: () =>
-          `已排定機門。它會自己沿滑行道過去，整備完成後會變成「待推」，等你許可後推出發。\n現在看 RBW301：它早就在 RWY 09 的等待線排隊。資料條寫「跑道淨空，等你核准起飛」就代表可以放行；如果寫「等跑道淨空」，表示有飛機在跑道上，要等。`,
+          `已排定機門。它會自己沿滑行道過去，整備完成後會變成「待推」，等你許可後推出發。\n現在看 RBW301：它早就在 RWY 09 的等待線排隊。資料條寫「跑道淨空：叫它進跑道待命」就代表可以放行；如果寫「等跑道淨空」，表示有飛機在跑道上，要等。`,
         hint: () => '👉 請選取 RBW301',
         done: () => this.selectedIs(DEPARTURE_ID) || !departure(),
+      },
+      {
+        title: '進跑道待命',
+        targets: () => {
+          const b = this.menuButton(/進跑道待命|核准起飛/);
+          return b ? [b] : [this.stripOf(DEPARTURE_ID)];
+        },
+        body: () =>
+          takeoffEnabled()
+            ? '跑道一次只讓一架飛機使用。確認淨空後，先按「進跑道待命」（Line up and wait）：飛機會滑上跑道、對正方向，然後停在那裡等你放行。\n它一上跑道，跑道就算它的了——這時如果有飛機要落地，落地的那架會被迫重飛。所以進場機快到跑頭時，按鈕會變灰。\n（地圖上方的標籤會即時寫出現在誰占著跑道、還要幾秒淨空。）'
+            : '「進跑道待命」現在是灰色的——跑道上有別的飛機，或有進場機快到跑頭。時間會自動前進，等它離開再按。',
+        hint: () => (takeoffEnabled() ? '👉 按「進跑道待命」' : '等跑道淨空……'),
+        run: () => !takeoffEnabled(),
+        done: () => {
+          const f = departure();
+          return !f || f.phase === 'LINE_UP' || f.phase === 'TAKEOFF_ROLL' || f.phase === 'CLIMB_OUT';
+        },
       },
       {
         title: '核准起飛',
@@ -436,11 +454,11 @@ export class Tutorial {
           return b ? [b] : [this.stripOf(DEPARTURE_ID)];
         },
         body: () =>
-          takeoffEnabled()
-            ? '跑道一次只讓一架飛機使用。確認淨空後，按「核准起飛」。\n逆風起飛有加分；順風起飛還可能在滾行途中中止。'
-            : '「核准起飛」現在是灰色的——跑道上有別的飛機。時間會自動前進，等它離開跑道。',
-        hint: () => (takeoffEnabled() ? '👉 按「核准起飛」' : '等跑道淨空……'),
-        run: () => !takeoffEnabled(),
+          lineUpActive()
+            ? 'RBW301 已經在跑道上待命。現在按「核准起飛」放行。\n逆風起飛有加分；順風起飛還可能在滾行途中中止。待命別太久，等太久飛機會著急、塔台壓力也會上升。'
+            : '等它對正跑道……對正完成後就能放行了。',
+        hint: () => (lineUpActive() ? '👉 按「核准起飛」' : '等它進跑道……'),
+        run: () => !lineUpActive(),
         done: () => {
           const f = departure();
           return !f || f.phase === 'TAKEOFF_ROLL' || f.phase === 'CLIMB_OUT';
@@ -449,7 +467,7 @@ export class Tutorial {
       {
         title: '練習完成！',
         body: () =>
-          '今天學會的流程：\n① 看風向牌，選逆風跑道\n② 選飛機 → 核准進場（是預約，繞到旗子才離場）\n③ 落地後指定機門（哪個門比較好，自己去發現）\n④ 整備完成後後推 → 到等待線 → 核准起飛\n不知道該做什麼時，看資料條的「下一步」，綠色的「👉 輪到你」就是要你動手。\n要正式開始了，加油！',
+          '今天學會的流程：\n① 看風向牌，選逆風跑道\n② 選飛機 → 核准進場（是預約，繞到旗子才離場）\n③ 落地後指定機門（哪個門比較好，自己去發現）\n④ 整備完成後後推 → 到等待線 → 進跑道待命 → 核准起飛\n不知道該做什麼時，看資料條的「下一步」，綠色的「👉 輪到你」就是要你動手。\n要正式開始了，加油！',
         nextLabel: '開始正式管制',
       },
     ];

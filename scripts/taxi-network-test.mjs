@@ -131,7 +131,7 @@ for (let seed = seedLo; seed <= seedHi; seed++) {
         const cmds = s.getContextCommands(f);
         if (f.phase === 'HOLDING' && rng() < 0.5) cmds.find((c) => c.label.startsWith('進場') && c.enabled)?.onExecute();
         if (f.phase === 'READY_DEP' && rng() < 0.5) cmds.find((c) => c.label.startsWith('後推') && c.enabled)?.onExecute();
-        if (f.phase === 'HOLD_SHORT' && rng() < 0.6) cmds.find((c) => c.label.startsWith('核准起飛') && c.enabled)?.onExecute();
+        if ((f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP') && rng() < 0.6) (f.phase === 'HOLD_SHORT' && rng() < 0.6 ? cmds.find((c) => c.label.startsWith('進跑道待命') && c.enabled) : null ?? cmds.find((c) => c.label.startsWith('核准起飛') && c.enabled))?.onExecute();
         // 強風鎖住等待線所在的跑道時，玩家要改道到另一端（和真人一樣處理）
         if (f.phase === 'HOLD_SHORT' && s.state.wind.lockedRunway === f.assignedRunway && rng() < 0.6) cmds.find((c) => c.label.startsWith('改道') && c.enabled)?.onExecute();
         if (f.isArrival && ['TAXI_WAIT', 'TAXI_IN', 'APPROACH', 'FINAL', 'LANDING_ROLL'].includes(f.phase) && f.assignedGate === null && rng() < 0.5) {

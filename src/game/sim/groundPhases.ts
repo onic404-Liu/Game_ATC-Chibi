@@ -312,6 +312,24 @@ export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
 }
 
+/** 進跑道待命：沿圓弧滑上跑道、對正，之後停住等塔台放行；等太久和在等待線一樣累積壓力。 */
+export function stepLineUp(ctx: SimContext, f: Flight, env: PhaseEnv): void {
+  const { dt } = env;
+  if (f.waypoints.length > 0) {
+    followCurve(f, LINEUP_SPEED, dt);
+    f.altitude = 0;
+    return;
+  }
+  f.gspeed = 0;
+  f.heading = turnToward(f.heading, f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27, 3, dt);
+  f.statusText = `RWY ${f.assignedRunway} 跑道上待命，等你核准起飛`;
+  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
+  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+    f.visualMood = 'sweat';
+    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.7, 'WAIT_HOLD_SHORT');
+  }
+}
+
 /** 起飛滾行的起點（交叉口起飛：從等待線連接道穿過跑道中心線處開始）與抬輪點。 */
 export function takeoffRollGeometry(runway: RunwayId): { cross: Vec2; lineUp: Vec2; lift: Vec2 } {
   const crossNode = runway === '09' ? 'RWY_C1' : 'RWY_C4';

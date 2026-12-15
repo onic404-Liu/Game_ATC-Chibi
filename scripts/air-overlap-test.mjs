@@ -48,7 +48,13 @@ for (let si = 0; si < stages.length; si++) for (const seed of (process.env.SEEDS
         }
         if (f.phase === 'APPROACH' && rng() < 0.05) { s.selectFlight(f.id); s.getContextCommands(f).find((c) => c.label.startsWith('加速') && c.enabled)?.onExecute(); }
         if (f.phase === 'READY_DEP' && rng() < 0.5) { s.selectFlight(f.id); s.getContextCommands(f).find((c) => c.label.startsWith('後推') && c.enabled)?.onExecute(); }
-        if (f.phase === 'HOLD_SHORT' && rng() < 0.5) { s.selectFlight(f.id); s.getContextCommands(f).find((c) => c.label.startsWith('核准起飛') && c.enabled)?.onExecute(); }
+        if ((f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP') && rng() < 0.5) {
+          s.selectFlight(f.id);
+          const cs = s.getContextCommands(f);
+          // 預設直接放行起飛。LINEUP=1：一半班機先進跑道待命再放行（跑道占用時間變長，進場機會被迫重飛，空中更擠）
+          const lu = process.env.LINEUP && f.phase === 'HOLD_SHORT' && rng() < 0.5 ? cs.find((c) => c.label.startsWith('進跑道待命') && c.enabled) : null;
+          (lu ?? cs.find((c) => c.label.startsWith('核准起飛') && c.enabled))?.onExecute();
+        }
         if (f.isArrival && ['TAXI_WAIT', 'TAXI_IN', 'APPROACH', 'FINAL', 'LANDING_ROLL'].includes(f.phase) && f.assignedGate === null) {
           s.selectFlight(f.id);
           const open = s.getContextCommands(f).filter((c) => c.label.startsWith('滑行至') && c.enabled);
