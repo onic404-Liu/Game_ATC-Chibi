@@ -4,6 +4,7 @@ import { Flight } from './types';
 import { SimContext } from './sim/types';
 import { isRunwayOccupied } from './sim/airportResources';
 import { isRunwayLocked, tailwindKt } from './sim/wind';
+import { hasPendingCommand } from './sim/radio';
 
 /** you＝輪到玩家操作；wait＝在等別的條件；auto＝系統自動處理，不用管。 */
 export type NextStepKind = 'you' | 'wait' | 'auto';
@@ -76,4 +77,50 @@ export function stripRunway(f: Flight): string {
   if (f.phase === 'HOLDING') return f.pendingRunway ?? '—';
   if (f.phase === 'READY_DEP') return '—';
   return f.assignedRunway;
+}
+
+/** 三級通知：info＝通知（藍）、caution＝注意（橘）、warning＝警告（紅）。HUD 提示、資料條時限共用。 */
+export type NoticeLevel = 'info' | 'caution' | 'warning';
+
+/** 剩餘不到這麼多秒就從 info 升為 caution。 */
+export const STRIP_CAUTION_SEC = 10;
+
+export interface StripTimer {
+  /** 還剩幾秒（延誤後為 0）。 */
+  remainingSec: number;
+  /** 延誤了幾秒（未延誤為 0）。 */
+  lateSec: number;
+  level: NoticeLevel;
+  /** 復誦中：計時暫停。 */
+  paused: boolean;
+}
+
+/**
+ * 資料條時限：等玩家下令的階段，耐心值（調校面板可調）減掉已等待秒數。
+ * 超過耐心值＝延誤（紅），與壓力脈衝、準點評等用同一個 waitTimer，所以數字不會與規則脫節。
+ * 不需要玩家下令的階段回傳 null。
+ */
+export function stripTimer(ctx: SimContext, f: Flight): StripTimer | null {
+  const t = ctx.tuning;
+  let patience: number;
+  switch (f.phase) {
+    case 'HOLDING':
+      if (f.pendingRunway) return null; // 已預約放行：耐心計時暫停
+      patience = f.special === 'SOS' ? t.sosPatienceSec : t.holdingPatienceSec;
+      break;
+    case 'TAXI_WAIT':
+      patience = t.taxiAssignPatienceSec;
+      break;
+    case 'READY_DEP':
+    case 'HOLD_SHORT':
+      patience = t.groundPatienceSec;
+      break;
+    default:
+      return null;
+  }
+  const left = patience - f.waitTimer;
+  const lateSec = Math.max(0, -left);
+  const remainingSec = Math.max(0, left);
+  const level: NoticeLevel = lateSec > 0 ? 'warning' : remainingSec <= STRIP_CAUTION_SEC ? 'caution' : 'info';
+  return { remainingSec, lateSec, level, paused: hasPendingCommand(ctx, f.id) };
 }

@@ -1,5 +1,6 @@
 // 壓力增加時的畫面回饋：重大失誤震動舞台 + 紅閃；壓力牌放大；提示條顯示「+N% 班機 原因」。
 import { STRESS_INFO } from '../game/stressInfo';
+import { NoticeLevel } from '../game/nextStep';
 import { StressEvent } from '../game/types';
 
 const SHAKE_MS = 420;
@@ -10,6 +11,8 @@ const MINOR_COOLDOWN_MS = 1500; // 輕微事件（等太久）密集時，閃爍
 
 export interface StressFeedback {
   show(e: StressEvent): void;
+  /** 壓力下降：藍色「通知」級提示。 */
+  showRelief(amount: number): void;
   clear(): void;
 }
 
@@ -28,6 +31,16 @@ export function createStressFeedback(els: {
 
   let lastFxAt = -Infinity;
 
+  // 三級通知：warning＝紅（重大失誤）、caution＝橘（輕微）、info＝藍（通知）
+  const pushToast = (level: NoticeLevel, text: string): void => {
+    const toast = document.createElement('div');
+    toast.className = `stress-toast is-${level}${level === 'warning' ? ' is-major' : ''}`;
+    toast.textContent = text;
+    els.toasts.appendChild(toast);
+    while (els.toasts.childElementCount > MAX_TOASTS) els.toasts.firstElementChild?.remove();
+    window.setTimeout(() => toast.remove(), TOAST_MS);
+  };
+
   return {
     show(e) {
       const info = STRESS_INFO[e.source];
@@ -43,14 +56,13 @@ export function createStressFeedback(els: {
         lastFxAt = now;
       }
 
-      const toast = document.createElement('div');
-      toast.className = `stress-toast${info.major ? ' is-major' : ''}`;
       const who = e.callsign ? `${e.callsign} ` : '';
       const why = e.detail ? `${info.short}：${e.detail}` : info.short;
-      toast.textContent = `+${Math.round(e.amount)}% ${who}${why}`;
-      els.toasts.appendChild(toast);
-      while (els.toasts.childElementCount > MAX_TOASTS) els.toasts.firstElementChild?.remove();
-      window.setTimeout(() => toast.remove(), TOAST_MS);
+      pushToast(info.major ? 'warning' : 'caution', `+${Math.round(e.amount)}% ${who}${why}`);
+    },
+    showRelief(amount) {
+      const pct = Math.round(amount);
+      if (pct >= 1) pushToast('info', `-${pct}% 壓力下降`);
     },
     clear() {
       els.toasts.replaceChildren();

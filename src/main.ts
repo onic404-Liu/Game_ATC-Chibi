@@ -1,7 +1,7 @@
 import './style.css';
 import { SoundEngine } from './audio/sound';
 import { AIRLINES, GATE_ORDER, GROUND_NODES, gateWithShape } from './game/map';
-import { nextStepFor, stripRoute } from './game/nextStep';
+import { nextStepFor, stripRoute, stripTimer } from './game/nextStep';
 import { gateRouteFor } from './game/sim/gateRoute';
 import { forkOptionByDirection, nextForkOption } from './game/sim/routeEdit';
 import { AtcSimulation } from './game/simulation';
@@ -57,6 +57,7 @@ const sim = new AtcSimulation(
   {
     onSound: (cue) => sound.play(cue),
     onStress: (e) => stressFeedback.show(e),
+    onRelief: (amount) => stressFeedback.showRelief(amount),
     onRadioSpeak: (text, role) => sound.speakRadio(text, role),
   },
   initialTuning
@@ -566,7 +567,7 @@ function syncDomHud(): void {
     st.wind.recommendedRunway,
     st.wind.lockedRunway ?? '',
     st.isPaused ? 'P' : 'R',
-    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}`).join('|'),
+    st.flights.map((f) => `${f.id}:${f.phase}:${f.assignedGate ?? ''}:${f.assignedRunway}:${f.speedMode}:${Math.floor(f.phaseTimer)}:${nextStepFor(sim, f).text}:${stripTimerKey(f)}`).join('|'),
     GATE_ORDER.map((g) => `${g}:${st.gates[g].occupiedBy ?? ''}:${st.gates[g].reservedBy ?? ''}:${st.gates[g].closed ? 'x' : ''}`).join('|'),
   ].join('#');
 
@@ -582,6 +583,11 @@ function syncDomHud(): void {
     const rank = showResultDialog(resultDialog, sim.state, sim.stage, (r) => catImgs[r === 'C' ? 'alert' : 'victory'].src);
     recordResult(sim.stage.id, rank);
   }
+}
+
+function stripTimerKey(f: Flight): string {
+  const t = stripTimer(sim, f);
+  return t ? `${t.paused ? 'p' : ''}${Math.ceil(t.remainingSec)}/${Math.ceil(t.lateSec)}` : '';
 }
 
 function renderGatesAndStrips(): void {
@@ -641,7 +647,7 @@ function renderGatesAndStrips(): void {
     const info = AIRLINES[f.airline];
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'flight-strip' + (st.selectedFlightId === f.id ? ' is-selected' : '');
+    btn.className = `flight-strip ${f.isArrival ? 'is-arrival' : 'is-departure'}` + (st.selectedFlightId === f.id ? ' is-selected' : '');
     btn.style.setProperty('--strip-accent', info.color);
     btn.dataset.flightId = f.id;
     btn.style.setProperty('--strip-fallback', info.lightBg);
@@ -698,12 +704,20 @@ function renderGatesAndStrips(): void {
 
     status.append(dot, stTxt);
 
+    const timer = stripTimer(sim, f);
+    const timerEl = document.createElement('span');
+    timerEl.className = 'strip-timer' + (timer ? ` is-${timer.level}${timer.paused ? ' is-paused' : ''}` : ' is-none');
+    if (timer) {
+      timerEl.textContent = timer.lateSec > 0 ? `延誤 +${Math.ceil(timer.lateSec)}s` : `⏱${Math.ceil(timer.remainingSec)}s`;
+      timerEl.title = timer.paused ? '機師復誦中，計時暫停' : '玩家下令的時限，超過會變紅並增加壓力';
+    }
+
     const meta = document.createElement('span');
     meta.className = 'strip-meta';
     meta.textContent = stripRoute(f);
     meta.title = '停機位 > 跑道';
 
-    bottom.append(status, meta);
+    bottom.append(status, timerEl, meta);
 
     const step = nextStepFor(sim, f);
     const next = document.createElement('div');
