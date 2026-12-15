@@ -1,6 +1,5 @@
 // 標題畫面與選關畫面。只負責畫面與按鈕，進入關卡由 main.ts 決定怎麼做。
-import { isStageUnlocked, loadProgress, STAGES } from '../game/stages';
-import { STAGE_SANDBOX } from '../game/stageSandbox';
+import { isStageUnlocked, loadProgress, STAGE_LIST } from '../game/stages';
 import type { StageDef } from '../game/stage1';
 
 export interface TitleScreenDeps {
@@ -49,7 +48,7 @@ export class TitleScreen {
   private renderCards(): void {
     const progress = loadProgress();
     this.cards.textContent = '';
-    for (const stage of [...STAGES, STAGE_SANDBOX]) {
+    for (const stage of STAGE_LIST) {
       const unlocked = stage.endless || isStageUnlocked(stage, progress, this.d.unlockAll);
       const rec = progress[stage.id];
       const card = document.createElement('button');

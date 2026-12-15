@@ -8,8 +8,8 @@ import { AtcSimulation } from './game/simulation';
 import { DEV_MODE, stageFromUrl } from './devMode';
 import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuning';
 import { computePunctuality } from './game/punctuality';
-import { recordResult, STAGES } from './game/stages';
-import { STAGE_SANDBOX } from './game/stageSandbox';
+import { recordResult, STAGES, STAGE_LIST } from './game/stages';
+import { isAutoFlight } from './game/sim/seats';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
 import { showResultDialog } from './ui/resultDialog';
@@ -42,6 +42,7 @@ sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 
 const renderer = new IslandCanvasRenderer();
+renderer.isAuto = (f) => isAutoFlight(sim, f);
 renderer.tuning = { ...initialTuning };
 
 // 壓力回饋（sim 的 onStress 會呼叫它；DOM 元素在 index.html 已存在，腳本在 body 尾端執行）
@@ -652,7 +653,9 @@ function renderGatesAndStrips(): void {
     const info = AIRLINES[f.airline];
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `flight-strip ${f.isArrival ? 'is-arrival' : 'is-departure'}` + (st.selectedFlightId === f.id ? ' is-selected' : '');
+    const auto = isAutoFlight(sim, f);
+    btn.className = `flight-strip ${f.isArrival ? 'is-arrival' : 'is-departure'}` + (st.selectedFlightId === f.id ? ' is-selected' : '') + (auto ? ' is-auto' : '');
+    if (auto) btn.setAttribute('aria-disabled', 'true');
     btn.style.setProperty('--strip-accent', info.color);
     btn.dataset.flightId = f.id;
     btn.style.setProperty('--strip-fallback', info.lightBg);
@@ -738,7 +741,7 @@ function renderGatesAndStrips(): void {
 
     const next = document.createElement('div');
     next.className = `strip-next is-${talking ? 'wait' : step.kind}`;
-    next.textContent = talking ? '📻 通話中，復誦後才能下令' : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+    next.textContent = auto ? '進場管制自動處理中，不用管' : talking ? '📻 通話中，復誦後才能下令' : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
 
     btn.append(top, bottom, next);
 
@@ -848,7 +851,7 @@ const titleScreen = new TitleScreen({
 });
 
 const urlStage = stageFromUrl();
-const urlStageDef = urlStage !== null ? [...STAGES, STAGE_SANDBOX].find((x) => x.id === urlStage) : undefined;
+const urlStageDef = urlStage !== null ? STAGE_LIST.find((x) => x.id === urlStage) : undefined;
 syncDomHud();
 if (urlStageDef) startStage(urlStageDef);
 else titleScreen.showHome();

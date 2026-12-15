@@ -6,6 +6,7 @@ import { assignGate, describeOccupancy, isGateAvailableFor, hasQueueBehind, land
 import { hasPendingCommand, isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, toggleStandby, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff, lineUpAndWait } from './clearances';
+import { isAutoFlight } from './seats';
 import { triggerGoAround } from './goAround';
 import { STANDBY_MAX_SEC } from './taxi';
 import { isRunwayLocked, tailwindKt, takeoffAbortChance } from './wind';
@@ -38,6 +39,7 @@ function runwayNote(ctx: SimContext, runway: RunwayId, op: RunwayOp): { sub: str
 
 /** 通話中（指令還在復誦）整排按鈕與快捷鍵都鎖住，復誦說完才解鎖。 */
 export function getContextCommands(ctx: SimContext, flight: Flight | null): CommandAction[] {
+  if (flight && isAutoFlight(ctx, flight)) return buildBaseCommands(ctx, null); // 防呆：自動席位的班機不接受指令
   const cmds = buildContextCommands(ctx, flight);
   if (!flight || !hasPendingCommand(ctx, flight.id)) return cmds;
   return cmds.map((c) => ({

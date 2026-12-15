@@ -2,16 +2,17 @@
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { emitSound } from './radio';
+import { isAutoFlight } from './seats';
 
 export function selectFlight(ctx: SimContext, flightId: string | null): void {
-  if (flightId && !ctx.state.flights.some((f) => f.id === flightId && f.phase !== 'COMPLETED')) {
-    return;
-  }
+  const target = flightId ? ctx.state.flights.find((f) => f.id === flightId && f.phase !== 'COMPLETED') : null;
+  if (flightId && (!target || isAutoFlight(ctx, target))) return; // 系統自動處理的班機不能點選
   ctx.state.selectedFlightId = flightId;
   emitSound(ctx, 'click');
 }
 
 export function getSelectedFlight(ctx: SimContext): Flight | null {
   if (!ctx.state.selectedFlightId) return null;
-  return ctx.state.flights.find((f) => f.id === ctx.state.selectedFlightId && f.phase !== 'COMPLETED') ?? null;
+  const f = ctx.state.flights.find((x) => x.id === ctx.state.selectedFlightId && x.phase !== 'COMPLETED');
+  return f && !isAutoFlight(ctx, f) ? f : null;
 }

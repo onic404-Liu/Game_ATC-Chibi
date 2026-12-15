@@ -23,6 +23,9 @@ export interface StageScriptEvent {
   windKt?: number;
 }
 
+/** 管制席位：進場（空中盤旋與進場）、塔台（跑道待命與起飛）、地面（機門、滑行、後推）。 */
+export type Seat = 'APPROACH' | 'TOWER' | 'GROUND';
+
 export interface StageDef {
   id: number;
   title: string;
@@ -30,6 +33,11 @@ export interface StageDef {
   blurb: string;
   /** 本關新增的機制（選關卡片上的標籤）。 */
   mechanics: string[];
+  /**
+   * 玩家負責的席位。沒寫＝全部（現有關卡）。沒列入的席位由系統自動處理：
+   * 該席位的班機半透明、不能點選、不能下指令（入門關只管地面＋塔台）。
+   */
+  playerSeats?: Seat[];
   /** 本關關閉（維修中）的機門。 */
   closedGates?: GateId[];
   /** 無限時練習關：沒有時間限制、不結算，班機持續到場（間隔受「到場班機數量倍率」調整）。 */

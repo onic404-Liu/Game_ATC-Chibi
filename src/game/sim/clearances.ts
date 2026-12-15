@@ -63,8 +63,8 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
       key: `approach:${runway}`,
       apply: () => {
         if (f.phase !== 'HOLDING' || f.pendingRunway === runway || isRunwayLocked(ctx, runway)) return null;
-        // 第一次放行才算反應；更正跑道（replaced）不給，避免靠改派重複拿分
-        if (!replaced) awardReactionBonus(ctx, f, 'land', f.waitTimer, f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec);
+        // 第一次放行才算反應；更正跑道（replaced）不給，避免靠改派重複拿分；進場席位自動處理的關卡不是玩家的反應，不給
+        if (!replaced && (ctx.stage.playerSeats?.includes('APPROACH') ?? true)) awardReactionBonus(ctx, f, 'land', f.waitTimer, f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec);
         f.pendingRunway = runway;
         f.assignedRunway = runway;
         f.waitTimer = 0;
