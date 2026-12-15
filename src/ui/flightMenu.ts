@@ -47,6 +47,7 @@ export class FlightMenu {
       btn.type = 'button';
       btn.className = `cmd-btn cmd-${c.variant}`;
       btn.disabled = !c.enabled;
+      if (c.radioLocked) btn.classList.add('is-radio-locked');
       btn.setAttribute('role', 'menuitem');
       btn.dataset.slot = String(idx + 1);
       if (c.previewGate) btn.dataset.previewGate = c.previewGate;

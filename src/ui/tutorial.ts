@@ -165,7 +165,8 @@ export class Tutorial {
     }
     if (!this.active) return;
     const step = this.steps[this.index];
-    const wantRun = step.run ? step.run() : false;
+    // 指令已下、機師復誦中：時間要走，復誦說完指令才會生效（否則按鈕被通話鎖鎖住、步驟也不會完成）
+    const wantRun = (step.run ? step.run() : false) || st.pendingCommands.length > 0;
     if (wantRun) {
       st.isPaused = false;
       st.simSpeed = 3;
