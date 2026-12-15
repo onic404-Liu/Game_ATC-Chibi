@@ -15,6 +15,7 @@ import { TitleScreen } from './ui/titleScreen';
 import { showResultDialog } from './ui/resultDialog';
 import { createStressFeedback } from './ui/stressFeedback';
 import { CatMood, Flight, GateId, WindState } from './game/types';
+import { renderForecast } from './ui/forecastPanel';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
@@ -76,6 +77,7 @@ const hudStressBar = document.getElementById('hud-stress-bar') as HTMLElement;
 const hudWindDeg = document.getElementById('hud-wind-deg') as HTMLElement;
 const hudWindRwy = document.getElementById('hud-wind-rwy') as HTMLElement;
 const hudWindDetail = document.getElementById('hud-wind-detail') as HTMLElement;
+const forecastPanel = document.getElementById('forecast-panel') as HTMLElement;
 const windDial = document.getElementById('wind-dial') as unknown as SVGElement;
 const windArrow = document.getElementById('wd-arrow') as unknown as SVGGElement;
 const windEnd09 = document.getElementById('wd-09') as unknown as SVGTextElement;
@@ -543,6 +545,7 @@ function syncDomHud(): void {
   btnFast.classList.toggle('is-active', isSpeedCustom);
 
   renderWindBoard(st.wind);
+  renderForecast(forecastPanel, sim.stage, st, sim.tuning);
 
   if (st.catMood !== lastCatMood) {
     lastCatMood = st.catMood;
