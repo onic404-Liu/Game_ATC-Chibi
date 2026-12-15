@@ -73,6 +73,28 @@ export function awardTakeoffScore(ctx: SimContext, f: Flight): void {
   addPopup(ctx, f.pos, label, '#ffe04d');
 }
 
+let reactionPopupSeq = 0;
+
+/**
+ * 關鍵指令（進場許可、起飛許可）反應加成：班機等得越短，加分越多，線性遞減到 0。
+ * 時限 = 該班耐心秒數 x reactionWindowFrac。只加分數，不碰 combo、壓力與準點報告（S/A/B/C 不受影響）。
+ * 每班每種指令只算一次，更正許可或重飛後再放行不重複給。
+ */
+export function awardReactionBonus(ctx: SimContext, f: Flight, kind: 'land' | 'takeoff', waitedSec: number, patienceSec: number): void {
+  const paid = (f.reactionPaid ??= {});
+  if (paid[kind]) return;
+  paid[kind] = true;
+  const window = patienceSec * ctx.tuning.reactionWindowFrac;
+  if (window <= 0) return;
+  const pts = Math.round(ctx.tuning.reactionBonusMaxPts * Math.max(0, 1 - waitedSec / window));
+  if (pts <= 0) return;
+  addScore(ctx, pts);
+  ctx.state.stats.quickClearances++;
+  ctx.state.stats.reactionPts += pts;
+  // 浮動字卡用負號獨立編號：全域流水號會影響班機 id（地面讓路誰先走），不能因為多一個加分字卡就改變模擬走向。
+  ctx.state.popups.push({ id: -(++reactionPopupSeq), pos: { x: f.pos.x, y: f.pos.y - 24 }, text: `+${pts} ⚡反應`, color: '#6fd3ff', age: 0, duration: ctx.tuning.popupDurationSec });
+}
+
 export function addScore(ctx: SimContext, pts: number): void {
   ctx.state.score += pts;
 }
