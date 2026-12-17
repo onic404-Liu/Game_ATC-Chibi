@@ -5,6 +5,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
 import { spokenCallsign, spokenRunway } from './phraseology';
 import { addPopup, setCat } from './effects';
+import { isPriorityArrival } from './special';
 
 export function awardLandingScore(ctx: SimContext, f: Flight): void {
   const spec = getModelLiveSpec(ctx.tuning, f.model);
@@ -26,7 +27,7 @@ export function awardLandingScore(ctx: SimContext, f: Flight): void {
     if (ctx.state.combo >= 2) emitSound(ctx, 'combo');
   }
 
-  if (f.special === 'SOS') {
+  if (isPriorityArrival(f)) {
     relieveStress(ctx, ctx.tuning.sosStressRelief);
     setCat(ctx, 'happy', `太神了！緊急班機 ${f.callsign} 安全降落，壓力大幅下降！`, 5);
   } else if (f.special === 'VIP' && ctx.state.combo >= 4) {
@@ -67,6 +68,12 @@ export function awardTakeoffScore(ctx: SimContext, f: Flight): void {
     }
   }
 
+  if (f.special === 'SCRAMBLE') {
+    relieveStress(ctx, ctx.tuning.sosStressRelief);
+    addScore(ctx, 150);
+    setCat(ctx, 'victory', `緊急升空成功！${f.callsign} 已出擊，額外 +150，壓力大幅下降！`, 5);
+    f.special = 'NONE';
+  }
   f.visualMood = 'happy';
   f.moodTimer = ctx.tuning.planeMoodSec;
   const label = isHeadwind ? `+${pts} ★起飛 x${ctx.state.combo}` : `+${pts} 起飛`;

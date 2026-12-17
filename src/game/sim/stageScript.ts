@@ -11,6 +11,8 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushRadio, emitSound } from './radio';
 import { spokenCallsign } from './phraseology';
 import { setCat } from './effects';
+import { createParkedFlight } from './initialState';
+import { GATE_ORDER, GROUND_NODES } from '../map';
 
 export function processStageScript(ctx: SimContext, dt: number): void {
   const tempo = Math.max(0.1, ctx.tuning.waveTempoMult);
@@ -31,6 +33,8 @@ export function processStageScript(ctx: SimContext, dt: number): void {
         emitSound(ctx, 'goAround');
       } else if (ev.kind === 'THUNDERCLOUD_END') {
         ctx.state.thundercloud.active = false;
+      } else if (ev.kind === 'SCRAMBLE') {
+        triggerScramble(ctx, ev.id);
       }
 
       if (ev.catMessage && ev.catMood) {
@@ -73,6 +77,35 @@ export function processStageScript(ctx: SimContext, dt: number): void {
       spawnArrival(ctx, sp);
     }
   }
+}
+
+/**
+ * 緊急升空：挑一艘停在機門整備的班機，立刻整備完成並標成 SCRAMBLE（耐心很短）。
+ * 機門都空著就讓一艘新班機「緊急待命」停進空機門。沒有可用機門就略過。
+ */
+function triggerScramble(ctx: SimContext, eventId: string): void {
+  const parked = ctx.state.flights.filter((f) => f.phase === 'TURNAROUND' && f.special === 'NONE');
+  let target: Flight | undefined = parked.sort((a, b) => b.phaseDuration - b.phaseTimer - (a.phaseDuration - a.phaseTimer))[0];
+  if (!target) {
+    // 空機門才行：沒占用、沒預約，附近也沒有剛後推出來還在接駁道上的班機
+    const gate = GATE_ORDER.find(
+      (g) =>
+        !ctx.state.gates[g].closed &&
+        !ctx.state.gates[g].occupiedBy &&
+        !ctx.state.gates[g].reservedBy &&
+        !ctx.state.flights.some((o) => o.phase !== 'COMPLETED' && o.altitude < 0.06 && distance(o.pos, GROUND_NODES[g].pos) < 90)
+    );
+    if (!gate) return;
+    const airline = ctx.state.gates[gate].airline;
+    const num = 300 + (ctx.state.flights.length % 600);
+    target = createParkedFlight(`${eventId}_${airline}${num}`, `${airline}${num}`, airline, 'DH8B', gate, 0, 4);
+    ctx.state.gates[gate].occupiedBy = target.id;
+    ctx.state.flights.push(target);
+  }
+  target.special = 'SCRAMBLE';
+  target.phaseTimer = Math.max(target.phaseTimer, target.phaseDuration - 1.5);
+  target.statusText = '⚡ 緊急升空！';
+  emitSound(ctx, 'goAround');
 }
 
 const SANDBOX_AIRLINES: AirlineCode[] = ['CRN', 'BLU', 'GRN', 'RBW'];
@@ -151,12 +184,12 @@ export function spawnArrival(ctx: SimContext, sp: SpawnSpec): void {
 
   ctx.state.flights.push(flight);
   emitSound(ctx, 'newFlight');
-  const tag = sp.special === 'VIP' ? ' ★VIP' : sp.special === 'SOS' ? ' ⚠低油量' : '';
+  const tag = sp.special === 'VIP' ? ' ★VIP' : sp.special === 'SOS' ? ' ⚠低油量' : sp.special === 'DMG' ? ' ⚠受損' : '';
   pushRadio(ctx, 
     'RADAR',
     `[RADAR] ${sp.callsign} (${sp.model}${tag}) 進入區域雷達，約 ${etaSec} 秒後從${fromLeft ? '左側' : '右側'}飛入盤旋區。`,
-    `Island approach, ${spokenCallsign(sp.callsign)}, ${sp.special === 'SOS' ? 'mayday, low fuel, requesting priority' : 'inbound'}.`,
-    sp.special === 'SOS' ? 'warn' : 'info',
+    `Island approach, ${spokenCallsign(sp.callsign)}, ${sp.special === 'SOS' ? 'mayday, low fuel, requesting priority' : sp.special === 'DMG' ? 'mayday, damaged, requesting priority' : 'inbound'}.`,
+    sp.special === 'SOS' || sp.special === 'DMG' ? 'warn' : 'info',
     'pilot'
   );
 }

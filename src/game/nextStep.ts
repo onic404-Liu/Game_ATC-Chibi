@@ -5,6 +5,7 @@ import { SimContext } from './sim/types';
 import { describeOccupancy, landingConflictSoon, runwayOccupancy } from './sim/airportResources';
 import { isRunwayLocked, tailwindKt } from './sim/wind';
 import { hasPendingCommand } from './sim/radio';
+import { groundPatienceFor, holdingPatienceFor } from './sim/special';
 
 /** you＝輪到玩家操作；wait＝在等別的條件；auto＝系統自動處理，不用管。 */
 export type NextStepKind = 'you' | 'wait' | 'auto';
@@ -118,7 +119,7 @@ export function stripTimer(ctx: SimContext, f: Flight): StripTimer | null {
   switch (f.phase) {
     case 'HOLDING':
       if (f.pendingRunway) return null; // 已預約放行：耐心計時暫停
-      patience = f.special === 'SOS' ? t.sosPatienceSec : t.holdingPatienceSec;
+      patience = holdingPatienceFor(t, f);
       break;
     case 'TAXI_WAIT':
       patience = t.taxiAssignPatienceSec;
@@ -126,7 +127,7 @@ export function stripTimer(ctx: SimContext, f: Flight): StripTimer | null {
     case 'READY_DEP':
     case 'HOLD_SHORT':
     case 'LINE_UP':
-      patience = t.groundPatienceSec;
+      patience = groundPatienceFor(t, f);
       break;
     default:
       return null;

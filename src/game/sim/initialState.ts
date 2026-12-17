@@ -49,11 +49,11 @@ export function createInitialGates(): Record<GateId, GateState> {
   };
 }
 
-export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
-  const gates = createInitialGates();
-
-  // 開場：兩架飛機停在機門整備、準備出發；跑道上沒有等起飛的飛機，空中也沒有班機（班機之後從螢幕外飛進來）。
-  const parked = (id: string, callsign: string, airline: Flight['airline'], model: Flight['model'], gate: GateId, left: number, total: number): Flight => ({
+/** 停在機門整備中的班機（開場與「緊急升空」事件用）。 */
+export function createParkedFlight(
+  id: string, callsign: string, airline: Flight['airline'], model: Flight['model'], gate: GateId, left: number, total: number
+): Flight {
+  return {
     id,
     callsign,
     airline,
@@ -90,7 +90,14 @@ export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
     isHoldingGround: false,
     statusText: '整備中...',
     hasRequestedAlert: false,
-  });
+  };
+}
+
+export function createFreshState(tuning: GameTuning, rngSeed = 1): GameState {
+  const gates = createInitialGates();
+
+  // 開場：兩架飛機停在機門整備、準備出發；跑道上沒有等起飛的飛機，空中也沒有班機（班機之後從螢幕外飛進來）。
+  const parked = createParkedFlight;
   const crn102 = parked('init_crn102', 'CRN102', 'CRN', 'B737', 'G1', 6, 12);
   const blu210 = parked('init_blu210', 'BLU210', 'BLU', 'DH8B', 'G2', 14, 20);
   gates.G1.occupiedBy = crn102.id;

@@ -23,6 +23,7 @@ import {
   turnToward,
 } from './kinematics';
 import { gateRouteFor } from './gateRoute';
+import { groundPatienceFor, isScramble, REPAIR_TURNAROUND_MULT } from './special';
 
 function incrementCallsign(callsign: string): string {
   const match = /^([A-Z]+)(\d+)$/.exec(callsign);
@@ -136,13 +137,19 @@ export function stepTaxiIn(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.turnaroundTotal = f.isColorMatched
       ? Math.max(1, Math.round(spec.turnaroundSec * ctx.tuning.colorMatchTurnaroundMult))
       : spec.turnaroundSec;
+    if (f.special === 'DMG') f.turnaroundTotal = Math.round(f.turnaroundTotal * REPAIR_TURNAROUND_MULT);
     f.phase = 'TURNAROUND';
     f.phaseTimer = 0;
     f.phaseDuration = f.turnaroundTotal;
     f.gspeed = 0;
     f.isHoldingGround = false;
     f.standby = false;
-    f.statusText = f.isColorMatched ? `★同色快速整備 (${f.turnaroundTotal}s)` : `地勤整備中 (${f.turnaroundTotal}s)`;
+    f.statusText =
+      f.special === 'DMG'
+        ? `緊急維修中 (${f.turnaroundTotal}s)`
+        : f.isColorMatched
+        ? `★同色快速整備 (${f.turnaroundTotal}s)`
+        : `地勤整備中 (${f.turnaroundTotal}s)`;
 
     if (f.isColorMatched) {
       const matchBonus = Math.round(
@@ -174,6 +181,12 @@ export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void 
   // 停在機門：機頭朝向航廈（右下角）
   f.heading = turnToward(f.heading, GATE_PARK_HEADING, 1.5, dt);
   if (f.phaseTimer >= f.phaseDuration) {
+    if (f.special === 'DMG') {
+      // 維修完成：受損班機修好了，加分並解除「受損」標籤（之後以一般班機出擊）
+      addScore(ctx, 150);
+      addPopup(ctx, f.pos, '🔧 維修完成 +150', '#7ef7b4');
+      f.special = 'NONE';
+    }
     f.phase = 'READY_DEP';
     f.isArrival = false;
     f.callsign = incrementCallsign(f.callsign);
@@ -193,9 +206,10 @@ export function stepTurnaround(ctx: SimContext, f: Flight, env: PhaseEnv): void 
 export function stepReadyDeparture(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
-  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+  const patience = groundPatienceFor(ctx.tuning, f);
+  if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
-    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.65, 'WAIT_READY_DEP');
+    stepWaitStress(ctx, f, dt, patience, isScramble(f) ? 1.4 : 0.65, 'WAIT_READY_DEP');
   }
 }
 
@@ -306,9 +320,10 @@ export function stepTaxiOut(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 export function stepHoldShort(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
-  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+  const patience = groundPatienceFor(ctx.tuning, f);
+  if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
-    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.7, 'WAIT_HOLD_SHORT');
+    stepWaitStress(ctx, f, dt, patience, isScramble(f) ? 1.4 : 0.7, 'WAIT_HOLD_SHORT');
   }
 }
 
@@ -324,9 +339,10 @@ export function stepLineUp(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.heading = turnToward(f.heading, f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27, 3, dt);
   f.statusText = `RWY ${f.assignedRunway} 跑道上待命，等你核准起飛`;
   if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt;
-  if (f.waitTimer > ctx.tuning.groundPatienceSec) {
+  const patience = groundPatienceFor(ctx.tuning, f);
+  if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
-    stepWaitStress(ctx, f, dt, ctx.tuning.groundPatienceSec, 0.7, 'WAIT_HOLD_SHORT');
+    stepWaitStress(ctx, f, dt, patience, isScramble(f) ? 1.4 : 0.7, 'WAIT_HOLD_SHORT');
   }
 }
 

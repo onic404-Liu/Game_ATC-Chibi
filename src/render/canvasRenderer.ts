@@ -908,7 +908,7 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  private drawSmokes(ctx: CanvasRenderingContext2D, state: GameState): void {
+  protected drawSmokes(ctx: CanvasRenderingContext2D, state: GameState): void {
     const puffImg = assets.get('vfx_smoke_puff');
     for (const s of state.smokes) {
       const alpha = Math.max(0, 1 - s.age / s.duration);
@@ -928,7 +928,7 @@ export class IslandCanvasRenderer {
     }
   }
 
-  private drawPopups(ctx: CanvasRenderingContext2D, state: GameState): void {
+  protected drawPopups(ctx: CanvasRenderingContext2D, state: GameState): void {
     for (const p of state.popups) {
       const alpha = Math.max(0, 1 - Math.pow(p.age / p.duration, 2));
       ctx.save();
