@@ -1,6 +1,6 @@
 export type AirlineCode = 'CRN' | 'BLU' | 'GRN' | 'RBW';
 export type AircraftModel = 'DH8B' | 'B737' | 'B777';
-export type SpecialTag = 'NONE' | 'VIP' | 'SOS';
+export type SpecialTag = 'NONE' | 'VIP' | 'SOS' | 'DMG' | 'SCRAMBLE';
 export type RunwayId = '09' | '27';
 export type GateId = 'G1' | 'G2' | 'G3' | 'G4';
 export type SpeedMode = 'SLOW' | 'NORMAL' | 'FAST';

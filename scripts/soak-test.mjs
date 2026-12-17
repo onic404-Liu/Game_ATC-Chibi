@@ -14,10 +14,12 @@ await build({
   entryPoints: ['simulation', 'stage1', 'stages', 'tuning', 'map', 'punctuality'].map((n) => join(root, `src/game/${n}.ts`)).concat([join(root, 'src/game/review.ts')]),
   bundle: true, format: 'esm', platform: 'node', outdir: out, outbase: join(root, 'src/game'), logLevel: 'error',
 });
+await build({ entryPoints: [join(root, 'src/theme/spaceStages.ts')], bundle: true, format: 'esm', platform: 'node', outdir: out, logLevel: 'error' });
 const imp = (p) => import(pathToFileURL(join(out, p)).href);
+const { SPACE_STAGE_1, SPACE_STAGE_2 } = await imp('spaceStages.js');
 const { AtcSimulation } = await imp('simulation.js');
 const { STAGES } = await imp('stages.js');
-const STAGE = STAGES.find((x) => x.id === Number(process.env.STAGE ?? 1));
+const STAGE = [...STAGES, SPACE_STAGE_1, SPACE_STAGE_2].find((x) => x.id === Number(process.env.STAGE ?? 1));
 if (!STAGE) throw new Error(`沒有 STAGE=${process.env.STAGE} 這一關`);
 const { DEFAULT_TUNING } = await imp('tuning.js');
 const { buildReview } = await imp('review.js');
@@ -151,7 +153,7 @@ for (const cfg of configs) {
         // 落地機被出口等待點上「等玩家下令」的班機擋住，是玩家還沒回應（TAXI_WAIT 另有策略延遲檢查），不是模擬死鎖
         const behindWaiting = f.phase === 'LANDING_ROLL' && st.flights.some((o) => o.phase === 'TAXI_WAIT');
         if (behindWaiting) cur.at = now; // 玩家回應前不計時
-        if (lim && !ovalFull && now - cur.at > lim && !cur.reported) { cur.reported = true; fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
+        if (lim && !ovalFull && now - cur.at > lim && !cur.reported) { cur.reported = true; if (process.env.DUMP) { console.log('--- STALL', tag, now.toFixed(0), 'wind', JSON.stringify(st.wind), 'storm', st.thundercloud.active); for (const o of st.flights.filter((x) => x.phase !== 'COMPLETED')) console.log(o.callsign, o.special, o.phase, 'rwy', o.assignedRunway, 'pend', o.pendingRunway, 'pos', Math.round(o.pos.x), Math.round(o.pos.y), 'alt', o.altitude.toFixed(2), 'wp', o.waypoints.length, 'spd', (o.gspeed ?? 0).toFixed(1), 'wait', o.waitTimer.toFixed(0)); } fail(`${tag} ${f.callsign} 在 ${f.phase} 停滯超過 ${lim}s（t=${now.toFixed(0)}，位置 ${Math.round(f.pos.x)},${Math.round(f.pos.y)}）`); }
         if (GROUND.has(f.phase)) g.push(f);
         // 地面排隊停滯：需要玩家動作的階段由策略處理，這裡抓「沒有被前車/玩家擋住」的原地互等
         if ((f.phase === 'TAXI_OUT' || f.phase === 'TAXI_IN') && f.holdSec > Number(process.env.HOLD_LIMIT ?? 100)) { if (!violations.some((v) => v.startsWith(`${tag} ${f.callsign} 地面禮讓卡住`))) dumpGround(s, tag); fail(`${tag} ${f.callsign} 地面禮讓卡住（${f.currentTaxiNode}→${f.taxiPath[0]}，${f.phase}）`); }

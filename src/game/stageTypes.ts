@@ -14,7 +14,7 @@ export interface SpawnSpec {
 export interface StageScriptEvent {
   atElapsedSec: number;
   id: string;
-  kind: 'WIND_WARNING' | 'WIND_SHIFT' | 'THUNDERCLOUD_START' | 'THUNDERCLOUD_END' | 'WAVE_BANNER';
+  kind: 'WIND_WARNING' | 'WIND_SHIFT' | 'THUNDERCLOUD_START' | 'THUNDERCLOUD_END' | 'WAVE_BANNER' | 'SCRAMBLE';
   catMessage?: string;
   catMood?: 'normal' | 'happy' | 'alert';
   radioText?: string;

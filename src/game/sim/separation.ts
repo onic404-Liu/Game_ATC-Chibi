@@ -5,6 +5,7 @@ import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext } from './types';
 import { getModelLiveSpec } from './modelSpec';
 import { AIR_ACCEL, AIR_DECEL, approachSpeed } from './kinematics';
+import { isPriorityArrival } from './special';
 
 // ───────── 盤旋：沿橢圓弧長量間距 ─────────
 const ARC_N = 720;
@@ -58,7 +59,7 @@ export function passedHoldExit(prev: number, next: number, runway: RunwayId): bo
 export function holdingLapPerSec(ctx: SimContext, f: Flight): number {
   const t = ctx.tuning;
   const speedFactor = f.speedMode === 'FAST' ? t.speedCmdFastMult : f.speedMode === 'SLOW' ? t.speedCmdSlowMult : 1;
-  const sosBoost = f.pendingRunway !== null && f.special === 'SOS' ? t.sosHoldingSpeedMult : 1;
+  const sosBoost = f.pendingRunway !== null && isPriorityArrival(f) ? t.sosHoldingSpeedMult : 1;
   return (t.holdingSpeedPx * getModelLiveSpec(t, f.model).airSpeedMult * speedFactor * sosBoost) / HOLD_LAP_PX;
 }
 

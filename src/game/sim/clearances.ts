@@ -12,6 +12,7 @@ import { triggerGoAround } from './goAround';
 import { announcedWindDeg, fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
 import { nextRandom } from './rng';
 import { awardReactionBonus } from './scoring';
+import { groundPatienceFor, holdingPatienceFor } from './special';
 import { takeoffRollGeometry } from './groundPhases';
 import { endStandby } from './taxi';
 import { filletCorner, RUNWAY_CORNER_PX } from './kinematics';
@@ -64,7 +65,7 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
       apply: () => {
         if (f.phase !== 'HOLDING' || f.pendingRunway === runway || isRunwayLocked(ctx, runway)) return null;
         // 第一次放行才算反應；更正跑道（replaced）不給，避免靠改派重複拿分；進場席位自動處理的關卡不是玩家的反應，不給
-        if (!replaced && (ctx.stage.playerSeats?.includes('APPROACH') ?? true)) awardReactionBonus(ctx, f, 'land', f.waitTimer, f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec);
+        if (!replaced && (ctx.stage.playerSeats?.includes('APPROACH') ?? true)) awardReactionBonus(ctx, f, 'land', f.waitTimer, holdingPatienceFor(ctx.tuning, f));
         f.pendingRunway = runway;
         f.assignedRunway = runway;
         f.waitTimer = 0;
@@ -332,7 +333,7 @@ export function clearTakeoff(ctx: SimContext, flightId: string): void {
         if (f.phase === 'HOLD_SHORT' && isRunwayLocked(ctx, f.assignedRunway)) return null;
         const spec = getModelLiveSpec(ctx.tuning, f.model);
         const wasLinedUp = f.phase === 'LINE_UP';
-        awardReactionBonus(ctx, f, 'takeoff', f.waitTimer, ctx.tuning.groundPatienceSec);
+        awardReactionBonus(ctx, f, 'takeoff', f.waitTimer, groundPatienceFor(ctx.tuning, f));
         f.phase = 'TAKEOFF_ROLL';
         f.phaseTimer = 0;
         f.phaseDuration = Math.max(0.25, spec.rollSec / ctx.tuning.takeoffRollSpeedMult);

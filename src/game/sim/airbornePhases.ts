@@ -4,6 +4,7 @@ import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, 
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
+import { holdingPatienceFor, isPriorityArrival } from './special';
 import { pushRadio, hasPendingCommand } from './radio';
 import { isRunwayLocked, landingRollStretch } from './wind';
 import { spokenCallsign, spokenRunway } from './phraseology';
@@ -84,10 +85,10 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   f.exitEtaSec = null;
 
   if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt; // 復誦中：玩家已回應，不算晾著
-  const patience = f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec;
+  const patience = holdingPatienceFor(ctx.tuning, f);
   if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
-    stepWaitStress(ctx, f, dt, patience, f.special === 'SOS' ? 1.5 : 0.75, 'WAIT_HOLDING');
+    stepWaitStress(ctx, f, dt, patience, isPriorityArrival(f) ? 1.5 : 0.75, 'WAIT_HOLDING');
   }
 }
 

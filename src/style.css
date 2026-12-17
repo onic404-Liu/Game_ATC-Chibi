@@ -2382,3 +2382,23 @@ html.skin-lowpoly .stress-toast:not(.is-major) {
   filter: none;
 }
 html.skin-lowpoly .stress-toast.is-major { border-left-color: #ff6b6b; }
+
+/* ---- ?theme=space：太空港戰時版（只改標題畫面與色調，其餘沿用原版 UI） ---- */
+html.theme-space .title-screen {
+  background:
+    radial-gradient(circle at 80% 84%, rgba(120, 150, 255, 0.5) 0 110px, rgba(60, 80, 170, 0) 112px),
+    radial-gradient(ellipse at 20% 20%, rgba(150, 70, 200, 0.35), rgba(0, 0, 0, 0) 55%),
+    radial-gradient(ellipse at 85% 15%, rgba(40, 120, 220, 0.3), rgba(0, 0, 0, 0) 50%),
+    linear-gradient(180deg, #060a1c 0%, #0c1334 100%);
+}
+html.theme-space .title-clouds i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 120px 40px #cfe3ff, 300px -30px #fff, 520px 90px #ffe9c2, 700px 10px #fff, 880px 70px #cfe3ff, 1100px -20px #fff, 60px 200px #fff, 420px 240px #cfe3ff;
+  animation-duration: 140s;
+}
+html.theme-space .title-kicker { color: #8fc2ff; }
+html.theme-space .title-sub { color: #cfe0ff; }
+html.theme-space .title-logo { -webkit-text-stroke: 8px #0b1030; text-shadow: 0 8px 0 #0b1030, 0 0 30px rgba(110, 170, 255, 0.55); }

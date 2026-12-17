@@ -10,6 +10,7 @@ import { GameTuning, getModifiedKeys, loadTuning, saveTuning } from './game/tuni
 import { computePunctuality } from './game/punctuality';
 import { recordResult, STAGES, STAGE_LIST } from './game/stages';
 import { isAutoFlight } from './game/sim/seats';
+import { specialMark } from './game/sim/special';
 import { StageDef } from './game/stage1';
 import { TitleScreen } from './ui/titleScreen';
 import { showResultDialog } from './ui/resultDialog';
@@ -21,6 +22,8 @@ import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
 import { compactStatus, compactStep } from './ui/compactText';
 import { LowPolyRenderer } from './render/lowpoly/LowPolyRenderer';
+import { SpaceRenderer } from './render/space/SpaceRenderer';
+import { installSpaceTheme, isSpaceTheme } from './theme/space';
 import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
@@ -28,6 +31,7 @@ import { RadioHistory } from './ui/radioHistory';
 import type { TuningPanelController } from './ui/tuningPanel';
 import { setTutorialAutoStart, shouldAutoStartTutorial, Tutorial, getTutorialPref } from './ui/tutorial';
 
+if (isSpaceTheme) installSpaceTheme(document.body);
 installStageScale(document.getElementById('app') as HTMLElement);
 applyUiAssetCssVars();
 assets.preloadCanvasAssets();
@@ -46,7 +50,7 @@ sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 // ?skin=lowpoly：低多邊形等距美術版（只換畫面，遊戲邏輯與 UI 完全共用）
 const skinLowPoly = new URLSearchParams(location.search).get('skin') === 'lowpoly' || (window as unknown as { __FORCE_SKIN?: string }).__FORCE_SKIN === 'lowpoly';
 if (skinLowPoly) document.documentElement.classList.add('skin-lowpoly');
-const renderer: IslandCanvasRenderer = skinLowPoly ? new LowPolyRenderer() : new IslandCanvasRenderer();
+const renderer: IslandCanvasRenderer = isSpaceTheme ? new SpaceRenderer() : skinLowPoly ? new LowPolyRenderer() : new IslandCanvasRenderer();
 renderer.isAuto = (f) => isAutoFlight(sim, f);
 renderer.tuning = { ...initialTuning };
 
@@ -650,7 +654,7 @@ function renderGatesAndStrips(): void {
     .filter((f) => f.phase !== 'COMPLETED')
     .sort((a, b) => {
       const priority = (f: Flight) =>
-        f.special === 'SOS' ? 0 : f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP' || f.phase === 'HOLDING' || f.phase === 'READY_DEP' ? 1 : 2;
+        f.special === 'SOS' || f.special === 'DMG' || f.special === 'SCRAMBLE' ? 0 : f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP' || f.phase === 'HOLDING' || f.phase === 'READY_DEP' ? 1 : 2;
       return priority(a) - priority(b);
     });
 
@@ -680,7 +684,7 @@ function renderGatesAndStrips(): void {
 
     const cs = document.createElement('span');
     cs.className = 'strip-callsign';
-    cs.textContent = `${f.special === 'VIP' ? '★' : f.special === 'SOS' ? '⚠' : ''}${f.callsign}`;
+    cs.textContent = `${specialMark(f.special)}${f.callsign}`;
 
     const model = document.createElement('span');
     model.className = 'strip-model';
@@ -703,7 +707,7 @@ function renderGatesAndStrips(): void {
     const dot = document.createElement('span');
     dot.className = 'status-dot';
     const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP';
-    dot.style.background = f.special === 'SOS' ? '#ff4444' : needsAction ? '#3de07a' : '#ffd24d';
+    dot.style.background = f.special === 'SOS' || f.special === 'DMG' || f.special === 'SCRAMBLE' ? '#ff4444' : needsAction ? '#3de07a' : '#ffd24d';
     // 通話中＝藍色閃爍；輪到玩家下令＝亮紅（原作 Strip 圖示規則）
     const talking = isTalking(f);
     const step = nextStepFor(sim, f);
@@ -765,7 +769,7 @@ function renderCommandDeck(): void {
     selectedHeader.textContent = '請點選畫面或資料條上的班機';
   } else {
     const info = AIRLINES[f.airline];
-    const tag = f.special === 'VIP' ? ' · ★VIP雙倍' : f.special === 'SOS' ? ' · ⚠緊急優先' : '';
+    const tag = f.special === 'VIP' ? ' · ★VIP雙倍' : f.special === 'SOS' ? ' · ⚠緊急優先' : f.special === 'DMG' ? ' · 🔧受損優先' : f.special === 'SCRAMBLE' ? ' · ⚡緊急升空' : '';
     selectedHeader.textContent = `${f.callsign} (${info.nameZh} · ${f.model}${tag})`;
   }
 
@@ -832,7 +836,7 @@ function startStage(stage: StageDef): void {
   btnExitSandbox.hidden = !stage.endless;
   titleScreen.hide();
   syncDomHud();
-  if (stage.id === STAGES[0].id && shouldAutoStartTutorial()) tutorial.start();
+  if (!isSpaceTheme && stage.id === STAGES[0].id && shouldAutoStartTutorial()) tutorial.start();
 }
 
 function goToStageSelect(): void {
