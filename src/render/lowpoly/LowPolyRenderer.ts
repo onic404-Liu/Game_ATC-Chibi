@@ -35,7 +35,7 @@ export class LowPolyRenderer extends IslandCanvasRenderer {
   }
 
   private flightScreen(f: Flight): Vec2 {
-    const z = GROUND_Z + f.altitude * ALT_LIFT + planeBodyRadius(f.model) * 0.6;
+    const z = GROUND_Z + this.altitudeOf(f) * ALT_LIFT + planeBodyRadius(f.model) * 0.6;
     return project(f.pos.x, f.pos.y, z);
   }
 
@@ -343,6 +343,14 @@ export class LowPolyRenderer extends IslandCanvasRenderer {
     return 1.3 * (f.model === 'DH8B' ? this.tuning.dh8bVisualScale : f.model === 'B777' ? this.tuning.b777VisualScale : this.tuning.b737VisualScale);
   }
 
+  /** 空中班機依編號錯開三個視覺高度層，擠在同一處盤旋時機身也不會疊在一起。 */
+  private altitudeOf(f: Flight): number {
+    if (f.altitude < 0.3) return f.altitude;
+    let h = 0;
+    for (let i = 0; i < f.id.length; i++) h = (h * 31 + f.id.charCodeAt(i)) % 97;
+    return f.altitude + (h % 3) * 0.22 * Math.min(1, f.altitude);
+  }
+
   private edgeAlpha(f: Flight): number {
     if (f.altitude < 0.06) return 1;
     const m = Math.min(f.pos.x, WORLD_WIDTH - f.pos.x, f.pos.y, WORLD_HEIGHT - f.pos.y);
@@ -372,7 +380,7 @@ export class LowPolyRenderer extends IslandCanvasRenderer {
     const scale = this.visualScale(f);
     const R = planeBodyRadius(f.model) * scale;
     const anim = this.animatePlane(f, t);
-    const lift = GROUND_Z + f.altitude * ALT_LIFT + R * 0.95 + (anim.bob > 0 ? 0 : 0);
+    const lift = GROUND_Z + this.altitudeOf(f) * ALT_LIFT + R * 0.95;
     const bank = Math.max(-0.45, Math.min(0.45, f.bankAngle * 1.3));
     const xf = makeXform(f.pos.x, f.pos.y, lift, f.heading, bank, -anim.pitch * 1.1, scale);
     const faces: Face[] = placeFaces(planeLocalFaces(f.model, f.airline, f.special), xf);
@@ -550,30 +558,31 @@ export class LowPolyRenderer extends IslandCanvasRenderer {
     const R = planeBodyRadius(f.model) * scale;
     const a = this.edgeAlpha(f) * ((this.isAuto?.(f) ?? false) ? 0.55 : 1);
     if (a <= 0.02) return;
-    const anchor = project(f.pos.x, f.pos.y, GROUND_Z + f.altitude * ALT_LIFT + R * 3.2 + 12);
+    const base = project(f.pos.x, f.pos.y, GROUND_Z + this.altitudeOf(f) * ALT_LIFT + R * 2.2);
+    const anchor = { x: base.x + 16, y: base.y - 10 };
     const label = `${f.special === 'VIP' ? '★' : f.special === 'SOS' ? '⚠' : ''}${f.callsign}`;
     ctx.save();
     ctx.globalAlpha = a;
-    ctx.font = 'bold 11px "Fredoka","Noto Sans TC",sans-serif';
-    const w = ctx.measureText(label).width + 22;
-    const h = 17;
-    const bx = anchor.x - w / 2 + 4;
+    ctx.font = 'bold 9px "Fredoka","Noto Sans TC",sans-serif';
+    const w = ctx.measureText(label).width + 16;
+    const h = 13;
+    const bx = anchor.x - w / 2 + 3;
     const by = anchor.y - h;
     ctx.fillStyle = selected ? '#ffe27a' : '#fbf4e0';
     ctx.strokeStyle = selected ? '#9b6409' : '#2b3150';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.roundRect(bx, by, w, h, 4);
+    ctx.roundRect(bx, by, w, h, 3);
     ctx.fill();
     ctx.stroke();
     // 上緣航空公司色帶
     ctx.fillStyle = info.color;
-    ctx.fillRect(bx + 1, by + 1, w - 2, 3);
+    ctx.fillRect(bx + 1, by + 1, w - 2, 2);
     // 菱形徽章
     const needsAction = f.phase === 'HOLDING' || f.phase === 'READY_DEP' || f.phase === 'HOLD_SHORT' || f.phase === 'LINE_UP';
     const dx = bx;
     const dy = by + h / 2 + 1;
-    const r = 7;
+    const r = 5;
     ctx.fillStyle = f.special === 'SOS' ? '#ff4d4d' : needsAction ? '#37d67a' : '#26304f';
     ctx.strokeStyle = '#fbf4e0';
     ctx.lineWidth = 1.6;
@@ -588,7 +597,7 @@ export class LowPolyRenderer extends IslandCanvasRenderer {
     ctx.fillStyle = selected ? '#231b0e' : '#22283f';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, bx + 12, by + h / 2 + 1.5);
+    ctx.fillText(label, bx + 8, by + h / 2 + 1.5);
     void t;
     ctx.restore();
   }

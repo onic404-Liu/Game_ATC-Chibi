@@ -23,7 +23,7 @@ const maxB = Math.max(...corners.map((c) => c.b));
 export const SCALE = 1.12 * Math.min((WORLD_WIDTH - 24) / (maxA - minA), (WORLD_HEIGHT - 150) / (maxB - minB));
 // 畫面中心對準「島＋盤旋區」的重心
 const FOCUS = { x: 575, y: 380 };
-const OFF_X = 600 - (FOCUS.x * C - FOCUS.y * S) * SCALE;
+const OFF_X = 640 - (FOCUS.x * C - FOCUS.y * S) * SCALE;
 const OFF_Y = 445 - (FOCUS.x * S + FOCUS.y * C) * SCALE * SQUASH;
 
 /** 地面（機場鋪面）的高度；飛機落地時輪子貼在這個高度。 */

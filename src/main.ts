@@ -19,6 +19,7 @@ import { renderForecast } from './ui/forecastPanel';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
+import { compactStatus, compactStep } from './ui/compactText';
 import { LowPolyRenderer } from './render/lowpoly/LowPolyRenderer';
 import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
@@ -723,7 +724,7 @@ function renderGatesAndStrips(): void {
     } else if (f.phase === 'RADAR_INBOUND') {
       stTxt.textContent = `雷達進場 ${Math.ceil(f.radarTimer)}s`;
     } else {
-      stTxt.textContent = f.statusText;
+      stTxt.textContent = skinLowPoly ? compactStatus(f.statusText) : f.statusText;
     }
 
     status.append(dot, stTxt);
@@ -745,7 +746,7 @@ function renderGatesAndStrips(): void {
 
     const next = document.createElement('div');
     next.className = `strip-next is-${talking ? 'wait' : step.kind}`;
-    next.textContent = auto ? '進場管制自動處理中，不用管' : talking ? '📻 通話中，復誦後才能下令' : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+    next.textContent = auto ? '進場管制自動處理中，不用管' : talking ? '📻 通話中，復誦後才能下令' : skinLowPoly ? `${step.kind === 'you' ? '▶ ' : ''}${compactStep(step.text)}` : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
 
     btn.append(top, bottom, next);
 

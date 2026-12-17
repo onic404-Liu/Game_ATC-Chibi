@@ -197,7 +197,7 @@ export function drawStaticLayer(ctx: CanvasRenderingContext2D): void {
   const rect = (u0: number, v0: number, u1: number, v1: number) => [islandToWorld(u0, v0), islandToWorld(u1, v0), islandToWorld(u1, v1), islandToWorld(u0, v1)];
 
   // 機坪
-  poly(rect(0.135, 0.56, 0.865, 0.795), PAL.apron, '#868da0');
+  poly(rect(0.135, 0.56, 0.865, 0.835), PAL.apron, '#868da0');
 
   // 滑行道：沿節點之間的連線畫粗線
   const drawn = new Set<string>();
@@ -214,21 +214,27 @@ export function drawStaticLayer(ctx: CanvasRenderingContext2D): void {
     ctx.stroke();
   };
   const isRwy = (id: string) => GROUND_NODES[id].kind === 'runway';
+  const isCross = (id: string) => /^(X\d|B_X\d)$/.test(id);
+  const A_LANE = new Set(['C1', 'TX_G1', 'C2', 'TX_G2', 'TX_G3', 'C3', 'TX_G4', 'C4']);
+  const B_LANE = new Set(['B_W', 'B_G1', 'B_G2', 'B_G3', 'B_G4', 'B_E']);
+  const widthOf = (a: string, b: string, pass: number) => {
+    if (GROUND_NODES[a].kind === 'gate' || GROUND_NODES[b].kind === 'gate') return pass === 0 ? 15 : 11;
+    if (isCross(a) || isCross(b)) return pass === 0 ? 12 : 8;
+    return pass === 0 ? 19 : 15;
+  };
   for (const pass of [0, 1]) {
     drawn.clear();
     for (const n of Object.values(GROUND_NODES)) {
       for (const m of n.neighbors) {
         if (isRwy(n.id) && isRwy(m)) continue;
-        if (n.kind === 'gate' || GROUND_NODES[m].kind === 'gate') {
-          edge(n.id, m, pass === 0 ? 17 : 13, pass === 0 ? '#7b8296' : '#9aa1b3');
-        } else edge(n.id, m, pass === 0 ? 19 : 15, pass === 0 ? '#3d4356' : PAL.lane);
+        const gate = n.kind === 'gate' || GROUND_NODES[m].kind === 'gate';
+        const color = gate ? (pass === 0 ? '#7b8296' : '#9aa1b3') : isCross(n.id) || isCross(m) ? (pass === 0 ? '#4a5064' : '#757c92') : pass === 0 ? '#3d4356' : PAL.lane;
+        edge(n.id, m, widthOf(n.id, m, pass), color);
       }
     }
   }
-  // 滑行道中線（黃色虛線）
-  ctx.strokeStyle = '#f4cf4a';
+  // 中線只畫在主滑行道（A、B）與出口連接道；交叉道與機門引導線不畫黃虛線
   ctx.lineWidth = 1.3;
-  ctx.setLineDash([6, 5]);
   ctx.lineCap = 'butt';
   drawn.clear();
   for (const n of Object.values(GROUND_NODES)) {
@@ -237,6 +243,11 @@ export function drawStaticLayer(ctx: CanvasRenderingContext2D): void {
       const k = n.id < m ? `${n.id}|${m}` : `${m}|${n.id}`;
       if (drawn.has(k)) continue;
       drawn.add(k);
+      const main = (A_LANE.has(n.id) && A_LANE.has(m)) || (B_LANE.has(n.id) && B_LANE.has(m)) || n.kind === 'connector' || GROUND_NODES[m].kind === 'connector' || n.kind === 'hold' || GROUND_NODES[m].kind === 'hold';
+      const gate = n.kind === 'gate' || GROUND_NODES[m].kind === 'gate';
+      if (!main && !gate) continue;
+      ctx.strokeStyle = gate ? 'rgba(255,255,255,0.8)' : '#f4cf4a';
+      ctx.setLineDash(gate ? [3, 4] : [6, 5]);
       ctx.beginPath();
       ctx.moveTo(n.pos.x, n.pos.y);
       ctx.lineTo(GROUND_NODES[m].pos.x, GROUND_NODES[m].pos.y);
@@ -351,10 +362,10 @@ function palm(x: number, y: number, s: number, rnd: () => number): Face[] {
 }
 
 function isPaved(u: number, v: number): boolean {
-  if (v > 0.17 && v < 0.37) return true;
-  if (u > 0.1 && u < 0.9 && v > 0.33 && v < 0.84) return true;
-  if (u > 0.68 && u < 0.86 && v < 0.2) return true;
-  if (u > 0.84 && u < 0.97 && v > 0.4 && v < 0.64) return true;
+  if (v > 0.14 && v < 0.4) return true; // 跑道與連接道＋邊距
+  if (u > 0.06 && u < 0.94 && v > 0.3 && v < 1.0) return true; // 滑行道、機坪、航廈整塊＋邊距
+  if (u > 0.62 && u < 0.92 && v < 0.24) return true; // 塔台
+  if (u > 0.8 && u < 1.0 && v > 0.36 && v < 0.7) return true; // 副塔
   return false;
 }
 
@@ -396,9 +407,9 @@ export function getScenery(): SceneryObj[] {
     return prism(foot, GROUND_Z, GROUND_Z + h, wall, roof);
   };
   const terminal: Face[] = [
-    ...wide(0.15, 0.85, 0.815, 0.905, 13, PAL.wall, PAL.roof),
-    ...wide(0.17, 0.83, 0.80, 0.82, 9, PAL.glass, '#8fc6dc'),
-    ...wide(0.45, 0.55, 0.88, 0.935, 19, '#f6efe2', '#f2b84b'),
+    ...wide(0.15, 0.85, 0.855, 0.94, 13, PAL.wall, PAL.roof),
+    ...wide(0.17, 0.83, 0.84, 0.86, 9, PAL.glass, '#8fc6dc'),
+    ...wide(0.45, 0.55, 0.915, 0.97, 19, '#f6efe2', '#f2b84b'),
   ];
   objs.push({ faces: terminal, depth: -1e9 }); // 航廈永遠先畫，不遮住機門前的班機（刻意的可讀性取捨）
   void t0;
@@ -406,7 +417,7 @@ export function getScenery(): SceneryObj[] {
 
   // 登機橋
   for (const u of [0.2, 0.4, 0.6, 0.8]) {
-    const bridge = [islandToWorld(u + 0.036, 0.77), islandToWorld(u + 0.05, 0.77), islandToWorld(u + 0.05, 0.815), islandToWorld(u + 0.036, 0.815)];
+    const bridge = [islandToWorld(u + 0.036, 0.77), islandToWorld(u + 0.05, 0.77), islandToWorld(u + 0.05, 0.855), islandToWorld(u + 0.036, 0.855)];
     objs.push({ faces: prism(bridge, GROUND_Z + 2, GROUND_Z + 8, '#dfe5ee', '#c7ced9'), depth: -1e9 + 1 });
   }
 

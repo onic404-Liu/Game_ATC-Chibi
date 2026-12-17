@@ -1,3 +1,4 @@
+import { compactSub } from './compactText';
 import type { CommandAction, Flight, GateId, Vec2 } from '../game/types';
 
 /** 選單與飛機中心的垂直間距（舞台像素），避免蓋住機身。 */
@@ -60,7 +61,7 @@ export class FlightMenu {
       lbl.textContent = c.label;
       const sub = document.createElement('span');
       sub.className = 'cmd-sub';
-      sub.textContent = c.subLabel;
+      sub.textContent = document.documentElement.classList.contains('skin-lowpoly') ? compactSub(c.subLabel) : c.subLabel;
       btn.append(key, lbl, sub);
 
       btn.addEventListener('click', () => {
