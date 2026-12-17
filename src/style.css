@@ -2168,3 +2168,29 @@ dialog::backdrop {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ===== 低多邊形版（?skin=lowpoly）：資訊卡風格 ===== */
+html.skin-lowpoly .flight-menu {
+  padding: 0 0 8px;
+  gap: 6px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f7f0dc;
+  border: 3px solid #232a47;
+  box-shadow: 0 8px 0 rgba(20, 24, 48, 0.35), 0 10px 22px rgba(0, 0, 0, 0.35);
+}
+html.skin-lowpoly .flight-menu::before {
+  content: '◆ 塔台指令 ◆';
+  grid-column: 1 / -1;
+  margin: 0 0 2px;
+  padding: 6px 10px 5px;
+  text-align: center;
+  font: 700 14px 'Fredoka', 'Noto Sans TC', sans-serif;
+  letter-spacing: 0.08em;
+  color: #232a47;
+  background: linear-gradient(#f6dd6e 0 82%, #e4bf3d 82%);
+}
+html.skin-lowpoly .flight-menu .cmd-btn {
+  margin: 0 7px;
+  border-radius: 8px;
+}

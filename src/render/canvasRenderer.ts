@@ -101,7 +101,7 @@ export class IslandCanvasRenderer {
     return { x: (x / WORLD_WIDTH) * layoutW, y: (y / WORLD_HEIGHT) * layoutH };
   }
 
-  private screenToWorld(sx: number, sy: number): Vec2 {
+  protected screenToWorld(sx: number, sy: number): Vec2 {
     if (this.zoomMode === 'NORMAL') return { x: sx, y: sy };
     const cx = 575;
     const cy = 465;
@@ -188,7 +188,7 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  private drawHoldingPattern(ctx: CanvasRenderingContext2D, nowSec: number): void {
+  protected drawHoldingPattern(ctx: CanvasRenderingContext2D, nowSec: number): void {
     ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.lineWidth = 2.4;
@@ -301,7 +301,7 @@ export class IslandCanvasRenderer {
     }
   }
 
-  private drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
+  protected drawSelectedFlightGuides(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number, previewGate: GateId | null): void {
     const sel = state.flights.find((f) => f.id === state.selectedFlightId);
     if (!sel || sel.phase === 'COMPLETED') return;
 
@@ -772,7 +772,7 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  private animatePlane(f: Flight, nowSec: number) {
+  protected animatePlane(f: Flight, nowSec: number) {
     let seed = 0;
     for (let i = 0; i < f.id.length; i++) seed = (seed * 31 + f.id.charCodeAt(i)) % 997;
     seed = seed / 97;

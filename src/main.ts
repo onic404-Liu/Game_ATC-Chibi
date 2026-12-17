@@ -19,6 +19,7 @@ import { renderForecast } from './ui/forecastPanel';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
+import { LowPolyRenderer } from './render/lowpoly/LowPolyRenderer';
 import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
@@ -41,7 +42,10 @@ const sound = new SoundEngine();
 sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 
-const renderer = new IslandCanvasRenderer();
+// ?skin=lowpoly：低多邊形等距美術版（只換畫面，遊戲邏輯與 UI 完全共用）
+const skinLowPoly = new URLSearchParams(location.search).get('skin') === 'lowpoly';
+if (skinLowPoly) document.documentElement.classList.add('skin-lowpoly');
+const renderer: IslandCanvasRenderer = skinLowPoly ? new LowPolyRenderer() : new IslandCanvasRenderer();
 renderer.isAuto = (f) => isAutoFlight(sim, f);
 renderer.tuning = { ...initialTuning };
 
