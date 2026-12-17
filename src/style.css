@@ -2168,3 +2168,217 @@ dialog::backdrop {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ===== 低多邊形版（?skin=lowpoly）：Sleek Flat ATC 風格 =====
+   半透明深藍、細邊線、純色塊，沒有木紋、星空、光澤與立體陰影。 */
+html.skin-lowpoly {
+  --lp-panel: rgba(10, 20, 40, 0.84);
+  --lp-panel-solid: #0c1628;
+  --lp-line: rgba(255, 255, 255, 0.13);
+  --lp-text: #e6eefc;
+  --lp-dim: #8aa0c4;
+  --lp-accent: #4fc3f7;
+}
+html.skin-lowpoly .game-shell { background: #0a1424; }
+html.skin-lowpoly .stress-face-icon,
+html.skin-lowpoly .plaque-icon { filter: none; }
+
+/* 頂部木牌 → 扁平資訊膠囊 */
+html.skin-lowpoly .wood-plaque {
+  background: var(--lp-panel);
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+  filter: none;
+  padding: 6px 14px;
+  color: var(--lp-text);
+  backdrop-filter: blur(6px);
+}
+html.skin-lowpoly .plaque-label { color: var(--lp-dim); text-shadow: none; }
+html.skin-lowpoly .plaque-value { color: #fff; text-shadow: none; }
+html.skin-lowpoly .combo-pill { background: rgba(79, 195, 247, 0.18); color: var(--lp-accent); border-radius: 6px; text-shadow: none; filter: none; }
+html.skin-lowpoly .stress-track { background: rgba(255, 255, 255, 0.12); border: none; box-shadow: none; }
+
+/* 控制鈕：果凍貼圖 → 扁平方鈕＋字元圖示 */
+html.skin-lowpoly .candy-btn,
+html.skin-lowpoly .candy-btn.has-sprite {
+  background: var(--lp-panel);
+  background-image: none;
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+  box-shadow: none;
+  filter: none;
+  color: var(--lp-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+html.skin-lowpoly .candy-btn:hover { background: rgba(30, 50, 86, 0.92); filter: none; }
+html.skin-lowpoly #btn-restart::after { content: '↻'; }
+html.skin-lowpoly #btn-pause::after { content: '❚❚'; font-size: 13px; letter-spacing: -2px; }
+html.skin-lowpoly #btn-pause.show-play::after { content: '▶'; letter-spacing: 0; }
+html.skin-lowpoly #btn-speed::after { content: '»'; font-size: 22px; line-height: 1; }
+html.skin-lowpoly #btn-audio::after { content: '♪'; }
+html.skin-lowpoly #btn-audio.is-muted::after { content: '✕'; }
+html.skin-lowpoly #btn-help::after { content: '?'; font-weight: 800; }
+html.skin-lowpoly #btn-zoom::after { content: '⌕'; font-size: 22px; }
+html.skin-lowpoly .candy-btn .btn-badge { background: var(--lp-accent); color: #06223f; border: none; box-shadow: none; text-shadow: none; }
+html.skin-lowpoly #btn-fast { display: none; }
+
+/* 右上：風向、預報、雷達 */
+html.skin-lowpoly .wind-pill,
+html.skin-lowpoly .forecast-panel {
+  background: var(--lp-panel);
+  background-image: none;
+  border: 1px solid var(--lp-line);
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: blur(6px);
+}
+html.skin-lowpoly .wind-pill { padding: 8px 14px !important; }
+html.skin-lowpoly .radar-bezel { filter: none; }
+html.skin-lowpoly .radar-bezel-overlay { display: none; }
+html.skin-lowpoly .radar-bezel canvas { border-radius: 50%; border: 2px solid rgba(79, 195, 247, 0.55); background: #06101f; }
+html.skin-lowpoly .radar-title { background: var(--lp-panel); color: var(--lp-accent); border: 1px solid var(--lp-line); border-radius: 6px; box-shadow: none; text-shadow: none; }
+html.skin-lowpoly .tuning-launch-btn { background: var(--lp-panel); border: 1px solid var(--lp-line); border-radius: 10px; box-shadow: none; color: var(--lp-text); }
+
+/* 貓咪領航員：保留頭像，對話框改俐落圓角卡片 */
+html.skin-lowpoly .cat-avatar-ring { filter: none; }
+html.skin-lowpoly .cat-bubble {
+  background: var(--lp-panel);
+  border: 1px solid var(--lp-line);
+  border-left: 3px solid var(--lp-accent);
+  border-radius: 12px;
+  color: var(--lp-text);
+  padding: 10px 14px;
+  min-height: 0;
+  filter: none;
+  font-weight: 600;
+}
+
+/* 下方無線電列 */
+html.skin-lowpoly .radio-bar {
+  background: var(--lp-panel);
+  background-image: none;
+  border: 1px solid var(--lp-line);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+/* 右側欄：去掉星空，改純深色；資料條改扁平卡片 */
+html.skin-lowpoly .sidebar {
+  background: var(--lp-panel-solid);
+  border-left: 1px solid var(--lp-line);
+}
+html.skin-lowpoly .counts-pill { background: rgba(79, 195, 247, 0.16); color: var(--lp-accent); border: none; }
+html.skin-lowpoly .gate-pill { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--lp-line); border-radius: 8px; }
+html.skin-lowpoly .gate-pill.is-closed,
+html.skin-lowpoly .gate-pill.closed { opacity: 0.5; }
+html.skin-lowpoly .flight-strip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--lp-line);
+  border-left: 4px solid var(--strip-accent, #4fc3f7);
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--lp-text);
+  gap: 3px;
+  padding: 6px 10px 6px 9px;
+}
+html.skin-lowpoly .flight-strip:hover { transform: none; background: rgba(255, 255, 255, 0.1); }
+html.skin-lowpoly .flight-strip.is-selected { border-color: var(--lp-accent); border-left-color: var(--strip-accent, var(--lp-accent)); background: rgba(79, 195, 247, 0.13); box-shadow: none; }
+html.skin-lowpoly .strip-callsign { color: #fff; }
+html.skin-lowpoly .strip-model,
+html.skin-lowpoly .strip-meta,
+html.skin-lowpoly .strip-status { color: var(--lp-dim); }
+html.skin-lowpoly .strip-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html.skin-lowpoly .strip-next {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--lp-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+html.skin-lowpoly .strip-next.is-you { color: #8bf7b8; background: none; border: none; font-weight: 800; }
+html.skin-lowpoly .strip-next.is-auto { color: var(--lp-dim); }
+
+/* 指令：只留一組。右側舊的指令區隱藏，改用左側邊緣固定面板（不再浮在島嶼中央）。 */
+html.skin-lowpoly .command-deck { display: none; }
+html.skin-lowpoly .flight-menu {
+  left: 12px !important;
+  top: 205px !important;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 12px;
+  overflow: visible;
+  background: var(--lp-panel);
+  border: 1px solid var(--lp-line);
+  box-shadow: none;
+  backdrop-filter: blur(8px);
+}
+html.skin-lowpoly .flight-menu::before {
+  content: '塔台指令';
+  margin: 0 2px 3px;
+  padding: 0;
+  text-align: left;
+  font: 700 11px 'Noto Sans TC', sans-serif;
+  letter-spacing: 0.12em;
+  color: var(--lp-accent);
+  background: none;
+}
+html.skin-lowpoly .flight-menu .cmd-btn {
+  margin: 0;
+  min-height: 0;
+  padding: 7px 34px 7px 11px;
+  border-radius: 8px;
+  filter: none;
+  transition: none;
+}
+html.skin-lowpoly .flight-menu .cmd-btn::before {
+  background-image: none;
+  filter: none;
+  border-radius: 8px;
+  background-color: var(--flat, #3d8bd9);
+}
+html.skin-lowpoly .flight-menu .cmd-green { --flat: #2f9e68; }
+html.skin-lowpoly .flight-menu .cmd-red { --flat: #c9524f; }
+html.skin-lowpoly .flight-menu .cmd-blue { --flat: #2f7fc9; }
+html.skin-lowpoly .flight-menu .cmd-slate,
+html.skin-lowpoly .flight-menu .cmd-disabled { --flat: #4b5873; }
+html.skin-lowpoly .flight-menu .cmd-gold { --flat: #c98f1f; }
+html.skin-lowpoly .flight-menu .cmd-btn:hover:not(:disabled) { filter: brightness(1.1); }
+html.skin-lowpoly .flight-menu .cmd-btn:active:not(:disabled) { transform: none; filter: brightness(0.92); }
+html.skin-lowpoly .flight-menu .cmd-label,
+html.skin-lowpoly .flight-menu .cmd-sub { text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+html.skin-lowpoly .flight-menu .cmd-sub { font-size: 10px; opacity: 0.85; }
+html.skin-lowpoly .flight-menu .cmd-key {
+  top: 50%;
+  transform: translateY(-50%);
+  right: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+/* 彈窗與按鈕 */
+html.skin-lowpoly .modal-card { background: var(--lp-panel-solid); background-image: none; border: 1px solid var(--lp-line); border-radius: 14px; box-shadow: none; color: var(--lp-text); }
+html.skin-lowpoly .modal-btn { background: rgba(255, 255, 255, 0.08); background-image: none; border: 1px solid var(--lp-line); border-radius: 8px; box-shadow: none; color: var(--lp-text); text-shadow: none; }
+html.skin-lowpoly .modal-btn.primary { background: var(--lp-accent); color: #06223f; border-color: transparent; }
+html.skin-lowpoly .stress-toast,
+html.skin-lowpoly .stress-toast:not(.is-major) {
+  background: var(--lp-panel);
+  border: 1px solid var(--lp-line);
+  border-left: 3px solid #ffb74d;
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--lp-text);
+  text-shadow: none;
+  filter: none;
+}
+html.skin-lowpoly .stress-toast.is-major { border-left-color: #ff6b6b; }

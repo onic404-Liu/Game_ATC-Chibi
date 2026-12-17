@@ -19,6 +19,8 @@ import { renderForecast } from './ui/forecastPanel';
 import { fmtWindDeg, headwindKt, tailwindKt } from './game/sim/wind';
 import { applyUiAssetCssVars, ASSET_URLS, assets } from './render/assets';
 import { IslandCanvasRenderer } from './render/canvasRenderer';
+import { compactStatus, compactStep } from './ui/compactText';
+import { LowPolyRenderer } from './render/lowpoly/LowPolyRenderer';
 import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
 import { FlightMenu } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
@@ -41,7 +43,10 @@ const sound = new SoundEngine();
 sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 
-const renderer = new IslandCanvasRenderer();
+// ?skin=lowpoly：低多邊形等距美術版（只換畫面，遊戲邏輯與 UI 完全共用）
+const skinLowPoly = new URLSearchParams(location.search).get('skin') === 'lowpoly' || (window as unknown as { __FORCE_SKIN?: string }).__FORCE_SKIN === 'lowpoly';
+if (skinLowPoly) document.documentElement.classList.add('skin-lowpoly');
+const renderer: IslandCanvasRenderer = skinLowPoly ? new LowPolyRenderer() : new IslandCanvasRenderer();
 renderer.isAuto = (f) => isAutoFlight(sim, f);
 renderer.tuning = { ...initialTuning };
 
@@ -719,7 +724,7 @@ function renderGatesAndStrips(): void {
     } else if (f.phase === 'RADAR_INBOUND') {
       stTxt.textContent = `雷達進場 ${Math.ceil(f.radarTimer)}s`;
     } else {
-      stTxt.textContent = f.statusText;
+      stTxt.textContent = skinLowPoly ? compactStatus(f.statusText) : f.statusText;
     }
 
     status.append(dot, stTxt);
@@ -741,7 +746,7 @@ function renderGatesAndStrips(): void {
 
     const next = document.createElement('div');
     next.className = `strip-next is-${talking ? 'wait' : step.kind}`;
-    next.textContent = auto ? '進場管制自動處理中，不用管' : talking ? '📻 通話中，復誦後才能下令' : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
+    next.textContent = auto ? '進場管制自動處理中，不用管' : talking ? '📻 通話中，復誦後才能下令' : skinLowPoly ? `${step.kind === 'you' ? '▶ ' : ''}${compactStep(step.text)}` : `${step.kind === 'you' ? '👉 輪到你：' : '下一步：'}${step.text}`;
 
     btn.append(top, bottom, next);
 
