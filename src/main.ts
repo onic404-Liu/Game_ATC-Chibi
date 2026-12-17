@@ -43,7 +43,7 @@ sound.speechRate = initialTuning.radioSpeechRate;
 sound.speechCooldownMs = initialTuning.radioCooldownSec * 1000;
 
 // ?skin=lowpoly：低多邊形等距美術版（只換畫面，遊戲邏輯與 UI 完全共用）
-const skinLowPoly = new URLSearchParams(location.search).get('skin') === 'lowpoly';
+const skinLowPoly = new URLSearchParams(location.search).get('skin') === 'lowpoly' || (window as unknown as { __FORCE_SKIN?: string }).__FORCE_SKIN === 'lowpoly';
 if (skinLowPoly) document.documentElement.classList.add('skin-lowpoly');
 const renderer: IslandCanvasRenderer = skinLowPoly ? new LowPolyRenderer() : new IslandCanvasRenderer();
 renderer.isAuto = (f) => isAutoFlight(sim, f);
