@@ -2190,7 +2190,36 @@ html.skin-lowpoly .flight-menu::before {
   color: #232a47;
   background: linear-gradient(#f6dd6e 0 82%, #e4bf3d 82%);
 }
+/* 平面式按鈕：純色塊，無光澤、無立體陰影 */
+html.skin-lowpoly .flight-menu {
+  box-shadow: none;
+  border-width: 2px;
+}
 html.skin-lowpoly .flight-menu .cmd-btn {
   margin: 0 7px;
   border-radius: 8px;
+  filter: none;
+  transition: none;
+}
+html.skin-lowpoly .flight-menu .cmd-btn::before {
+  background-image: none;
+  filter: none;
+  border-radius: 8px;
+  background-color: var(--flat, #4a90d9);
+}
+html.skin-lowpoly .flight-menu .cmd-green { --flat: #3aa76d; }
+html.skin-lowpoly .flight-menu .cmd-red { --flat: #d9534f; }
+html.skin-lowpoly .flight-menu .cmd-blue { --flat: #3d8bd9; }
+html.skin-lowpoly .flight-menu .cmd-slate,
+html.skin-lowpoly .flight-menu .cmd-disabled { --flat: #6b7694; }
+html.skin-lowpoly .flight-menu .cmd-gold { --flat: #e0a526; }
+html.skin-lowpoly .flight-menu .cmd-btn:hover:not(:disabled) { filter: brightness(1.08); }
+html.skin-lowpoly .flight-menu .cmd-btn:active:not(:disabled) { transform: none; filter: brightness(0.94); }
+html.skin-lowpoly .flight-menu .cmd-label,
+html.skin-lowpoly .flight-menu .cmd-sub { text-shadow: none; }
+html.skin-lowpoly .flight-menu .cmd-key {
+  background: rgba(255, 255, 255, 0.25);
+  border: none;
+  box-shadow: none;
+  text-shadow: none;
 }
