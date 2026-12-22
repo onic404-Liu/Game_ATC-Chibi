@@ -4,6 +4,7 @@ import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, 
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
 import { stepWaitStress } from './scoring';
+import { gateShortageReason } from './airportResources';
 import { pushRadio, hasPendingCommand } from './radio';
 import { isRunwayLocked, landingRollStretch } from './wind';
 import { spokenCallsign, spokenRunway } from './phraseology';
@@ -20,6 +21,7 @@ import {
   passedHoldExit,
   airYieldFactor,
   airHardBlocked,
+  AIR_HARD_SEP,
   routeRemaining,
 } from './separation';
 import {
@@ -33,9 +35,13 @@ import {
   FINAL_RAMP_PX,
   TOUCHDOWN_SPEED,
   turnToward,
+  AIR_MIN_TURN_RADIUS,
 } from './kinematics';
 
 /** 新班機從螢幕外飛進來，一邊飛一邊找盤旋跑道上的空位併入（不會憑空出現在盤旋區）。 */
+/** 機門滿、無法放行進場時，盤旋耐心計時的走速比例。 */
+const GATE_BLOCKED_WAIT_RATE = 0.4;
+
 export function stepRadarInbound(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   const merge = flyTowardHold(ctx, f, env, ctx.tuning.inboundSpeed);
@@ -83,7 +89,8 @@ export function stepHolding(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   }
   f.exitEtaSec = null;
 
-  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += dt; // 復誦中：玩家已回應，不算晾著
+  // 復誦中：玩家已回應，不算晾著。機門滿放行不了時，等待是機場容量造成的，耐心計時只走 40%。
+  if (!hasPendingCommand(ctx, f.id)) f.waitTimer += gateShortageReason(ctx, f.id) ? dt * GATE_BLOCKED_WAIT_RATE : dt;
   const patience = f.special === 'SOS' ? ctx.tuning.sosPatienceSec : ctx.tuning.holdingPatienceSec;
   if (f.waitTimer > patience) {
     f.visualMood = 'sweat';
@@ -150,7 +157,14 @@ function finalLegLength(runway: RunwayId | null): number {
 export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt, spec, speedFactor } = env;
   // 路徑是密集取樣的圓弧＋直線：丟掉已經貼近的點，追前方約 PATH_LOOKAHEAD 的點（pure pursuit），軌跡就貼著圓弧
-  while (f.waypoints.length > 1 && distance(f.pos, f.waypoints[0]) < PATH_LOOKAHEAD) f.waypoints.shift();
+  while (f.waypoints.length > 1) {
+    const d = distance(f.pos, f.waypoints[0]);
+    if (d < PATH_LOOKAHEAD) { f.waypoints.shift(); continue; }
+    // 目標點落在轉彎圓內側、機頭又沒對著它：怎麼轉都到不了，會原地繞圈（曾卡死 120 秒），直接丟掉換下一點
+    const err = Math.abs(angleDiff(f.heading, Math.atan2(f.waypoints[0].y - f.pos.y, f.waypoints[0].x - f.pos.x)));
+    if (d < AIR_MIN_TURN_RADIUS * 2.2 && err > 0.9) { f.waypoints.shift(); continue; }
+    break;
+  }
   const target = f.waypoints[0];
   if (!target) {
     f.rollFrom = { ...f.pos };
@@ -247,10 +261,43 @@ function headOnAvoidBias(ctx: SimContext, f: Flight): number {
   return 0;
 }
 
+/**
+ * 併入盤旋的班機（重飛、新飛入）和盤旋機貼在 18~20px 互相擋住時：盤旋機沿固定軌道走、不會讓，
+ * 所以由併入的班機先往遠離對方的方向退開，拉出距離後盤旋機自然走開，不必卡到互卡逃生（會以不到 18px 擦過去）。
+ */
+const BACK_OFF_AFTER_SEC = 3;
+const BACK_OFF_SPEED = 14;
+/** 回傳 true＝這一格已由退開動作處理（本格不再前進）。 */
+function backOffFromHolder(ctx: SimContext, f: Flight, dt: number, blocked: boolean): boolean {
+  if ((f.holdSec ?? 0) < BACK_OFF_AFTER_SEC) return false;
+  let near: Flight | null = null;
+  let nearD = AIR_HARD_SEP + 6;
+  for (const o of ctx.state.flights) {
+    if (o.id === f.id || o.phase !== 'HOLDING') continue;
+    const d = distance(f.pos, o.pos);
+    if (d < nearD) { near = o; nearD = d; }
+  }
+  if (!near) return false;
+  const away = Math.atan2(f.pos.y - near.pos.y, f.pos.x - near.pos.x);
+  const toward = Math.atan2(near.pos.y - f.pos.y, near.pos.x - f.pos.x);
+  // 機頭沒對著盤旋機（不是它擋著我）就不用退
+  if (!blocked && Math.abs(angleDiff(f.heading, toward)) > 1.2) return false;
+  f.heading = turnToward(f.heading, away, airTurnRate(BACK_OFF_SPEED), dt);
+  if (Math.abs(angleDiff(f.heading, away)) < 0.5) {
+    f.gspeed = BACK_OFF_SPEED;
+    advanceAlongHeading(f.pos, f.heading, BACK_OFF_SPEED * dt);
+  } else {
+    f.gspeed = 0;
+  }
+  return true;
+}
+
 /** 沿機頭前進一格；但若這一步會讓我比 AIR_HARD_SEP 更靠近別的空中班機，就原地不動（速度歸零）。 */
 function stepFree(ctx: SimContext, f: Flight, v: number, dt: number): void {
   const next = { x: f.pos.x + Math.cos(f.heading) * v * dt, y: f.pos.y + Math.sin(f.heading) * v * dt };
-  if (airHardBlocked(ctx, f, next)) {
+  const blocked = airHardBlocked(ctx, f, next);
+  if ((f.phase === 'GO_AROUND' || f.phase === 'RADAR_INBOUND') && backOffFromHolder(ctx, f, dt, blocked)) return;
+  if (blocked) {
     f.gspeed = 0;
     if (f.phase === 'GO_AROUND') f.holdSec = (f.holdSec ?? 0) + dt; // 重飛機被硬性間距擋住那一格也要計時（呼叫端用步進前速度算，這格不會累計），否則停在盤旋航道旁永遠等不到放行
     return;

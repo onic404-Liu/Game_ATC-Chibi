@@ -382,7 +382,8 @@ export function groundBlockage(ctx: SimContext, f: Flight, wantStep: number): { 
         const mineInbound = f.phase === 'TAXI_IN';
         const theirInbound = o.phase === 'TAXI_IN';
         // 優先權者照開，但對方已經停在我前方（沒地方讓）就不能撞上去，同樣停在間距外，等讓路機掉頭
-        if (!o.isHoldingGround && (mineInbound !== theirInbound ? mineInbound : f.id < o.id)) continue;
+        // 對方原地不動（例如正在原地轉向）也算「停在前方」，優先權者不可硬開進去，否則會疊在同一點互卡
+        if (!o.isHoldingGround && (o.gspeed ?? 0) > STOPPED_SPEED && (mineInbound !== theirInbound ? mineInbound : f.id < o.id)) continue;
       }
     }
     const room = Math.max(0, s - minGap);
@@ -419,6 +420,8 @@ export function yieldsTo(a: Flight, b: Flight): boolean {
 }
 
 const losesHeadOn = yieldsTo;
+/** 地速低於這個值就當作停住。 */
+const STOPPED_SPEED = 3;
 
 /** 我前方有沒有班機正沿同一條滑行道迎面開來、且我是該讓路的一方。 */
 export function headOnWinner(ctx: SimContext, f: Flight): Flight | null {

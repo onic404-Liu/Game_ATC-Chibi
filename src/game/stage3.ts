@@ -1,15 +1,16 @@
 import { arrival, StageDef, StageScriptEvent, SpawnSpec } from './stageTypes';
 
 // 第 3 關：轉風與雷雨。風向會轉、順風跑道會變、雷雨雲會擋進場、還有 VIP 與低油量緊急班機。
+// 每個難點錯開出現（轉風→雷雨→VIP→緊急→強陣風），班機到場間隔至少約 25 秒，不會一次全丟過來。
 const SPAWNS: SpawnSpec[] = [
   arrival('s3_grn408', 1.5, 'GRN408', 'GRN', 'DH8B', -2.55),
-  arrival('s3_crn214', 24, 'CRN214', 'CRN', 'B737', -1.9),
-  arrival('s3_rbw502', 46, 'RBW502', 'RBW', 'DH8B', -0.7),
-  arrival('s3_blu319', 70, 'BLU319', 'BLU', 'B737', 0.4),
-  arrival('s3_blu770', 100, 'BLU770', 'BLU', 'B777', 0.65),
-  arrival('s3_crn888', 142, 'CRN888', 'CRN', 'B777', -0.3, 'VIP'),
-  arrival('s3_rbw911', 162, 'RBW911', 'RBW', 'B737', -2.4, 'SOS'),
-  arrival('s3_blu808', 188, 'BLU808', 'BLU', 'B737', 0.5),
+  arrival('s3_crn214', 30, 'CRN214', 'CRN', 'B737', -1.9),
+  arrival('s3_rbw502', 58, 'RBW502', 'RBW', 'DH8B', -0.7),
+  arrival('s3_blu319', 88, 'BLU319', 'BLU', 'B737', 0.4),
+  arrival('s3_blu770', 118, 'BLU770', 'BLU', 'B777', 0.65),
+  arrival('s3_crn888', 178, 'CRN888', 'CRN', 'B777', -0.3, 'VIP'),
+  arrival('s3_rbw911', 214, 'RBW911', 'RBW', 'B737', -2.4, 'SOS'),
+  arrival('s3_blu808', 246, 'BLU808', 'BLU', 'B737', 0.5),
 ];
 
 const EVENTS: StageScriptEvent[] = [
@@ -22,7 +23,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_wind_warn',
-    atElapsedSec: 65,
+    atElapsedSec: 63,
     kind: 'WIND_WARNING',
     catMood: 'alert',
     catMessage: '風向快要換邊了！看右上角風向牌，箭頭會慢慢轉。等風轉到從西邊吹來，逆風的跑道就會變成 RWY 27，先想好要把飛機導向哪一條喔。',
@@ -31,7 +32,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_wind_shift',
-    atElapsedSec: 72,
+    atElapsedSec: 70,
     kind: 'WIND_SHIFT',
     windDeg: 270,
     windKt: 12,
@@ -42,14 +43,14 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_wave2_speed',
-    atElapsedSec: 90,
+    atElapsedSec: 112,
     kind: 'WAVE_BANNER',
     catMood: 'normal',
     catMessage: '快慢機同時登場！大型機 B777 追上螺旋槳 DH8B 時，善用「加速／減速」拉開安全距離！',
   },
   {
     id: 'ev_wave3_vip',
-    atElapsedSec: 141,
+    atElapsedSec: 177,
     kind: 'WAVE_BANNER',
     catMood: 'happy',
     catMessage: '最終尖峰！金色「CRN888 VIP 專機」登場，小心安排它的降落與機門！',
@@ -58,7 +59,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_thunder_start',
-    atElapsedSec: 152,
+    atElapsedSec: 140,
     kind: 'THUNDERCLOUD_START',
     catMood: 'alert',
     catMessage: '⚡ 雷雨雲擋住 RWY 27 的進場路線，飛機不能穿過去降落。改走 RWY 09 要吃順風（落地滾行變長、起飛可能中止），也可以讓班機盤旋，約 20 秒後雲會散開，你來選！',
@@ -67,7 +68,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_sos_arrival',
-    atElapsedSec: 163,
+    atElapsedSec: 213,
     kind: 'WAVE_BANNER',
     catMood: 'alert',
     catMessage: '⚠ RBW911 低油量緊急班機！請優先引導落地，安全著陸可大幅舒緩塔台壓力！',
@@ -76,7 +77,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_thunder_end',
-    atElapsedSec: 173,
+    atElapsedSec: 160,
     kind: 'THUNDERCLOUD_END',
     catMood: 'happy',
     catMessage: '放晴了！RWY 27 可以再用，把握最後時間衝刺 S 級高分吧！',
@@ -85,7 +86,7 @@ const EVENTS: StageScriptEvent[] = [
   },
   {
     id: 'ev_gust',
-    atElapsedSec: 182,
+    atElapsedSec: 238,
     kind: 'WIND_SHIFT',
     windDeg: 270,
     windKt: 20,
@@ -102,7 +103,7 @@ export const STAGE_3: StageDef = {
   title: 'Stage 3',
   blurb: '風向轉換、雷雨雲擋路，還有 VIP 與低油量緊急班機。看風向選跑道。',
   mechanics: ['轉風與跑道切換', '雷雨雲', 'VIP／緊急班機'],
-  duration: 270,
+  duration: 300,
   spawns: SPAWNS,
   events: EVENTS,
 };

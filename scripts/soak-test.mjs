@@ -46,7 +46,8 @@ const fail = (m) => { if (violations.length < 60 && !violations.includes(m)) vio
 const GATES_COLOR = { CRN: 'G1', BLU: 'G2', GRN: 'G3', RBW: 'G4' };
 const GROUND = new Set(['TAXI_IN', 'TAXI_WAIT', 'TAXI_OUT', 'PUSHBACK', 'HOLD_SHORT']);
 // 不需要玩家動作、不該停滯的階段（秒）。HOLD_SHORT/TAXI_WAIT/READY_DEP/HOLDING 要玩家動作，用策略延遲另外檢查。
-const MAX_PHASE_SEC = { APPROACH: 120, FINAL: 60, LANDING_ROLL: 40, TAKEOFF_ROLL: 40, CLIMB_OUT: 40, PUSHBACK: 60, TAXI_IN: 150, TURNAROUND: 150, GO_AROUND: 90 };
+const MAX_PHASE_SEC = { APPROACH: 120, FINAL: 60, LANDING_ROLL: 40, TAKEOFF_ROLL: 40, CLIMB_OUT: 40, PUSHBACK: 60, TAXI_IN: 150, TURNAROUND: 150, GO_AROUND: 130 }
+// GO_AROUND 130 秒：天空很擠（同時 12 架以上）時，重飛機沿外圈等空位，一圈約 55 秒，最多繞兩圈多;
 
 // ───── 玩家策略 ─────
 // pick(s, f, cmds, ctx) → 要執行的指令或 undefined
@@ -59,7 +60,12 @@ function mkStrategy(kind, rng, delay) {
     const other = rec === '09' ? '27' : '09';
     if (f.phase === 'HOLDING') {
       // 高手：不自己限流，只要指令可按就放（交給模擬判定間距），逆風跑道優先
-      if (kind === 'expert') return en.find((c) => c.label === `進場 RWY ${rec}`) ?? en.find((c) => c.label === `進場 RWY ${other}`);
+      if (kind === 'expert') {
+        // 高手會交替放行：已經有離場班機在等待線排隊，進場機先再盤旋一下（盤旋等超過 30 秒就不再讓），否則離場機會被連續落地餓死
+        const depWaiting = s.state.flights.some((o) => o.phase === 'HOLD_SHORT' || o.phase === 'LINE_UP');
+        if (depWaiting && f.waitTimer < 30) return undefined;
+        return en.find((c) => c.label === `進場 RWY ${rec}`) ?? en.find((c) => c.label === `進場 RWY ${other}`);
+      }
       if (kind === 'ignorant') { const rw = rng() < 0.5 ? '09' : '27'; return en.find((c) => c.label === `進場 RWY ${rw}`) ?? en.find((c) => c.label.startsWith('進場')); }
       const rw = [rec, other].find((r) => !busy(s, f, r));
       return rw && en.find((c) => c.label === `進場 RWY ${rw}`);
