@@ -25,7 +25,7 @@ import { LowPolyRenderer } from './render/lowpoly/LowPolyRenderer';
 import { SpaceRenderer } from './render/space/SpaceRenderer';
 import { installSpaceTheme, isSpaceTheme } from './theme/space';
 import { hitTestRadar, renderSectorRadar } from './render/radarRenderer';
-import { FlightMenu } from './ui/flightMenu';
+import { FlightMenu, type Rect } from './ui/flightMenu';
 import { installStageScale } from './ui/stageScale';
 import { RadioHistory } from './ui/radioHistory';
 import type { TuningPanelController } from './ui/tuningPanel';
@@ -728,7 +728,9 @@ function renderGatesAndStrips(): void {
     } else if (f.phase === 'RADAR_INBOUND') {
       stTxt.textContent = `雷達進場 ${Math.ceil(f.radarTimer)}s`;
     } else {
-      stTxt.textContent = skinLowPoly ? compactStatus(f.statusText) : f.statusText;
+      // 狀態文字和下面的「下一步」重複，資料條只留倒數；其他狀態看標籤與下一步就夠了（要細節點選班機）
+      stTxt.textContent = '';
+      status.title = skinLowPoly ? compactStatus(f.statusText) : f.statusText;
     }
 
     status.append(dot, stTxt);
@@ -797,7 +799,21 @@ function positionFlightMenu(): void {
   const w = islandCanvas.offsetWidth;
   const h = islandCanvas.offsetHeight;
   const onGroundArrival = !!f && f.isArrival && (f.phase === 'TAXI_IN' || f.phase === 'TAXI_WAIT');
-  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h, onGroundArrival);
+  // 選單避開：跑道＋滑行道＋機坪區，以及其他班機的機身
+  const obstacles: Rect[] = [];
+  if (visible) {
+    // 在空中的班機：選單不蓋機場；地面班機本來就在機場上，只避開其他班機
+    const nodes = f!.altitude < 0.05 ? [] : Object.values(GROUND_NODES).map((n) => renderer.worldToCanvasPx(n.pos, w, h));
+    const xs = nodes.map((p) => p.x);
+    const ys = nodes.map((p) => p.y);
+    if (nodes.length) obstacles.push({ left: Math.min(...xs) - 10, right: Math.max(...xs) + 10, top: Math.min(...ys) - 16, bottom: Math.max(...ys) + 24 });
+    for (const o of sim.state.flights) {
+      if (o.id === f!.id || o.phase === 'COMPLETED' || o.phase === 'RADAR_INBOUND') continue;
+      const p = renderer.flightToCanvasPx(o, w, h);
+      obstacles.push({ left: p.x - 26, right: p.x + 26, top: p.y - 26, bottom: p.y + 22 });
+    }
+  }
+  flightMenu.position(f, visible ? renderer.flightToCanvasPx(f, w, h) : null, w, h, onGroundArrival, obstacles);
 }
 
 // Main 60fps loop

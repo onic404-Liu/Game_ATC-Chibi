@@ -110,7 +110,7 @@ function runUntil(s, pred, maxSec = 120, dt = 0.05) {
   const timeline = [];
   let badTick = 0;
   let lockedSeen = false;
-  for (let i = 0; i < 20 * 215; i++) {
+  for (let i = 0; i < 20 * STAGE_3.duration; i++) {
     s.step(0.05);
     const w = s.state.wind;
     if (W.headwindKt(w, w.recommendedRunway) < -1.0001) badTick++;

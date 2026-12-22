@@ -1,6 +1,7 @@
 // 機門與跑道資源：機門指派、機門點選改派、跑道占用判斷。
 import { AIRLINES, distance, GATE_AIRLINE, GATE_ORDER, GROUND_NODES } from '../map';
 import { gateRouteFor } from './gateRoute';
+import { holdExitEtaSec } from './separation';
 import { Flight, GateId } from '../types';
 import { SimContext } from './types';
 import { selectFlight, getSelectedFlight } from './selection';
@@ -112,6 +113,41 @@ export function hasGateOrOpening(ctx: SimContext, excludeFlightId: string): bool
   const unclaimed = GATE_ORDER.filter((gid) => isGateAvailableFor(ctx, gid, excludeFlightId)).length;
   const waiting = ctx.state.flights.filter((o) => o.id !== excludeFlightId && needsGate(o)).length;
   return unclaimed > waiting;
+}
+
+/**
+ * 核准進場前的機門預檢：空機門數，要多過「已獲准進場、落地後還要機門」的班機數。
+ * 不夠就回傳原因文字（玩家要先推出一架騰出機門），夠就回傳 null。
+ * 這是事前警告；真的進最後進場時仍會用 hasGateOrOpening 再確認一次當保險。
+ */
+const ARRIVAL_LEAD_AFTER_EXIT_SEC = 30;
+/** 預留給玩家下後推、飛機退出機門的時間。 */
+const GATE_DEPART_MARGIN_SEC = 10;
+
+export function gateShortageReason(ctx: SimContext, flightId: string): string | null {
+  const me = ctx.state.flights.find((x) => x.id === flightId);
+  // 這班機大約幾秒後會落地、需要機門：盤旋繞到離場點的時間＋進場約 30 秒
+  const leadSec = (me ? holdExitEtaSec(ctx, me) : 0) + ARRIVAL_LEAD_AFTER_EXIT_SEC;
+  let free = GATE_ORDER.filter((gid) => isGateAvailableFor(ctx, gid, flightId)).length;
+  // 停著的班機若在落地前就會整備完、可以後推，這個機門也算「快有空位」（玩家要及時放行後推）
+  for (const gid of GATE_ORDER) {
+    const g = ctx.state.gates[gid];
+    const occ = g.closed || g.reservedBy ? null : ctx.state.flights.find((x) => x.id === g.occupiedBy);
+    if (!occ) continue;
+    const left = occ.phase === 'TURNAROUND' ? Math.max(0, occ.phaseDuration - occ.phaseTimer) : occ.phase === 'READY_DEP' ? 0 : Infinity;
+    if (left <= leadSec - GATE_DEPART_MARGIN_SEC) free++;
+  }
+  const committed = ctx.state.flights.filter(
+    (o) =>
+      o.id !== flightId &&
+      o.isArrival &&
+      o.assignedGate === null &&
+      (o.phase === 'APPROACH' || o.phase === 'FINAL' || o.phase === 'GO_AROUND' || (o.phase === 'HOLDING' && o.pendingRunway !== null) || needsGate(o))
+  ).length;
+  // 剛下令、機師還在復誦（還沒生效）的放行也要算進去
+  const pendingApproach = ctx.state.pendingCommands.filter((c) => c.flightId !== flightId && c.key.startsWith('approach:')).length;
+  if (free > committed + pendingApproach) return null;
+  return free === 0 ? '機門已滿' : '空機門都已有班機要停';
 }
 
 export function isRunwayOccupied(ctx: SimContext, excludeFlightId: string): boolean {

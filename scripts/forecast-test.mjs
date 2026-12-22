@@ -42,7 +42,7 @@ for (const st of [STAGE_1, STAGE_2]) {
 
 // Stage 3：從開頭預報，和實際模擬逐項比對
 {
-  const horizon = 270;
+  const horizon = STAGE_3.duration;
   const s0 = new AtcSimulation(STAGE_3, {}, tuning, 1);
   const f = computeForecast(STAGE_3, s0.state, tuning, horizon);
   const real = { rec: [], lock: [], storm: [] };
@@ -83,7 +83,8 @@ for (const st of [STAGE_1, STAGE_2]) {
   const f = computeForecast(STAGE_3, s.state, tuning);
   ok(!f.items.some((i) => i.text.includes('風向即將轉變')), '100 秒後不該再預告已發生的風向警告');
   const storm = f.items.find((i) => i.text.includes('雷雨雲將出現'));
-  ok(storm && Math.abs(storm.inSec - 52) < 1, `雷雨應在約 52 秒後，實際 ${storm?.inSec}`);
+  const stormAt = STAGE_3.events.find((e) => e.kind === 'THUNDERCLOUD_START').atElapsedSec;
+  ok(storm && Math.abs(storm.inSec - (stormAt - 100)) < 1, `雷雨應在約 ${stormAt - 100} 秒後，實際 ${storm?.inSec}`);
 }
 
 if (fails) { console.log(`forecast-test 失敗 ${fails} 項`); process.exit(1); }

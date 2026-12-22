@@ -13,16 +13,55 @@ export interface MenuPlacement {
   top: number;
 }
 
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** 選單與飛機中心的水平間距（放在飛機左右側時）。 */
+const GAP_X = 40;
+
+function overlapArea(a: Rect, b: Rect): number {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
 /**
- * 計算選單位置：預設在飛機正下方置中；下方放不下就翻到上方；左右夾在視窗內。
- * 純函式，方便測試。
+ * 計算選單位置：從「下、上、右、左」四個候選位置挑一個，優先選不蓋到障礙物（跑道機坪區、其他班機）的，
+ * 障礙一樣多時依偏好順序（預設在飛機下方，preferAbove 時在上方）。左右夾在視窗內。純函式，方便測試。
  */
-export function placeMenu(anchor: Vec2, menuW: number, menuH: number, areaW: number, areaH: number, preferAbove = false): MenuPlacement {
-  let top = preferAbove ? anchor.y - GAP_Y - menuH : anchor.y + GAP_Y;
-  if (preferAbove ? top < MARGIN : top + menuH > areaH - MARGIN) top = preferAbove ? anchor.y + GAP_Y : anchor.y - GAP_Y - menuH;
-  top = Math.min(Math.max(MARGIN, top), areaH - MARGIN - menuH);
-  const left = Math.min(Math.max(MARGIN, anchor.x - menuW / 2), areaW - MARGIN - menuW);
-  return { left, top };
+export function placeMenu(
+  anchor: Vec2,
+  menuW: number,
+  menuH: number,
+  areaW: number,
+  areaH: number,
+  preferAbove = false,
+  obstacles: Rect[] = []
+): MenuPlacement {
+  const clampLeft = (x: number): number => Math.min(Math.max(MARGIN, x), areaW - MARGIN - menuW);
+  const clampTop = (y: number): number => Math.min(Math.max(MARGIN, y), areaH - MARGIN - menuH);
+  const below: MenuPlacement = { left: clampLeft(anchor.x - menuW / 2), top: clampTop(anchor.y + GAP_Y) };
+  const above: MenuPlacement = { left: clampLeft(anchor.x - menuW / 2), top: clampTop(anchor.y - GAP_Y - menuH) };
+  const right: MenuPlacement = { left: clampLeft(anchor.x + GAP_X), top: clampTop(anchor.y - menuH / 2) };
+  const left: MenuPlacement = { left: clampLeft(anchor.x - GAP_X - menuW), top: clampTop(anchor.y - menuH / 2) };
+  const order = preferAbove ? [above, below, right, left] : [below, above, right, left];
+  // 選單不可蓋住飛機本身：夾進視窗後若仍蓋到機身就淘汰
+  const body: Rect = { left: anchor.x - 22, top: anchor.y - 22, right: anchor.x + 22, bottom: anchor.y + 22 };
+  let best = order[0];
+  let bestScore = Infinity;
+  order.forEach((c, i) => {
+    const r: Rect = { left: c.left, top: c.top, right: c.left + menuW, bottom: c.top + menuH };
+    const score = overlapArea(r, body) * 20 + obstacles.reduce((sum, o) => sum + overlapArea(r, o), 0) + i * 400;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  });
+  return best;
 }
 
 /** 選中班機旁的浮動指令選單。位置在選取當下釘住，飛機離太遠才重新貼近。 */
@@ -83,7 +122,7 @@ export class FlightMenu {
 
   /** 每幀呼叫：anchor 為飛機在舞台座標（相對視窗區左上）的位置。 */
   /** preferAbove：路線預覽在飛機下方（落地後滑向機坪）時，選單改放上方，不擋住路線與分岔點。 */
-  public position(flight: Flight | null, anchor: Vec2 | null, areaW: number, areaH: number, preferAbove = false): void {
+  public position(flight: Flight | null, anchor: Vec2 | null, areaW: number, areaH: number, preferAbove = false, obstacles: Rect[] = []): void {
     if (this.host.hidden || !flight || !anchor) {
       this.host.style.visibility = 'hidden';
       return;
@@ -97,7 +136,7 @@ export class FlightMenu {
     if (needsPin) {
       const w = this.host.offsetWidth;
       const h = this.host.offsetHeight;
-      this.pinned = placeMenu(anchor, w, h, areaW, areaH, preferAbove);
+      this.pinned = placeMenu(anchor, w, h, areaW, areaH, preferAbove, obstacles);
       this.pinnedAnchor = anchor;
       this.pinnedFor = flight.id;
       this.pinnedAbove = preferAbove;

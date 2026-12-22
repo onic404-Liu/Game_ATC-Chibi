@@ -2,7 +2,7 @@
 import { gateWithShape } from './map';
 import { Flight } from './types';
 import { SimContext } from './sim/types';
-import { describeOccupancy, landingConflictSoon, runwayOccupancy } from './sim/airportResources';
+import { describeOccupancy, gateShortageReason, landingConflictSoon, runwayOccupancy } from './sim/airportResources';
 import { isRunwayLocked, tailwindKt } from './sim/wind';
 import { hasPendingCommand } from './sim/radio';
 import { groundPatienceFor, holdingPatienceFor } from './sim/special';
@@ -23,6 +23,10 @@ export function nextStepFor(ctx: SimContext, f: Flight): NextStep {
     case 'HOLDING':
       if (f.pendingRunway) {
         return { kind: 'wait', text: `已預約 RWY ${f.pendingRunway}：繞到旗子離場點就進場` };
+      }
+      {
+        const shortage = gateShortageReason(ctx, f.id);
+        if (shortage) return { kind: 'wait', text: `${shortage}：先推出一架班機，才能放行進場` };
       }
       return { kind: 'you', text: `等你核准進場（逆風 RWY ${rec} 最好）` };
     case 'APPROACH':

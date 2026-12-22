@@ -6,7 +6,7 @@ import { getModelLiveSpec } from './modelSpec';
 import { pushExchange, pushRadio, emitSound, isCommandPending, isTakeoffClearancePending } from './radio';
 import { setCat } from './effects';
 import { spokenCallsign, spokenRunway, spokenWind } from './phraseology';
-import { describeOccupancy, hasQueueBehind, isRunwayOccupied, landingConflictSoon, runwayOccupancy } from './airportResources';
+import { describeOccupancy, gateShortageReason, hasQueueBehind, isRunwayOccupied, landingConflictSoon, runwayOccupancy } from './airportResources';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { triggerGoAround } from './goAround';
 import { announcedWindDeg, fmtWindDeg, isRunwayLocked, landingGoAroundChance, landingRollStretch, tailwindKt, takeoffAbortChance } from './wind';
@@ -36,6 +36,11 @@ export function clearToApproach(ctx: SimContext, flightId: string, runway: Runwa
 
   if (f.pendingRunway === runway) return;
   if (isCommandPending(ctx, f.id, `approach:${runway}`)) return;
+  const shortage = f.pendingRunway ? null : gateShortageReason(ctx, f.id);
+  if (shortage) {
+    setCat(ctx, 'alert', `${f.callsign} 先不能放行：${shortage}，落地後沒地方停。先推出一架整備好的班機騰出機門，再放行它進場。`, 6);
+    return;
+  }
   const replaced = f.pendingRunway;
 
   const isHeadwind = runway === ctx.state.wind.recommendedRunway;

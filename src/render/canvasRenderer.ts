@@ -9,12 +9,12 @@ import {
   WORLD_WIDTH,
 } from '../game/map';
 import { Flight, GameState, GateId, Vec2 } from '../game/types';
-import { describeOccupancy, runwayOccupancy } from '../game/sim/airportResources';
+import { runwayOccupancy } from '../game/sim/airportResources';
 import { gateRouteFor, GateRoute } from '../game/sim/gateRoute';
 import { ForkPoint, forkPoints, rerouteAtFork, routeLanes, routeSeconds, trafficOnRoute } from '../game/sim/routeEdit';
 import { DEFAULT_TUNING, GameTuning } from '../game/tuning';
 import { assets, AssetKey } from './assets';
-import { drawAirfield, drawBackdrop, drawIsland, drawLandClouds, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
+import { drawAirfield, drawBackdrop, drawIsland, drawTerminal, drawThundercloud, drawTowersAndFlora } from './scene';
 import { BODY_FRAMES, Expression, PlaneSpriteAtlas } from './planeSprites';
 
 const HOLDING_PREVIEW = getHoldingPreviewPoints(52);
@@ -147,12 +147,11 @@ export class IslandCanvasRenderer {
     drawAirfield(ctx, state, nowSec);
     drawTerminal(ctx, state, nowSec);
     drawTowersAndFlora(ctx, nowSec);
-    drawLandClouds(ctx);
 
     // 3. Holding Racetrack & Selected Flight Preview Path
     this.drawHoldingPattern(ctx, nowSec);
     this.drawHoldExitFlag(ctx, state, nowSec);
-    this.drawRunwayStatus(ctx, state, nowSec);
+    this.drawRunwayStatus(ctx, state);
     this.drawSelectedFlightGuides(ctx, state, nowSec, previewGate);
 
     // 4. Smoke puffs
@@ -201,36 +200,27 @@ export class IslandCanvasRenderer {
     ctx.restore();
   }
 
-  /** 跑道占用顯示：跑道面上方一顆標籤，說明現在誰在用、還要多久淨空；占用時整條跑道泛紅光。 */
-  private drawRunwayStatus(ctx: CanvasRenderingContext2D, state: GameState, nowSec: number): void {
+  /** 跑道淨空時在跑道上方顯示綠色標籤；占用中不畫紅色帶與占用文字。 */
+  private drawRunwayStatus(ctx: CanvasRenderingContext2D, state: GameState): void {
     const a = GROUND_NODES.RWY_09_TH.pos;
     const b = GROUND_NODES.RWY_27_TH.pos;
     const busy = runwayOccupancy({ state }, '');
+    if (busy) return; // 占用中不畫紅色帶與占用文字（資料條會說明誰在用）
     ctx.save();
-    if (busy) {
-      const pulse = 0.5 + 0.5 * Math.sin(nowSec * 5);
-      ctx.strokeStyle = busy.use === 'lineup' ? `rgba(255, 190, 40, ${0.28 + 0.14 * pulse})` : `rgba(255, 80, 70, ${0.26 + 0.12 * pulse})`;
-      ctx.lineWidth = 22;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
-    const label = busy ? `跑道占用：${describeOccupancy(busy)}` : '跑道淨空';
+    const label = '跑道淨空';
     ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
     const w = ctx.measureText(label).width + 16;
     const cx = (a.x + b.x) / 2;
     const cy = (a.y + b.y) / 2 - 26;
-    ctx.fillStyle = busy ? (busy.use === 'lineup' ? 'rgba(255, 238, 190, 0.95)' : 'rgba(255, 214, 208, 0.95)') : 'rgba(214, 255, 226, 0.88)';
-    ctx.strokeStyle = busy ? (busy.use === 'lineup' ? '#b07a00' : '#c0392b') : '#2e9e5b';
+    ctx.fillStyle = 'rgba(214, 255, 226, 0.88)';
+    ctx.strokeStyle = '#2e9e5b';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.roundRect(cx - w / 2, cy - 12, w, 18, 9);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = busy ? (busy.use === 'lineup' ? '#6b4a00' : '#8c1d12') : '#17653a';
+    ctx.fillStyle = '#17653a';
     ctx.fillText(label, cx, cy + 1);
     ctx.restore();
   }

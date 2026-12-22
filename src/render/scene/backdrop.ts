@@ -1,5 +1,5 @@
 // 背景圖層：天空、太陽、海面、雲朵與船隻。
-import { ISLAND_PLACEMENT, RUNWAY_HEADING_09, WORLD_HEIGHT, WORLD_WIDTH } from '../../game/map';
+import { RUNWAY_HEADING_09, WORLD_HEIGHT, WORLD_WIDTH } from '../../game/map';
 import { WindState } from '../../game/types';
 import { assets, AssetKey } from '../assets';
 import { OUTLINE, TAU, puffs } from './common';
@@ -25,18 +25,18 @@ interface DriftCloud {
   w: number;
 }
 const CLOUD_SPAN_X = [-220, WORLD_WIDTH + 220] as const;
-const CLOUD_SPAN_Y = [180, 620] as const; // 涵蓋整座島（雲只在陸地上才看得見）
+const CLOUD_SPAN_Y = [10, 230] as const; // 上方天空帶（盤旋區那一片），不進入機場與海面
 const DRIFT_CLOUDS: DriftCloud[] = [
-  { x: 60, y: 120, kind: 'lg', w: 126 },
-  { x: 330, y: 190, kind: 'sm', w: 92 },
-  { x: 560, y: 90, kind: 'lg', w: 112 },
-  { x: 760, y: 215, kind: 'sm', w: 78 },
-  { x: 930, y: 140, kind: 'lg', w: 120 },
-  { x: 1120, y: 250, kind: 'sm', w: 86 },
-  { x: 200, y: 280, kind: 'sm', w: 74 },
-  { x: 700, y: 200, kind: 'sm', w: 80 },
-  { x: 400, y: 420, kind: 'lg', w: 110 },
-  { x: 850, y: 520, kind: 'sm', w: 84 },
+  { x: 60, y: 60, kind: 'lg', w: 126 },
+  { x: 330, y: 150, kind: 'sm', w: 92 },
+  { x: 560, y: 40, kind: 'lg', w: 112 },
+  { x: 760, y: 160, kind: 'sm', w: 78 },
+  { x: 930, y: 90, kind: 'lg', w: 120 },
+  { x: 1120, y: 170, kind: 'sm', w: 86 },
+  { x: 200, y: 190, kind: 'sm', w: 74 },
+  { x: 700, y: 110, kind: 'sm', w: 80 },
+  { x: 400, y: 100, kind: 'lg', w: 110 },
+  { x: 850, y: 30, kind: 'sm', w: 84 },
 ];
 const cloudDrift = { vx: -14, vy: 0 };
 let lastCloudT: number | null = null;
@@ -67,57 +67,20 @@ function updateClouds(t: number, wind: WindState): void {
   }
 }
 
-// 雲只在陸地上方：用島嶼圖的透明度當陸地遮罩，雲飄出陸地邊緣就淡出，飄回來再淡入。
-const MASK_SCALE = 0.25;
-let landMask: { data: Uint8ClampedArray; w: number; h: number } | null = null;
-
-function getLandMask(): typeof landMask {
-  if (landMask) return landMask;
-  const img = assets.get('island_airport');
-  if (!img) return null;
-  const w = Math.max(1, Math.round(ISLAND_PLACEMENT.w * MASK_SCALE));
-  const h = Math.max(1, Math.round(ISLAND_PLACEMENT.h * MASK_SCALE));
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const c = cv.getContext('2d', { willReadFrequently: true });
-  if (!c) return null;
-  c.drawImage(img, 0, 0, w, h);
-  landMask = { data: c.getImageData(0, 0, w, h).data, w, h };
-  return landMask;
-}
-
-function isLand(m: NonNullable<typeof landMask>, x: number, y: number): boolean {
-  const mx = Math.floor((x - ISLAND_PLACEMENT.x) * MASK_SCALE);
-  const my = Math.floor((y - ISLAND_PLACEMENT.y) * MASK_SCALE);
-  if (mx < 0 || my < 0 || mx >= m.w || my >= m.h) return false;
-  return m.data[(my * m.w + mx) * 4 + 3] > 128;
-}
-
-/** 雲的足跡有多少比例在陸地上（0~1）。 */
-function landCoverage(c: DriftCloud, h: number): number {
-  const m = getLandMask();
-  if (!m) return 0;
-  const cx = c.x + c.w / 2;
-  const cy = c.y + h / 2;
-  let hit = 0;
-  const pts = [[0, 0], [-0.4, 0], [0.4, 0], [0, -0.35], [0, 0.35]];
-  for (const [dx, dy] of pts) if (isLand(m, cx + dx * c.w, cy + dy * h)) hit++;
-  return hit / pts.length;
-}
-
-/** 畫在島嶼之上、飛機之下的雲層；只有蓋在陸地上的雲看得見。 */
-export function drawLandClouds(ctx: CanvasRenderingContext2D): void {
+/** 雲畫在最底層（背景圖之上、島與飛機之下），只在上方天空帶飄。 */
+function drawSkyClouds(ctx: CanvasRenderingContext2D): void {
   const cloudLg = assets.get('vfx_cloud_lg');
   const cloudSm = assets.get('vfx_cloud_sm');
   for (const c of DRIFT_CLOUDS) {
     const img = c.kind === 'lg' ? cloudLg : cloudSm;
     if (!img) continue;
     const h = c.w * (img.naturalHeight / img.naturalWidth);
-    const cover = landCoverage(c, h);
-    if (cover <= 0) continue;
+    // 靠近天空帶上下緣時淡出，雲不會硬生生出現或消失
+    const mid = (CLOUD_SPAN_Y[0] + CLOUD_SPAN_Y[1]) / 2;
+    const half = (CLOUD_SPAN_Y[1] - CLOUD_SPAN_Y[0]) / 2;
+    const edge = Math.min(1, Math.max(0, (half - Math.abs(c.y + h / 2 - mid)) / 30));
     ctx.save();
-    ctx.globalAlpha = 0.6 * cover * cover;
+    ctx.globalAlpha = 0.85 * edge;
     ctx.drawImage(img, c.x, c.y, c.w, h);
     ctx.restore();
   }
@@ -213,7 +176,7 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, t: number, wind: Win
   if (bg) {
     ctx.drawImage(bg, -180, 0, 1380, WORLD_HEIGHT);
 
-    // 雲改在島上方的獨立圖層畫（drawLandClouds），不會飄到海面上
+    drawSkyClouds(ctx);
 
     // Water sparkles
     ctx.fillStyle = '#ffffff';
