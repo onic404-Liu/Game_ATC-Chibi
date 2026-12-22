@@ -19,7 +19,13 @@ import {
   LANDING_EXIT_SPEED,
   TAXI_ACCEL,
   TAXI_DECEL,
+  TAXI_CORNER_CAPTURE,
+  TAXI_CORNER_MIN_ANGLE,
+  TAXI_CORNER_SPEED,
+  TAXI_CORNER_TANGENT,
   TAXI_NODE_CAPTURE,
+  TAXI_MIN_TURN_RADIUS,
+  TAXI_PIVOT_RATE,
   TAXI_SLOW_TURN_ERR,
   TAXI_TURN_RATE,
   TAXI_TURN_SPEED,
@@ -36,6 +42,10 @@ const TURN_AROUND_AFTER_SEC = 2;
 const DEADLOCK_AFTER_SEC = 4;
 /** 目標方向和機頭差超過這個角度（近乎掉頭）就先原地轉過來再走：飛機只沿機頭前進，邊走邊掉頭會畫出大弧、開出道路外。 */
 const PIVOT_ERR = 2.3;
+
+const GROUND_PHASES = new Set(['TAXI_IN', 'TAXI_OUT', 'PUSHBACK', 'LANDING_ROLL', 'LINE_UP', 'HOLD_SHORT']);
+/** 周圍這麼近內有別的地面班機就不用圓角。 */
+const CORNER_CLEAR_PX = 60;
 
 interface Detour {
   path: string[];
@@ -134,13 +144,18 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
 
   const isFinal = f.taxiPath.length === 1;
   const dist = distance(f.pos, nextNode.pos);
-  const bearing = Math.atan2(nextNode.pos.y - f.pos.y, nextNode.pos.x - f.pos.x);
-  const err = Math.abs(angleDiff(f.heading, bearing));
   const taxiSpeed = ctx.tuning.taxiSpeed * getModelLiveSpec(ctx.tuning, f.model).taxiSpeedMult * edgeSpeedMult(f.currentTaxiNode, nextNodeId);
+  // 轉角圓角：快到轉角（切線長內）就改瞄出彎那一段上的切點，機頭沿圓弧慢慢轉過去，不在節點上原地打轉
+  const corner = cornerAhead(ctx, f, nextNode.pos);
+  const cornering = corner !== null && dist <= corner.tangent;
+  const aim = cornering ? { x: nextNode.pos.x + Math.cos(corner.outBearing) * corner.tangent, y: nextNode.pos.y + Math.sin(corner.outBearing) * corner.tangent } : nextNode.pos;
+  const bearing = Math.atan2(aim.y - f.pos.y, aim.x - f.pos.x);
+  const err = Math.abs(angleDiff(f.heading, bearing));
 
   // 目標速度：急轉彎要慢下來；最後一個節點要剛好停住；前車間距內要煞到停（都有減速上限，不會瞬間停）
   let want = taxiSpeed;
-  if (err > TAXI_SLOW_TURN_ERR) want = Math.min(want, Math.max(4, Math.min(TAXI_TURN_SPEED, dist * TAXI_TURN_RATE * 0.5)));
+  if (corner) want = Math.min(want, TAXI_CORNER_SPEED + 1.5 * Math.max(0, dist - corner.tangent));
+  else if (err > TAXI_SLOW_TURN_ERR) want = Math.min(want, Math.max(4, Math.min(TAXI_TURN_SPEED, dist * TAXI_TURN_RATE * 0.5)));
   // 到路徑終點要剛好停住：用沿剩餘路徑的距離規劃減速，才來得及（最後一段太短時要提前煞車）
   let toEnd = dist;
   for (let i = 1; i < f.taxiPath.length; i++) {
@@ -174,16 +189,51 @@ export function stepGroundTaxi(ctx: SimContext, f: Flight, dt: number): void {
   let v = approachSpeed(f.gspeed ?? 0, Math.min(want, vcap), TAXI_ACCEL, TAXI_DECEL, dt);
   if (v > vcap) v = vcap;
   f.gspeed = v;
-  // 航向有角速度上限，位置只沿機頭方向前進（不倒退、不橫滑）
-  f.heading = turnToward(f.heading, bearing, TAXI_TURN_RATE, dt);
+  // 航向有角速度上限（≈ 速度 ÷ 最小轉彎半徑），位置只沿機頭方向前進（不倒退、不橫滑）。近乎掉頭只能原地旋轉，但要慢慢轉
+  const turnRate = err > PIVOT_ERR ? TAXI_PIVOT_RATE : corner ? Math.min(TAXI_TURN_RATE, Math.max(0.6, v / TAXI_MIN_TURN_RADIUS)) : TAXI_TURN_RATE;
+  f.heading = turnToward(f.heading, bearing, turnRate, dt);
   advanceAlongHeading(f.pos, f.heading, v * dt);
 
-  const reach = isFinal ? Math.max(0.6, v * dt) : Math.max(TAXI_NODE_CAPTURE, v * dt);
+  const reach = isFinal ? Math.max(0.6, v * dt) : Math.max(corner ? TAXI_CORNER_CAPTURE : TAXI_NODE_CAPTURE, v * dt);
   if (distance(f.pos, nextNode.pos) <= reach) {
     if (isFinal) f.pos = { ...nextNode.pos };
     f.currentTaxiNode = nextNodeId;
     f.taxiPath.shift();
   }
+}
+
+interface CornerInfo {
+  /** 開始轉彎的距離（離轉角節點，px）。 */
+  tangent: number;
+  /** 出彎後的行進方向。 */
+  outBearing: number;
+}
+
+/** 下一個節點是明顯轉角（路徑還有下一段）時，回傳圓角參數；否則 null（照直線走、靠近節點就換下一個）。 */
+function cornerAhead(ctx: SimContext, f: Flight, nextPos: { x: number; y: number }): CornerInfo | null {
+  // 附近有別的地面班機（正在禮讓、迎面、改道）時一律照一般方式處理：圓角只用在順暢通行的時候，不影響讓路與掉頭判斷
+  if (f.holdSec > 0 || f.standby || ctx.state.flights.some((o) => o.id !== f.id && GROUND_PHASES.has(o.phase) && distance(o.pos, f.pos) < CORNER_CLEAR_PX)) return null;
+  // 只有已經走在「上一個節點→下一個節點」這一段路上才用圓角；剛掉頭、改道、起步時位置不在這一段上，照一般方式先對準再走
+
+  const afterId = f.taxiPath[1];
+  const after = afterId ? GROUND_NODES[afterId] : undefined;
+  const prev = f.currentTaxiNode ? GROUND_NODES[f.currentTaxiNode] : undefined;
+  if (!after || !prev) return null;
+  const ux = nextPos.x - prev.pos.x;
+  const uy = nextPos.y - prev.pos.y;
+  const len2 = ux * ux + uy * uy || 1;
+  const along = ((f.pos.x - prev.pos.x) * ux + (f.pos.y - prev.pos.y) * uy) / len2;
+  const lateral = Math.abs((f.pos.x - prev.pos.x) * uy - (f.pos.y - prev.pos.y) * ux) / Math.sqrt(len2);
+  if (lateral > 5 || along < -0.05 || along > 1.05) return null;
+  const inB = Math.atan2(nextPos.y - prev.pos.y, nextPos.x - prev.pos.x);
+  if (Math.abs(angleDiff(f.heading, inB)) > 0.5) return null; // 機頭沒順著這一段走（剛掉頭、改道）：照一般方式先對準
+  const outB = Math.atan2(after.pos.y - nextPos.y, after.pos.x - nextPos.x);
+  const theta = Math.abs(angleDiff(inB, outB));
+  if (theta < TAXI_CORNER_MIN_ANGLE || theta > 2.6) return null;
+  const segIn = distance(prev.pos, nextPos);
+  const segOut = distance(nextPos, after.pos);
+  const tangent = Math.max(TAXI_NODE_CAPTURE, Math.min(TAXI_CORNER_TANGENT, segIn * 0.45, segOut * 0.45));
+  return { tangent, outBearing: outB };
 }
 
 export function beginLandingRoll(ctx: SimContext, f: Flight): void {

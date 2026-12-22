@@ -1,5 +1,6 @@
 // 重飛與空中安全檢查：雷雨雲、跑道佔用、機門不足、間距不足。
-import { distance, GROUND_NODES, holdBottomParamAtX, holdTopParamAtX } from '../map';
+import { distance, GROUND_NODES } from '../map';
+import { planGoAroundPath } from './goAroundPlan';
 import { Flight } from '../types';
 import { SimContext } from './types';
 import { pushExchange, emitSound, isCommandPending } from './radio';
@@ -27,9 +28,6 @@ const REASON_SPOKEN: Record<string, string> = {
   '空中安全間距不足': 'traffic separation',
   '改降另一條跑道': 'changing runway',
 };
-
-/** 重飛先沿機頭方向直線爬升的距離（px），之後以平緩的弧線轉向盤旋跑道上邊（朝東）。 */
-const GO_AROUND_STRAIGHT_PX = 60;
 
 /**
  * 重飛。塔台主動下令（voluntary）要等機師復誦完才拉起；
@@ -95,11 +93,12 @@ function executeGoAround(ctx: SimContext, f: Flight, voluntary: boolean, reason:
   f.phaseTimer = 0;
   f.visualMood = 'sweat';
   f.moodTimer = ctx.tuning.planeMoodSec * 1.25;
-  // 重飛航線：先沿機頭方向直線爬升一小段，再以平緩的大半徑弧線往右上方轉，併回盤旋跑道上邊（朝東）。
-  // 併入點選在機身東邊遠處，航線的仰角平緩，不會垂直往上拉。
-  f.waypoints = [{ x: f.pos.x + Math.cos(f.heading) * GO_AROUND_STRAIGHT_PX, y: f.pos.y + Math.sin(f.heading) * GO_AROUND_STRAIGHT_PX }];
+  // 重飛航線：先沿機頭直線爬升一小段，再用固定半徑的大弧一次規劃到盤旋區下緣外側航道（見 goAroundPlan.ts），
+  // 朝東拉起的飛機先往右上方飛一段再轉大彎回來，不會拉起就掉頭或繞圈。
+  const plan = planGoAroundPath(ctx, f);
+  f.waypoints = plan.waypoints;
   f.pendingRunway = null;
-  f.holdingAngle = Math.cos(f.heading) > 0 ? holdTopParamAtX(f.pos.x + 40) : holdBottomParamAtX(f.pos.x - 40);
+  f.holdingAngle = plan.holdingAngle;
   f.phaseTimer = 0;
   f.statusText = '重飛拉起中！';
 

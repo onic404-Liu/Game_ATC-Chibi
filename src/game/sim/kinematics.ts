@@ -51,6 +51,18 @@ export const TAXI_TURN_RATE = 4;
 /** 航向和目標方向差超過這個角度就慢下來轉彎。 */
 export const TAXI_SLOW_TURN_ERR = 0.35;
 export const TAXI_TURN_SPEED = 18;
+/** 滑行道轉角圓角：轉角前這麼遠（切線長，px）就開始沿圓弧轉，轉角速度 = 速度 ÷ 圓弧半徑，不再原地打轉。 */
+export const TAXI_CORNER_TANGENT = 14;
+/** 過圓角的速度（px/s）。 */
+export const TAXI_CORNER_SPEED = 16;
+/** 有圓角的節點：飛機進到這個半徑內就算通過（圓弧內側切過節點約 6px）。 */
+export const TAXI_CORNER_CAPTURE = 7.5;
+/** 滑行中修正航向時的最小轉彎半徑（px）：角速度上限 = 速度 ÷ 半徑。 */
+export const TAXI_MIN_TURN_RADIUS = 12;
+/** 轉角小於這個角度就當直線走（不用圓角）。 */
+export const TAXI_CORNER_MIN_ANGLE = 0.15;
+/** 近乎掉頭（路線反向）時原地旋轉的角速度（rad/s）。放慢會讓迎面讓路的既有繞環死結在 G1/G4 支線復發，所以維持原速。 */
+export const TAXI_PIVOT_RATE = 4;
 /** 中途節點的捕獲半徑（px）：切角通過，不用精準踩點。最後一個節點才精準停。 */
 export const TAXI_NODE_CAPTURE = 5;
 export const LANDING_EXIT_SPEED = 62;
