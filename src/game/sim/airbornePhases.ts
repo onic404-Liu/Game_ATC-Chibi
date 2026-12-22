@@ -28,7 +28,6 @@ import {
   advanceAlongHeading,
   AIR_ACCEL,
   AIR_DECEL,
-  AIR_WAYPOINT_CAPTURE,
   airTurnRate,
   angleDiff,
   approachSpeed,
@@ -216,6 +215,10 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 
 /** 重飛／飛入併回盤旋時的最小轉彎半徑（px）：比一般空中轉彎大，弧線才平緩。 */
 const MERGE_TURN_RADIUS = 55;
+/** 重飛航線取樣點的捕獲半徑（px）：點距 6px，看前方約 2 個點。 */
+const GO_AROUND_CAPTURE = 12;
+/** 最後一個點（併入盤旋跑道）要踩準：離跑道上的併入點不到這個距離才算到。 */
+const GO_AROUND_LAST_CAPTURE = 3;
 const MERGE_CHASE_PX = 110;
 /** 新班機從螢幕外飛入時，併入點在航道起點等著，貼近到這個距離才跟著盤旋前進，這樣在航道端點就併入，不會一路追到盤旋區中段。 */
 const ENTRY_CHASE_PX = 35;
@@ -345,20 +348,36 @@ function flyTowardHold(ctx: SimContext, f: Flight, env: PhaseEnv, cruise: number
   const aligned = Math.abs(angleDiff(f.heading, merge.heading)) < 0.45;
   const relaxed = f.phaseTimer > 20;
   const joined = merge.onOval && ((remain <= 4 && aligned) || (relaxed && remain <= 12 && Math.abs(angleDiff(f.heading, merge.heading)) < 0.9));
-  if (joined) {
-    f.phase = 'HOLDING';
-    f.waitTimer = 0;
-    f.pendingRunway = null;
-    f.altitude = 1;
-    const at = sampleHoldingRacetrack(f.holdingAngle).pos;
-    f.holdOff = { x: f.pos.x - at.x, y: f.pos.y - at.y };
-  }
+  if (joined) joinHold(f);
   return { joined, etaSec: eta };
+}
+
+function joinHold(f: Flight): void {
+  f.phase = 'HOLDING';
+  f.waitTimer = 0;
+  f.pendingRunway = null;
+  f.altitude = 1;
+  const at = sampleHoldingRacetrack(f.holdingAngle).pos;
+  f.holdOff = { x: f.pos.x - at.x, y: f.pos.y - at.y };
+}
+
+/**
+ * 重飛航線（goAroundPlan）的終點就在盤旋跑道上、機頭已與航道同向：直接併入，不再追著會移動的併入點。
+ * 併入點在規劃時已預留空位；萬一現在被占了就回到一般併入流程（外側航道繞）。
+ */
+function tryJoinPlannedGoAround(ctx: SimContext, f: Flight): boolean {
+  const lane = sampleHoldingRacetrack(f.holdingAngle);
+  if (distance(f.pos, lane.pos) > 8 || Math.abs(angleDiff(f.heading, lane.heading)) > 0.4) return false;
+  const free = findFreeHoldingAngle(ctx, f, f.holdingAngle, 1, 1);
+  if (free === null) return false;
+  joinHold(f);
+  return true;
 }
 
 export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
-  // 先沿機頭方向爬升、再平順轉向「右上角」的繞出點，最後轉大彎併回盤旋：沒有垂直拉起、掉頭或倒飛
+  // 沿規劃好的重飛航線飛（直飛爬升 → 固定半徑大弧 → 盤旋區外側航道）：航向只做限轉彎率的追蹤，不會掉頭或倒飛
+  while (f.waypoints.length > 1 && distance(f.pos, f.waypoints[0]) <= GO_AROUND_CAPTURE) f.waypoints.shift();
   const climb = f.waypoints[0];
   if (climb) {
     const want = Math.max(ctx.tuning.goAroundSpeed, ctx.tuning.holdingSpeedPx * 1.5) * airYieldFactor(ctx, f);
@@ -366,13 +385,14 @@ export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
     f.gspeed = v;
     f.holdSec = v < 3 ? (f.holdSec ?? 0) + dt : Math.max(0, (f.holdSec ?? 0) - dt * 0.25); // 慢慢消退：剛脫困不要立刻又被擋
     const prevH = f.heading;
-    f.heading = turnToward(f.heading, Math.atan2(climb.y - f.pos.y, climb.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), (f.phase === 'GO_AROUND' ? Math.max(v, 12) : v) / MERGE_TURN_RADIUS), dt);
+    f.heading = turnToward(f.heading, Math.atan2(climb.y - f.pos.y, climb.x - f.pos.x) + headOnAvoidBias(ctx, f), Math.min(airTurnRate(v), Math.max(v, 12) / MERGE_TURN_RADIUS), dt);
     f.bankAngle = Math.max(-0.35, Math.min(0.35, angleDiff(prevH, f.heading) * 4));
     stepFree(ctx, f, v, dt);
     f.altitude = Math.min(1, f.altitude + dt * 0.7);
-    if (distance(f.pos, climb) <= AIR_WAYPOINT_CAPTURE) f.waypoints.shift();
+    if (f.waypoints.length === 1 && distance(f.pos, climb) <= GO_AROUND_LAST_CAPTURE) f.waypoints.shift();
     return;
   }
+  if (tryJoinPlannedGoAround(ctx, f)) { f.statusText = '重飛返回盤旋區'; return; }
   if (flyTowardHold(ctx, f, env, ctx.tuning.goAroundSpeed).joined) f.statusText = '重飛返回盤旋區';
 }
 
