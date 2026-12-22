@@ -2,7 +2,7 @@
 import { AIRLINES, GATE_AIRLINE, GATE_ORDER, gateWithShape } from '../map';
 import { CommandAction, Flight, RunwayId } from '../types';
 import { SimContext } from './types';
-import { assignGate, describeOccupancy, isGateAvailableFor, hasQueueBehind, landingConflictSoon, runwayOccupancy } from './airportResources';
+import { assignGate, describeOccupancy, gateShortageReason, isGateAvailableFor, hasQueueBehind, landingConflictSoon, runwayOccupancy } from './airportResources';
 import { hasPendingCommand, isTakeoffClearancePending } from './radio';
 import { holdExitEtaSec, pushbackBlocked } from './separation';
 import { clearToApproach, toggleStandby, setFlightSpeed, clearPushback, rerouteHoldShort, clearTakeoff, lineUpAndWait } from './clearances';
@@ -86,8 +86,11 @@ function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandActio
       const other = flight.pendingRunway !== null && !reserved;
       const eta = Math.ceil(flight.exitEtaSec ?? holdExitEtaSec(ctx, flight));
       const note = runwayNote(ctx, runway, 'approach');
+      const shortage = reserved ? null : gateShortageReason(ctx, flight.id);
       const sub = note.locked
         ? note.sub
+        : shortage
+        ? `⚠ ${shortage}，先推出一架再放行`
         : reserved
         ? `已預約・約 ${eta} 秒後離場`
         : other
@@ -101,8 +104,8 @@ function buildBaseCommands(ctx: SimContext, flight: Flight | null): CommandActio
         slot,
         label: `進場 RWY ${runway}`,
         subLabel: sub,
-        variant: note.locked ? 'disabled' : reserved ? 'blue' : note.tailwind ? 'red' : rec === runway ? 'green' : 'slate',
-        enabled: !reserved && !note.locked,
+        variant: note.locked || shortage ? 'disabled' : reserved ? 'blue' : note.tailwind ? 'red' : rec === runway ? 'green' : 'slate',
+        enabled: !reserved && !note.locked && !shortage,
         badge: rec === runway ? '★推薦' : undefined,
         onExecute: () => clearToApproach(ctx, flight.id, runway),
       };
