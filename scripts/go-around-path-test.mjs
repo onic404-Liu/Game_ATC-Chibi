@@ -42,6 +42,7 @@ for (const rw of ['09', '27']) for (const frac of [0.05, 0.2, 0.4, 0.6, 0.7]) {
   if (r.minRadius < 50) fails.push(`${rw}/${frac} 轉彎半徑 ${r.minRadius}px 太小`);
   if (r.maxRateDegS > 45) fails.push(`${rw}/${frac} 轉彎角速度 ${r.maxRateDegS}°/s 太快`);
   if (r.first1sDeg > 25) fails.push(`${rw}/${frac} 拉起 1 秒內就轉了 ${r.first1sDeg}°（立刻轉彎）`);
+  if (r.totalTurnDeg > 290) fails.push(`${rw}/${frac} 重飛總轉彎 ${r.totalTurnDeg}° 太多（多繞圈）`);
   if (r.sec > 60) fails.push(`${rw}/${frac} 重飛耗時 ${r.sec}s 太久`);
 }
 if (dump) writeFileSync(dump, JSON.stringify(all));

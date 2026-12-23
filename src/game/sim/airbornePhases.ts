@@ -1,5 +1,6 @@
 // 空中階段：雷達接近、盤旋、進場／五邊、重飛爬升、離場爬升。
 import { isAutoFlight } from './seats';
+import { planGoAroundPath } from './goAroundPlan';
 import { buildApproachPath, CLIMB_OUT_TARGET, buildApproachWaypoints, distance, HOLD_EXITS, sampleHoldingRacetrack, sampleOuterLane } from '../map';
 import { Flight, RunwayId, Vec2 } from '../types';
 import { SimContext, PhaseEnv } from './types';
@@ -217,6 +218,8 @@ export function stepApproach(ctx: SimContext, f: Flight, env: PhaseEnv): void {
 const MERGE_TURN_RADIUS = 55;
 /** 重飛航線取樣點的捕獲半徑（px）：點距 6px，看前方約 2 個點。 */
 const GO_AROUND_CAPTURE = 12;
+/** 離下一個航點超過這個距離（偏離航線）就重新規劃重飛航線。 */
+const GO_AROUND_REPLAN_PX = 45;
 /** 最後一個點（併入盤旋跑道）要踩準：離跑道上的併入點不到這個距離才算到。 */
 const GO_AROUND_LAST_CAPTURE = 3;
 const MERGE_CHASE_PX = 110;
@@ -378,6 +381,12 @@ export function stepGoAround(ctx: SimContext, f: Flight, env: PhaseEnv): void {
   const { dt } = env;
   // 沿規劃好的重飛航線飛（直飛爬升 → 固定半徑大弧 → 盤旋區外側航道）：航向只做限轉彎率的追蹤，不會掉頭或倒飛
   while (f.waypoints.length > 1 && distance(f.pos, f.waypoints[0]) <= GO_AROUND_CAPTURE) f.waypoints.shift();
+  // 被前後班機擋住、退開後偏離航線太遠：從目前姿態重新規劃，不然會繞著身後的航點原地打轉（轉彎半徑比距離大，永遠追不到）
+  if (f.waypoints.length > 0 && distance(f.pos, f.waypoints[0]) > GO_AROUND_REPLAN_PX) {
+    const plan = planGoAroundPath(ctx, f);
+    f.waypoints = plan.waypoints;
+    f.holdingAngle = plan.holdingAngle;
+  }
   const climb = f.waypoints[0];
   if (climb) {
     const want = Math.max(ctx.tuning.goAroundSpeed, ctx.tuning.holdingSpeedPx * 1.5) * airYieldFactor(ctx, f);

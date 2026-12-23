@@ -1,7 +1,8 @@
 // 重飛航線規劃：拉起後先直飛一小段，再用大半徑圓弧＋直線（Dubins）一次規劃到盤旋區下緣外側航道，
 // 機頭連續、轉彎半徑固定，不掉頭、不繞圈，也不會邊飛邊追著移動的目標亂拐彎。
-import { sampleHoldingRacetrack } from '../map';
+import { RUNWAY_HEADING_09, RUNWAY_HEADING_27, sampleHoldingRacetrack } from '../map';
 import { Flight, Vec2 } from '../types';
+import { angleDiff } from './kinematics';
 import { Pose, sampleDubins, shortestDubins } from './dubins';
 import { HOLD_LAP_PX, holdArcAt, holdingLapPerSec } from './separation';
 import { SimContext } from './types';
@@ -10,6 +11,8 @@ import { SimContext } from './types';
 export const GO_AROUND_STRAIGHT_PX = 80;
 /** 重飛轉彎半徑（px）：比空中最小轉彎半徑 55 寬鬆，看起來是平穩大弧。 */
 export const GO_AROUND_TURN_RADIUS = 90;
+/** 外圈大彎途中重飛的轉彎半徑（px）：略大於空中最小轉彎半徑 55。 */
+export const GO_AROUND_OUTER_TURN_RADIUS = 60;
 const SAMPLE_STEP = 6;
 const CANDIDATES = 100; // 盤旋跑道上的候選併入點數（約每 20px 一個）
 /** 朝東的重飛機要先往右上方飛出這麼遠，才轉大彎回來（不是拉起就掉頭）。 */
@@ -57,8 +60,11 @@ function slotTaken(ctx: SimContext, f: Flight, param: number, etaSec: number): b
 export function planGoAroundPath(ctx: SimContext, f: Flight): GoAroundPlan {
   const dirX = Math.cos(f.heading);
   const dirY = Math.sin(f.heading);
-  // 在最後進場上拉起才先直飛一段；還在外圈繞大彎的班機機頭本來就沒對著跑道，直接從目前姿態接大弧
-  const straightPx = f.phase === 'FINAL' ? GO_AROUND_STRAIGHT_PX : GO_AROUND_STRAIGHT_PX / 2;
+  // 在最後進場上拉起才先直飛一段、用寬鬆的大弧；還在外圈繞大彎的班機機頭本來就沒對著跑道，直接從目前姿態接弧，
+  // 半徑收緊到接近盤旋道兩端的小半圓（太大的弧會多繞近一整圈），航速轉得過去
+  const onFinalLeg = f.phase === 'FINAL' || (f.assignedRunway !== null && Math.abs(angleDiff(f.heading, f.assignedRunway === '09' ? RUNWAY_HEADING_09 : RUNWAY_HEADING_27)) < 0.25);
+  const turnRadius = onFinalLeg ? GO_AROUND_TURN_RADIUS : GO_AROUND_OUTER_TURN_RADIUS;
+  const straightPx = onFinalLeg ? GO_AROUND_STRAIGHT_PX : 0;
   const straight: Vec2[] = [];
   for (let d = SAMPLE_STEP; d <= straightPx; d += SAMPLE_STEP) straight.push({ x: f.pos.x + dirX * d, y: f.pos.y + dirY * d });
   const start: Pose = { x: f.pos.x + dirX * straightPx, y: f.pos.y + dirY * straightPx, heading: f.heading };
@@ -71,11 +77,11 @@ export function planGoAroundPath(ctx: SimContext, f: Flight): GoAroundPlan {
       const param = k / CANDIDATES;
       const lane = sampleHoldingRacetrack(param);
       if (needLead && lead > 0 && (eastward ? lane.pos.x < start.x + lead : lane.pos.x > start.x - lead)) continue;
-      const path = shortestDubins(start, { x: lane.pos.x, y: lane.pos.y, heading: lane.heading }, GO_AROUND_TURN_RADIUS, 0.5);
+      const path = shortestDubins(start, { x: lane.pos.x, y: lane.pos.y, heading: lane.heading }, turnRadius, 0.5);
       if (!path) continue;
       if (needFree && slotTaken(ctx, f, param, path.length / CRUISE_PX + straightPx / CRUISE_PX)) continue;
       const pts = sampleDubins(start, path, SAMPLE_STEP);
-      const cost = path.length + 0.5 * GO_AROUND_TURN_RADIUS * path.totalTurn + violation(pts) * SAMPLE_STEP * 6;
+      const cost = path.length + 0.5 * turnRadius * path.totalTurn + violation(pts) * SAMPLE_STEP * 6;
       if (!best || cost < best.cost) best = { pts, param, cost, turn: path.totalTurn };
     }
     return best;
